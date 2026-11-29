@@ -43,8 +43,9 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
     const cleanPromptPunctuation = s.cleanPromptPunctuation ?? true;
     const normalizeChinesePunctuation = Boolean(s.normalizeChinesePunctuation);
     const thinkingMode: ThinkingDisplayMode = s.thinkingDisplayMode || 'collapse';
-    const cleanHistoryThinking = Boolean(s.cleanHistoryThinking);
-    const cleanHistoryMarkup = Boolean(s.cleanHistoryMarkup);
+    const cleanHistoryThinking = s.cleanHistoryThinking ?? true;
+    const cleanHistoryMarkup = s.cleanHistoryMarkup ?? true;
+    const cleanHistoryArchive = s.cleanHistoryArchive ?? true;
 
     const img = s.ui?.imageDisplay;
     const align = (img?.align || 'center') as 'center' | 'flex-start' | 'flex-end';
@@ -172,7 +173,7 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
                         onChange={(val) => state.setSetting('normalizeChinesePunctuation', val)}
                     />
                 </QuickFormRow>
-                <QuickFormRow label="绘图与设计思考">
+                <QuickFormRow label="思考标签显示">
                     <SegmentedControlView
                         value={thinkingMode}
                         options={[
@@ -185,16 +186,22 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
                         }
                     />
                 </QuickFormRow>
-                <QuickFormRow label="清理历史绘图与设计思考">
+                <QuickFormRow label="清理历史思考标签">
                     <SwitchControl
                         value={cleanHistoryThinking}
                         onChange={(val) => state.setCleanHistoryThinking(val)}
                     />
                 </QuickFormRow>
-                <QuickFormRow label="清理历史生图与档案标记">
+                <QuickFormRow label="清理历史绘画指令">
                     <SwitchControl
                         value={cleanHistoryMarkup}
                         onChange={(val) => state.setCleanHistoryMarkup(val)}
+                    />
+                </QuickFormRow>
+                <QuickFormRow label="清理历史档案标签">
+                    <SwitchControl
+                        value={cleanHistoryArchive}
+                        onChange={(val) => state.setCleanHistoryArchive(val)}
                     />
                 </QuickFormRow>
             </QuickSection>

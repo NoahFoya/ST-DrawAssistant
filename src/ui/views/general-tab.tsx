@@ -57,6 +57,7 @@ interface GeneralFormModel {
     thinkingDisplayMode: ThinkingDisplayMode;
     cleanHistoryThinking: boolean;
     cleanHistoryMarkup: boolean;
+    cleanHistoryArchive: boolean;
     align: 'center' | 'flex-start' | 'flex-end';
     objectFit: 'contain' | 'cover' | 'none';
     maxWidthPct: number;
@@ -253,7 +254,7 @@ const GENERAL_CARDS_SCHEMA: CardSchema<GeneralFormModel>[] = [
             },
             {
                 key: 'thinkingDisplayMode',
-                label: '绘图与设计思考',
+                label: '思考标签显示',
                 type: 'segmented',
                 width: 'w-240',
                 tooltip:
@@ -266,7 +267,7 @@ const GENERAL_CARDS_SCHEMA: CardSchema<GeneralFormModel>[] = [
             },
             {
                 key: 'cleanHistoryThinking',
-                label: '清理历史绘图与设计思考',
+                label: '清理历史思考标签',
                 type: 'switch',
                 width: 'w-toggle',
                 tooltip:
@@ -274,11 +275,19 @@ const GENERAL_CARDS_SCHEMA: CardSchema<GeneralFormModel>[] = [
             },
             {
                 key: 'cleanHistoryMarkup',
-                label: '清理历史生图与档案标记',
+                label: '清理历史绘画指令',
                 type: 'switch',
                 width: 'w-toggle',
                 tooltip:
-                    '同步写入酒馆全局正则：发送对话上下文前自动剥离历史消息中的生图指令与角色/服装档案标记，节省 Token 且不影响楼层已出图片，停用插件后仍保持生效。',
+                    '同步写入酒馆全局正则：发送对话上下文前自动剥离历史消息中的生图指令块，节省 Token 且不影响楼层已出图片，停用插件后仍保持生效。',
+            },
+            {
+                key: 'cleanHistoryArchive',
+                label: '清理历史档案标签',
+                type: 'switch',
+                width: 'w-toggle',
+                tooltip:
+                    '同步写入酒馆全局正则：发送对话上下文前自动剥离历史消息中的 <character>、<outfit> 及自定义档案提取标签块，节省 Token 且不影响已收录素材，停用插件后仍保持生效。',
             },
         ],
     },
@@ -415,8 +424,9 @@ function buildGeneralFormModel(): GeneralFormModel {
         cleanPromptPunctuation: s.cleanPromptPunctuation ?? true,
         normalizeChinesePunctuation: Boolean(s.normalizeChinesePunctuation),
         thinkingDisplayMode: (s.thinkingDisplayMode || 'collapse') as ThinkingDisplayMode,
-        cleanHistoryThinking: Boolean(s.cleanHistoryThinking),
-        cleanHistoryMarkup: Boolean(s.cleanHistoryMarkup),
+        cleanHistoryThinking: s.cleanHistoryThinking ?? true,
+        cleanHistoryMarkup: s.cleanHistoryMarkup ?? true,
+        cleanHistoryArchive: s.cleanHistoryArchive ?? true,
         align: (img?.align || 'center') as GeneralFormModel['align'],
         objectFit: (img?.objectFit || 'contain') as GeneralFormModel['objectFit'],
         maxWidthPct: img?.maxWidthPct ?? 100,
@@ -452,10 +462,71 @@ function updateImageDisplay(patch: {
     });
 }
 
+const DIRECT_BOOLEAN_SETTING_KEYS = new Set<keyof GeneralFormModel>([
+    'cancelOnChatChange',
+    'cancelOnSwipe',
+    'autoGenerate',
+    'cleanPrompt',
+    'cleanPromptPunctuation',
+    'normalizeChinesePunctuation',
+    'saveToServer',
+]);
+
+const HISTORY_CLEAN_REGEX_KEYS = new Set<keyof GeneralFormModel>([
+    'cleanHistoryThinking',
+    'cleanHistoryMarkup',
+    'cleanHistoryArchive',
+]);
+
+const IMAGE_DISPLAY_FIELD_KEYS = new Set<keyof GeneralFormModel>([
+    'align',
+    'objectFit',
+    'maxWidthPct',
+    'maxHeight',
+    'rounded',
+    'displayMode',
+]);
+
 function handleGeneralFieldChange<K extends keyof GeneralFormModel>(
     key: K,
     val: GeneralFormModel[K]
 ): void {
+    if (DIRECT_BOOLEAN_SETTING_KEYS.has(key)) {
+        settingsStore.set(
+            key as
+                | 'cancelOnChatChange'
+                | 'cancelOnSwipe'
+                | 'autoGenerate'
+                | 'cleanPrompt'
+                | 'cleanPromptPunctuation'
+                | 'normalizeChinesePunctuation'
+                | 'saveToServer',
+            Boolean(val)
+        );
+        return;
+    }
+
+    if (HISTORY_CLEAN_REGEX_KEYS.has(key)) {
+        settingsStore.set(
+            key as 'cleanHistoryThinking' | 'cleanHistoryMarkup' | 'cleanHistoryArchive',
+            Boolean(val)
+        );
+        hostRegexService.syncToHost();
+        return;
+    }
+
+    if (IMAGE_DISPLAY_FIELD_KEYS.has(key)) {
+        updateImageDisplay({
+            [key]:
+                key === 'rounded'
+                    ? Boolean(val)
+                    : key === 'maxWidthPct' || key === 'maxHeight'
+                      ? Number(val)
+                      : val,
+        });
+        return;
+    }
+
     switch (key) {
         case 'enabled':
             settingsStore.set('enabled', Boolean(val));
@@ -470,26 +541,19 @@ function handleGeneralFieldChange<K extends keyof GeneralFormModel>(
         case 'timeoutSec':
             settingsStore.set('taskTimeoutMs', Math.max(30, Number(val)) * 1000);
             break;
-        case 'cancelOnChatChange':
-            settingsStore.set('cancelOnChatChange', Boolean(val));
-            break;
-        case 'cancelOnSwipe':
-            settingsStore.set('cancelOnSwipe', Boolean(val));
-            break;
         case 'promptStartTag':
             settingsStore.set('promptStartTag', resolvePromptTagPair({ promptStartTag: String(val) }).startTag);
+            hostRegexService.syncToHost();
             break;
         case 'promptEndTag':
             settingsStore.set('promptEndTag', resolvePromptTagPair({ promptEndTag: String(val) }).endTag);
+            hostRegexService.syncToHost();
             break;
         case 'storyImageCount':
             settingsStore.set(
                 'storyImageCount',
                 resolveStoryImageCount({ storyImageCount: Number(val) })
             );
-            break;
-        case 'autoGenerate':
-            settingsStore.set('autoGenerate', Boolean(val));
             break;
         case 'hideButtonOnDone':
             settingsStore.updateUi({
@@ -529,62 +593,12 @@ function handleGeneralFieldChange<K extends keyof GeneralFormModel>(
             });
             break;
         }
-        case 'cleanPrompt':
-            settingsStore.set('cleanPrompt', Boolean(val));
-            break;
-        case 'cleanPromptPunctuation':
-            settingsStore.set('cleanPromptPunctuation', Boolean(val));
-            break;
-        case 'normalizeChinesePunctuation':
-            settingsStore.set('normalizeChinesePunctuation', Boolean(val));
-            break;
         case 'thinkingDisplayMode':
             settingsStore.set('thinkingDisplayMode', val as ThinkingDisplayMode);
             hostRegexService.syncToHost({ reloadChatOnDisplayChange: true });
             break;
-        case 'cleanHistoryThinking':
-            settingsStore.set('cleanHistoryThinking', Boolean(val));
-            hostRegexService.syncToHost();
-            break;
-        case 'cleanHistoryMarkup':
-            settingsStore.set('cleanHistoryMarkup', Boolean(val));
-            hostRegexService.syncToHost();
-            break;
-        case 'align':
-            updateImageDisplay({
-                align: val as GeneralFormModel['align'],
-            });
-            break;
-        case 'objectFit':
-            updateImageDisplay({
-                objectFit: val as GeneralFormModel['objectFit'],
-            });
-            break;
-        case 'maxWidthPct':
-            updateImageDisplay({
-                maxWidthPct: Number(val),
-            });
-            break;
-        case 'maxHeight':
-            updateImageDisplay({
-                maxHeight: Number(val),
-            });
-            break;
-        case 'rounded':
-            updateImageDisplay({
-                rounded: Boolean(val),
-            });
-            break;
-        case 'displayMode':
-            updateImageDisplay({
-                displayMode: val as ImageDisplayMode,
-            });
-            break;
         case 'imageQuality':
             settingsStore.set('imageQuality', val as ImageStorageQuality);
-            break;
-        case 'saveToServer':
-            settingsStore.set('saveToServer', Boolean(val));
             break;
     }
 }

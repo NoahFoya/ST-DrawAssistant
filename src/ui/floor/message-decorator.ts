@@ -996,6 +996,39 @@ export class MessageDecorator implements Disposable {
         }
     }
 
+    /** 宿主生成结束或中断回滚后校验末条 AI 楼层，若有效分支缺少渲染容器则补触发装饰 */
+    public restoreLatestAiFloorIfMissingSlots(): void {
+        if (
+            this.isDisposed ||
+            typeof document === 'undefined' ||
+            !settingsStore.getSettings().enabled
+        ) {
+            return;
+        }
+        const candidate = floorCoordinator.findLatestAiFloorDecorationCandidate();
+        if (!candidate) {
+            return;
+        }
+        if (
+            this.inFlightDecorations.has(candidate.messageId) ||
+            this.pendingScheduledDecorations.has(candidate.messageId)
+        ) {
+            return;
+        }
+        const textContainer = getMessageTextContainer(candidate.messageId)?.mesText;
+        if (!textContainer) {
+            return;
+        }
+        const missingCommandSlots =
+            candidate.expectCommandSlots &&
+            textContainer.querySelectorAll('.da-floor-slot').length === 0;
+        const missingArchiveBadges =
+            candidate.expectArchiveBadges && !textContainer.querySelector('.da-floor-archive-badges');
+        if (missingCommandSlots || missingArchiveBadges) {
+            void this.scheduleDecorateMessage(candidate.messageId);
+        }
+    }
+
     /** 宿主删除消息后释放并同步其余幸存楼层 DOM */
     public async resyncAfterMessageDeleted(): Promise<void> {
         const { previouslyDecoratedEls, unlockHeights } = lockPreviouslyDecoratedSlots();

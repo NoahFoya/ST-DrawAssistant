@@ -62,21 +62,29 @@ export function matchesFloorSlotScope(
     return prefix === `${chatId}${suffix}`;
 }
 
+/** 查找当前会话中最新一条非用户（AI）消息索引，不存在时返回 -1 */
+function findLatestAiMessageIndex(
+    chat: ReadonlyArray<ChatMessage | undefined> | undefined
+): number {
+    if (!Array.isArray(chat)) {
+        return -1;
+    }
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const item = chat[i];
+        if (item && !item.is_user && !item.is_system) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 /** 判断指定楼层是否为当前会话中的最新一条非用户（AI）消息 */
 function isLatestAiMessage(
     chat: ReadonlyArray<ChatMessage | undefined> | undefined,
     messageId: number
 ): boolean {
-    if (!Array.isArray(chat)) {
-        return false;
-    }
-    for (let i = chat.length - 1; i >= 0; i--) {
-        const item = chat[i];
-        if (item && !item.is_user && !item.is_system) {
-            return i === messageId;
-        }
-    }
-    return false;
+    const latestAiId = findLatestAiMessageIndex(chat);
+    return latestAiId >= 0 && latestAiId === messageId;
 }
 
 /** 判断当前触发的候选分支滑动是否为右滑重 roll 生成的新分支 (Overswipe) */
@@ -437,11 +445,7 @@ export class FloorCoordinator {
         const rawMes = snapshot.message.mes;
         const extractionCfg = resolveActiveMaterialExtractionConfig(settings);
         const { startTag: promptStartTag } = resolvePromptTagPair(settings);
-        const archives =
-            extractionCfg?.enabled !== false &&
-            (extractionCfg?.autoDetect || extractionCfg?.collapseInFloor)
-                ? extractArchivesFromText(rawMes, extractionCfg, { promptStartTag })
-                : [];
+        const archives = this.extractPlanArchives(rawMes, extractionCfg, promptStartTag);
         const commands = promptPipeline.extractCommands(rawMes);
         this.recordedCommandCounts.set(
             buildFloorSwipeScopeKey(snapshot.chatId, messageId, snapshot.swipeId),
@@ -589,11 +593,68 @@ export class FloorCoordinator {
         generationOrchestrator.handleSwipeDeleted(chatId, messageId, deletedSwipeId);
     }
 
+    private extractPlanArchives(
+        rawMes: string,
+        extractionCfg: CharacterExtractionConfig,
+        promptStartTag: string
+    ): ExtractedArchiveItem[] {
+        return extractionCfg?.enabled !== false &&
+            (extractionCfg?.autoDetect || extractionCfg?.collapseInFloor)
+            ? extractArchivesFromText(rawMes, extractionCfg, { promptStartTag })
+            : [];
+    }
+
+    /**
+     * 检查会话末尾 AI 消息在当前有效分支下是否应存在楼层装饰节点，
+     * 供生成结束或异常回滚后按需补挂被宿主重绘清除的按钮与档案胶囊。
+     */
+    public findLatestAiFloorDecorationCandidate(): {
+        readonly messageId: number;
+        readonly expectCommandSlots: boolean;
+        readonly expectArchiveBadges: boolean;
+    } | null {
+        const settings = settingsStore.getSettings();
+        if (!settings.enabled) {
+            return null;
+        }
+        const chat = getHostContext()?.chat;
+        if (!Array.isArray(chat) || chat.length === 0) {
+            return null;
+        }
+
+        const latestAiId = findLatestAiMessageIndex(chat);
+        if (latestAiId < 0) {
+            return null;
+        }
+
+        const msg = chat[latestAiId];
+        const rawMes = typeof msg?.mes === 'string' ? msg.mes : '';
+        if (!rawMes.trim()) {
+            return null;
+        }
+
+        const commandsCount = promptPipeline.extractCommands(rawMes).length;
+        const extractionCfg = resolveActiveMaterialExtractionConfig(settings);
+        const { startTag: promptStartTag } = resolvePromptTagPair(settings);
+        const archivesCount = this.extractPlanArchives(
+            rawMes,
+            extractionCfg,
+            promptStartTag
+        ).length;
+
+        if (commandsCount === 0 && archivesCount === 0) {
+            return null;
+        }
+
+        return {
+            messageId: latestAiId,
+            expectCommandSlots: commandsCount > 0,
+            expectArchiveBadges: archivesCount > 0,
+        };
+    }
+
     /** 评估消息正文编辑是否改变了指令结构，若变更则自动取消在途任务并清理旧记录 */
-    public evaluateAndHandleMessageEdit(
-        messageId: number,
-        legacyOldSlotCount?: number
-    ): { isStructureChanged: boolean } {
+    public evaluateAndHandleMessageEdit(messageId: number): { isStructureChanged: boolean } {
         const hostContext = getHostContext();
         const message = hostContext?.chat?.[messageId];
         let isStructureChanged = false;
@@ -602,8 +663,7 @@ export class FloorCoordinator {
             const swipeId = message.swipe_id ?? 0;
             const scopeKey = buildFloorSwipeScopeKey(chatId, messageId, swipeId);
             const newCommands = promptPipeline.extractCommands(message.mes);
-            const trackedOldCount = this.recordedCommandCounts.get(scopeKey);
-            const oldCount = trackedOldCount ?? legacyOldSlotCount ?? 0;
+            const oldCount = this.recordedCommandCounts.get(scopeKey) ?? 0;
             const existingDrawings = sessionLifecycle.getSwipeDrawings(messageId, swipeId) || {};
             const existingCount = Object.keys(existingDrawings).length;
 

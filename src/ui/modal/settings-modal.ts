@@ -26,6 +26,7 @@ import { logger } from '../../util/logger';
 import { updateService } from '../../pipeline/update-service';
 import { AssetSyncCoordinator } from '../../pipeline/asset-sync-coordinator';
 import { EXTENSION_TITLE, EXTENSION_VERSION } from '../../config/constants';
+import { PROVIDER_SELECT_OPTIONS } from '../../domain';
 import { isCompactMobileViewport, viewportService } from '../layout/viewport';
 import {
     openOnboardingGuideModal,
@@ -100,14 +101,10 @@ interface ProviderItemDefinition {
     name: string;
 }
 
-const PROVIDER_DEFINITIONS: ProviderItemDefinition[] = [
-    { id: 'comfyui', name: 'ComfyUI' },
-    { id: 'sdwebui', name: 'SD-WebUI' },
-    { id: 'novelai', name: 'NovelAI' },
-    { id: 'openai', name: 'OpenAI 兼容' },
-    { id: 'gemini', name: 'Google Gemini' },
-    { id: 'grok', name: 'xAI Grok' },
-];
+const PROVIDER_DEFINITIONS: ProviderItemDefinition[] = PROVIDER_SELECT_OPTIONS.map((item) => ({
+    id: item.value as ProviderType,
+    name: item.label,
+}));
 
 /** 侧边栏非服务普通选项卡定义 */
 interface NormalTabDefinition {

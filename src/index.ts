@@ -10,7 +10,10 @@ import { HostEventBridge, isHostContextAvailable } from './host';
 import { AssetSyncCoordinator } from './pipeline/asset-sync-coordinator';
 import { floorCoordinator } from './pipeline/floor-coordinator';
 import { generationOrchestrator } from './pipeline/generation-orchestrator';
-import { hostRegexService } from './pipeline/host-regex-service';
+import {
+    hostRegexService,
+    shouldSyncHostRegexOnSettingsUpdate,
+} from './pipeline/host-regex-service';
 import { lexiconIndexService } from './pipeline/lexicon-index-service';
 import { promptInjector } from './pipeline/prompt-injector';
 import { sessionLifecycle } from './pipeline/session-lifecycle';
@@ -277,9 +280,11 @@ export async function initOnce(): Promise<void> {
                 },
                 onGenerationEnded: () => {
                     floorCoordinator.onHostGenerationEnded();
+                    messageDecorator.restoreLatestAiFloorIfMissingSlots();
                 },
                 onGenerationStopped: () => {
                     floorCoordinator.onHostGenerationStopped();
+                    messageDecorator.restoreLatestAiFloorIfMissingSlots();
                 },
                 onBeforeCombinedPrompts: () => {
                     promptInjector.syncToHost();
@@ -344,7 +349,7 @@ export async function initOnce(): Promise<void> {
 
             // 5. 监听设置更新与总开关切换
             let lastPluginEnabled = settingsStore.getSettings().enabled;
-            unbindSettingsSync = eventBus.on('settings:updated', () => {
+            unbindSettingsSync = eventBus.on('settings:updated', (payload) => {
                 const updatedSettings = settingsStore.getSettings();
                 const nowEnabled = updatedSettings.enabled;
                 if (!nowEnabled || !updatedSettings.autoGenerate) {
@@ -360,12 +365,14 @@ export async function initOnce(): Promise<void> {
                         messageDecorator.clearCurrentButtons({ preserveFloorSlots: true });
                     }
                 }
-                hostRegexService.syncToHost({ reloadChatOnDisplayChange: true });
+                if (shouldSyncHostRegexOnSettingsUpdate(payload)) {
+                    hostRegexService.syncToHost({ reloadChatOnDisplayChange: true });
+                }
                 void promptInjector.scheduleSyncToHost();
             });
 
-            // 6. 首屏初始化同步与后台资产预同步
-            hostRegexService.syncToHost();
+            // 6. 首屏初始化同步与后台资产预同步（启动时按固定前缀先清洗旧正则再重建写入）
+            hostRegexService.syncToHost({ forceRebuild: true });
             messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
             void promptInjector.scheduleSyncToHost();
 

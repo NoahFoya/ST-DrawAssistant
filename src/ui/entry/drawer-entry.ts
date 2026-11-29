@@ -9,6 +9,7 @@
 
 import { h } from 'preact';
 import type { Disposable } from '../types';
+import { EXTENSION_TITLE } from '../../config/constants';
 import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
 import { SwitchControl } from '../framework/controls';
@@ -65,12 +66,12 @@ export class DrawerEntry implements Disposable {
         item.className = 'list-group-item flex-container flexGap5 interactable';
         item.tabIndex = 0;
         item.setAttribute('role', 'listitem');
-        item.title = '打开 Starlight 绘画助手设置面板';
+        item.title = `打开 ${EXTENSION_TITLE} 设置面板`;
 
         const icon = document.createElement('div');
         icon.className = 'fa-solid fa-palette extensionsMenuExtensionButton';
         const label = document.createElement('span');
-        label.textContent = 'Starlight 绘画助手';
+        label.textContent = EXTENSION_TITLE;
 
         item.appendChild(icon);
         item.appendChild(label);
@@ -114,7 +115,7 @@ export class DrawerEntry implements Disposable {
 
         const titleBold = document.createElement('b');
         const titleSpan = document.createElement('span');
-        titleSpan.textContent = 'Starlight 绘画助手 (DrawAssistant)';
+        titleSpan.textContent = EXTENSION_TITLE;
         titleBold.appendChild(titleSpan);
         header.appendChild(titleBold);
 
