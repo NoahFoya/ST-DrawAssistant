@@ -15,6 +15,7 @@
 ### 问题修复
 - 修复 OpenAI 固定像素历史重绘被默认 `'auto'` 画幅覆盖、模型切换遗留不兼容 `dall-e-3` 尺寸以及 ComfyUI 跨模式局绘误传原工作流 ID 与非兼容负载器模型参数的问题。
 - 修复 `TagAutocomplete` 中英混排逆向脚本断点、合法词内撇号及 Danbooru 消歧括号 `_(...)` 分词错误；修复 `MessageDecorator.openImageActionPanel` 并发竞态、`GalleryTab` 队列任务卡片未参与筛选以及空底图地址无法触发 `InpaintModal` IndexedDB 回退恢复的问题。
+- **统一文本标记解析与楼层 Markdown DOM 捕获加固**：新增纯领域模块 [markup-parser.ts](./src/domain/prompt/markup-parser.ts) 统一 `PromptPipeline`、`PromptInjector`、`ArchiveExtractor` 与 `HostRegexService` 的思考块/代码块/注释块过滤、`#` 边界界定及「不跨标签、遇未配对提前闭合 XML 标签立即止界」规则（并修复 `HostRegexService` 历史清理正则排斥正文中合法反引号的缺陷）；重构 [floor-helpers.ts](./src/ui/floor/floor-helpers.ts) 与 [archive-capsule-renderer.ts](./src/ui/floor/archive-capsule-renderer.ts)，解决酒馆 Markdown 将独立一行 `###`/`---` 渲染为 `<h3>`/`<hr>` 或将多行指令拆入列表与行内 `<code>` 后楼层插槽替换失效的问题。
 
 ---
 
