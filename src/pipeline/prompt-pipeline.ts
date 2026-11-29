@@ -18,15 +18,17 @@ import type {
 import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
 import { type SettingsStore, settingsStore } from '../store/settings-store';
 import {
+    extractPairedTagBlocks,
     normalizePresetNameKey,
     resolveNovelAIModelFamily,
     resolveNovelAIModelName,
     resolveTriggeredLoras,
+    sanitizeDrawingText,
     supportsLoraSyntax,
 } from '../domain';
 import { resolvePromptMacros } from './macro-resolver';
 import { splitTopLevelTags } from './material-definitions';
-import { stripThinkingAndComments } from './prompt-injector';
+import { resolveActiveMaterialExtractionConfig } from './material-definitions';
 import { sanitizeLoraPrompts } from './lora-utils';
 import { providerRegistry } from '../provider/registry';
 import { logger } from '../util/logger';
@@ -368,25 +370,21 @@ export function joinPromptParts(...parts: Array<string | undefined | null>): str
  * 过滤消息文本中的干扰标签。
  *
  * @remarks
- * 剥离 HTML 注释、已闭合与未闭合的大模型思考链 (<think>...</think>) 以及代码块，
+ * 剥离 HTML 注释、已闭合与未闭合的大模型思考链 (<think>/<imagethink>/<designthink>) 以及代码块，
  * 避免模型思考草稿与大段代码块干扰提取或混入生图提示词；不误删正文行内反引号内容。
- *
- * @param rawText 原始文本
- * @returns 净化后的文本
  */
-function sanitizeMessageText(rawText: string): string {
+function sanitizeMessageText(
+    rawText: string,
+    promptStartTag?: string,
+    archiveStartTags?: readonly string[]
+): string {
     if (!rawText || typeof rawText !== 'string') {
         return '';
     }
-
-    // 1. 复用公共规则剥离 HTML 注释与 <think>/<thinking> 思考链
-    let text = stripThinkingAndComments(rawText);
-    // 2. 剥离围栏代码块与代码标签
-    text = text.replace(/<pre[\s\S]*?<\/pre>/gi, '');
-    text = text.replace(/<code[\s\S]*?<\/code>/gi, '');
-    text = text.replace(/```[\s\S]*?```/g, '');
-
-    return text.trim();
+    return sanitizeDrawingText(rawText, {
+        promptStartTag,
+        archiveStartTags,
+    });
 }
 
 /** 在 `<...>` 语法标签外部将中文全角逗号与顿号替换为英文半角逗号 */
@@ -601,43 +599,33 @@ export interface ExtractedDrawingCommand {
 export function extractDrawingCommands(
     text: string,
     startTag = 'image###',
-    endTag = '###'
+    endTag = '###',
+    archiveStartTags?: readonly string[]
 ): ExtractedDrawingCommand[] {
     if (!text) return [];
 
     // 配置为空或仅含空白时回退至默认指令标签
     const cleanStart = (startTag || '').trim() || 'image###';
     const cleanEnd = (endTag || '').trim() || '###';
+    if (cleanStart.toLowerCase() === cleanEnd.toLowerCase()) {
+        return [];
+    }
 
-    // 先行清洗思考链与代码块干扰，避免模型在思考草稿中留下的伪指令被错误提取
-    const sanitizedText = sanitizeMessageText(text);
+    // 先行清洗思考链、注释与代码块干扰，避免草稿伪指令被错误提取
+    const sanitizedText = sanitizeMessageText(text, cleanStart, archiveStartTags);
+    const blocks = extractPairedTagBlocks(sanitizedText, cleanStart, cleanEnd, {
+        skipInlineCode: true,
+        skipFencedCode: true,
+        extraStopTags: archiveStartTags,
+    });
 
     const commands: ExtractedDrawingCommand[] = [];
-    const escapedStart = cleanStart.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedEnd = cleanEnd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // 第一分支跳过成对 Markdown 行内反引号示例（含双反引号），第二分支严格以成对生图起止标记匹配（支持内部换行与空行，仅防范跨入同级起始符或思考链边界）
-    const regex = new RegExp(
-        `(?<!\`)(\`+)(?:[^\\n\`]|(?!\\1)\`)*?\\1(?!\`)|(?<!\`)${escapedStart}((?:(?!${escapedStart}|<\\/?(?:think|thinking|thought|imagethink|designthink)\\b)[\\s\\S])*?)${escapedEnd}(?!\`)`,
-        'gi'
-    );
-
-    let match: RegExpExecArray | null;
     let idx = 0;
-    let lastIndexBeforeMatch = -1;
-    while ((match = regex.exec(sanitizedText)) !== null) {
-        // 零宽匹配处理：若正则游标未向前推进，步进一位避免死循环
-        if (regex.lastIndex === lastIndexBeforeMatch) {
-            regex.lastIndex++;
-        }
-        lastIndexBeforeMatch = regex.lastIndex;
-
-        if (match[1]) {
-            continue;
-        }
-        const promptText = (match[2] || '').trim();
+    for (const block of blocks) {
+        const promptText = block.body.trim();
         if (promptText) {
             commands.push({
-                rawMatch: match[0],
+                rawMatch: block.rawMatch,
                 promptText,
                 instructionIndex: idx++,
             });
@@ -970,7 +958,11 @@ export class PromptPipeline {
         const settings = this._settingsStore.getSettings();
         const startTag = settings?.promptStartTag || 'image###';
         const endTag = settings?.promptEndTag || '###';
-        return extractDrawingCommands(text, startTag, endTag);
+        const extraction = settings ? resolveActiveMaterialExtractionConfig(settings) : undefined;
+        const archiveStartTags = extraction
+            ? [extraction.charStartTag, extraction.outfitStartTag].filter(Boolean)
+            : undefined;
+        return extractDrawingCommands(text, startTag, endTag, archiveStartTags);
     }
 }
 

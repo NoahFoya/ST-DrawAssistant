@@ -4,6 +4,7 @@
 
 export * from './errors';
 export * from './prompt/keyword-matcher';
+export * from './prompt/markup-parser';
 export * from './lora/lora-syntax';
 export * from './provider-specs';
 export * from './preset';

@@ -38,11 +38,15 @@ import {
     resolveActiveMaterialFormatConfig,
 } from './material-definitions';
 import {
-    escapeRegExpLiteral,
+    extractPairedTagBlocks,
     matchKeywordToken,
+    sanitizeDrawingText,
     splitCommaKeywordTokens,
     splitKeywordTokens,
-} from '../domain/prompt/keyword-matcher';
+    stripTemplateComments,
+    stripThinkingAndComments,
+    type StripThinkingOptions,
+} from '../domain';
 import { getHostContext } from '../host';
 import { logger } from '../util/logger';
 
@@ -229,90 +233,17 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
     return Boolean(val && typeof val === 'object' && !Array.isArray(val));
 }
 
+export { stripThinkingAndComments, type StripThinkingOptions };
+
 /**
  * 剥离酒馆模板注释块 `{{// ... }}`。
  */
 export function stripStTemplateComments(text: string): string {
-    if (!text || !text.includes('{{//')) {
-        return text || '';
-    }
-    return text.replace(/\{\{\/\/[\s\S]*?\}\}/g, '');
-}
-
-const MAIN_THINKING_TAG_PATTERN = 'think|thinking|thought';
-const DRAW_THINKING_TAG_PATTERN = 'imagethink|designthink';
-
-export interface StripThinkingOptions {
-    /** 当前生图指令起始标签（默认 `image###`） */
-    readonly promptStartTag?: string;
-    /** 当前素材档案起始标签列表（默认含 `<character>` / `<outfit>`） */
-    readonly archiveStartTags?: readonly string[];
+    return stripTemplateComments(text);
 }
 
 /**
- * 剥离 HTML 注释与推理/设计思考块（`<think>` / `<thinking>` / `<thought>` / `<imagethink>` / `<designthink>`），
- * 供提示词处理流程、指令/档案提取与关键词扫描共用：
- * 1. 第一阶段先行剥离主思维链（`<think>` / `<thinking>` / `<thought>`），使其内部草稿标签一并清除；
- * 2. 第二阶段剥离绘图与设计思考块（`<imagethink>` / `<designthink>`），带反引号排除与同级起始符止界保护。
- */
-export function stripThinkingAndComments(
-    text: string,
-    options?: StripThinkingOptions
-): string {
-    if (!text) {
-        return '';
-    }
-
-    const stopPatterns: string[] = [
-        `(?<!\`)<(?:${MAIN_THINKING_TAG_PATTERN}|${DRAW_THINKING_TAG_PATTERN})\\b`,
-        `(?<!\`)${escapeRegExpLiteral('image###')}(?!\`)`,
-        '(?<!`)<(?:character|outfit)(?=[\\s>])',
-    ];
-    const customPromptStart = options?.promptStartTag?.trim();
-    if (customPromptStart && customPromptStart !== 'image###') {
-        stopPatterns.push(`(?<!\`)${escapeRegExpLiteral(customPromptStart)}(?!\`)`);
-    }
-    if (Array.isArray(options?.archiveStartTags)) {
-        for (const rawTag of options.archiveStartTags) {
-            const tag = (rawTag || '').trim();
-            if (tag && tag !== '<character>' && tag !== '<outfit>') {
-                stopPatterns.push(`(?<!\`)${escapeRegExpLiteral(tag)}(?!\`)`);
-            }
-        }
-    }
-
-    const stopBoundary = stopPatterns.join('|');
-
-    // 1. 阶段一：剥离主思维链（闭合块整体剥离，内部草稿标签一并清除；未闭合块遇到非反引号包裹的正式标签止界）
-    const closedMainThinkingRe = new RegExp(
-        `(?<!\`)<(${MAIN_THINKING_TAG_PATTERN})\\b[^>]*>(?:(?!<\\1\\b)[\\s\\S])*?<\\/\\1\\s*>(?!\`)`,
-        'gi'
-    );
-    const unclosedMainThinkingRe = new RegExp(
-        `(?<!\`)<(${MAIN_THINKING_TAG_PATTERN})\\b[^>]*>(?:(?!(?:${stopBoundary}))[\\s\\S])*`,
-        'gi'
-    );
-
-    // 2. 阶段二：剥离绘图与设计思考链（带防跨块负向断言与反引号排除）
-    const closedDrawThinkingRe = new RegExp(
-        `(?<!\`)<(${DRAW_THINKING_TAG_PATTERN})\\b[^>]*>(?:(?!<(?:${DRAW_THINKING_TAG_PATTERN})\\b)[\\s\\S])*?<\\/\\1\\s*>(?!\`)`,
-        'gi'
-    );
-    const unclosedDrawThinkingRe = new RegExp(
-        `(?<!\`)<(${DRAW_THINKING_TAG_PATTERN})\\b[^>]*>(?:(?!(?:${stopBoundary}))[\\s\\S])*`,
-        'gi'
-    );
-
-    return text
-        .replace(/<!--[\s\S]*?-->/g, ' ')
-        .replace(closedMainThinkingRe, ' ')
-        .replace(unclosedMainThinkingRe, ' ')
-        .replace(closedDrawThinkingRe, ' ')
-        .replace(unclosedDrawThinkingRe, ' ');
-}
-
-/**
- * 剥离历史消息中的思考块、生图指令块与角色/服装档案块，防止已输出标签误触发关键词条目。
+ * 剥离历史消息中的代码块、思考块、生图指令块与角色/服装档案块，防止已输出标签或草稿误触发关键词条目。
  */
 function stripAiMarkupForKeywordScan(
     text: string,
@@ -326,11 +257,35 @@ function stripAiMarkupForKeywordScan(
     const promptStart = (settings?.promptStartTag || 'image###').trim() || 'image###';
     const promptEnd = (settings?.promptEndTag || '###').trim() || '###';
 
-    let result = stripThinkingAndComments(text, {
+    const stripByRanges = (
+        input: string,
+        ranges: ReadonlyArray<{ startIndex: number; endIndex: number }>
+    ): string => {
+        if (ranges.length === 0) return input;
+        const parts: string[] = [];
+        let cursor = 0;
+        for (const r of ranges) {
+            if (r.startIndex > cursor) {
+                parts.push(input.slice(cursor, r.startIndex));
+            }
+            parts.push(' ');
+            cursor = r.endIndex;
+        }
+        if (cursor < input.length) {
+            parts.push(input.slice(cursor));
+        }
+        return parts.join('');
+    };
+
+    const archiveTags: string[] = [];
+    if (extraction) {
+        if (extraction.charStartTag?.trim()) archiveTags.push(extraction.charStartTag.trim());
+        if (extraction.outfitStartTag?.trim()) archiveTags.push(extraction.outfitStartTag.trim());
+    }
+
+    let result = sanitizeDrawingText(text, {
         promptStartTag: promptStart,
-        archiveStartTags: extraction
-            ? [extraction.charStartTag, extraction.outfitStartTag]
-            : undefined,
+        archiveStartTags: archiveTags,
     });
 
     const drawingTagPairs: Array<{ start: string; end: string }> = [
@@ -340,39 +295,37 @@ function stripAiMarkupForKeywordScan(
         drawingTagPairs.push({ start: promptStart, end: promptEnd });
     }
     for (const pair of drawingTagPairs) {
-        const escapedStart = escapeRegExpLiteral(pair.start);
-        const escapedEnd = escapeRegExpLiteral(pair.end);
-        result = result.replace(
-            new RegExp(`${escapedStart}(?:(?!${escapedStart})[\\s\\S])*?${escapedEnd}`, 'gi'),
-            ' '
-        );
+        const blocks = extractPairedTagBlocks(result, pair.start, pair.end, {
+            extraStopTags: archiveTags,
+        });
+        result = stripByRanges(result, blocks);
     }
 
-    result = result
-        .replace(/<(character|outfit)(?=[\s>])[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
-        .replace(/<\/?(?:character|outfit)(?=[\s>])[^>]*>/gi, ' ');
-
+    const archivePairs: Array<{ start: string; end: string }> = [
+        { start: '<character>', end: '</character>' },
+        { start: '<outfit>', end: '</outfit>' },
+    ];
     if (extraction) {
-        const customPairs: Array<{ start: string; end: string }> = [
-            { start: extraction.charStartTag.trim(), end: extraction.charEndTag.trim() },
-            { start: extraction.outfitStartTag.trim(), end: extraction.outfitEndTag.trim() },
-        ];
-        for (const pair of customPairs) {
-            if (!pair.start || !pair.end) continue;
-            if (
-                (pair.start === '<character>' && pair.end === '</character>') ||
-                (pair.start === '<outfit>' && pair.end === '</outfit>')
-            ) {
-                continue;
-            }
-            const escapedStart = escapeRegExpLiteral(pair.start);
-            const escapedEnd = escapeRegExpLiteral(pair.end);
-            result = result.replace(
-                new RegExp(`${escapedStart}(?:(?!${escapedStart})[\\s\\S])*?${escapedEnd}`, 'gi'),
-                ' '
-            );
+        const charStart = extraction.charStartTag.trim();
+        const charEnd = extraction.charEndTag.trim();
+        if (charStart && charEnd && (charStart !== '<character>' || charEnd !== '</character>')) {
+            archivePairs.push({ start: charStart, end: charEnd });
+        }
+        const outfitStart = extraction.outfitStartTag.trim();
+        const outfitEnd = extraction.outfitEndTag.trim();
+        if (outfitStart && outfitEnd && (outfitStart !== '<outfit>' || outfitEnd !== '</outfit>')) {
+            archivePairs.push({ start: outfitStart, end: outfitEnd });
         }
     }
+
+    for (const pair of archivePairs) {
+        const blocks = extractPairedTagBlocks(result, pair.start, pair.end, {
+            extraStopTags: [promptStart],
+        });
+        result = stripByRanges(result, blocks);
+    }
+
+    result = result.replace(/<\/?(?:character|outfit)(?=[\s>])[^>]*>/gi, ' ');
 
     return result
         .replace(/[ \t]+\n/g, '\n')
