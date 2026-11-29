@@ -26,19 +26,29 @@ import {
     formatNovelAIModelLabel,
     resolveNovelAIModelFamily,
     OPENAI_MODEL_OPTIONS,
+    OPENAI_QUALITY_OPTIONS,
+    GPT_IMAGE_QUALITY_OPTIONS,
+    OPENAI_STYLE_OPTIONS,
+    GPT_IMAGE_BACKGROUND_OPTIONS,
+    GPT_IMAGE_OUTPUT_FORMAT_OPTIONS,
     isSiliconFlowService,
+    reconcileOpenAIDimensionsForModel,
+    resolveOpenAIAspectRatiosForFamily,
     resolveOpenAIModelCapabilities,
     GEMINI_ASPECT_RATIO_OPTIONS,
+    GEMINI_DEFAULT_ASPECT_RATIO,
     GEMINI_MODEL_OPTIONS,
     buildGeminiImageSizeOptions,
+    reconcileGeminiImageSizeForModel,
+    resolveGeminiEffectiveImageSize,
     resolveGeminiModelCapabilities,
     GROK_ASPECT_RATIO_OPTIONS,
+    GROK_DEFAULT_ASPECT_RATIO,
+    GROK_DEFAULT_RESOLUTION,
     GROK_MODEL_OPTIONS,
-    GROK_RESOLUTIONS,
+    GROK_RESOLUTION_OPTIONS,
     resolveGrokModelCapabilities,
     DEFAULT_ASPECT_RATIOS,
-    OPENAI_ASPECT_RATIOS,
-    GPT_IMAGE_ASPECT_RATIOS,
     getProviderServiceProfileRules,
     getProviderServiceProfiles,
 } from '../../../domain';
@@ -48,7 +58,7 @@ import {
     SegmentedControlView,
     NumberInputControl,
 } from '../../framework';
-import type { SelectOption } from '../../components/select';
+import type { SelectOption } from '../../types';
 import { buildSelectOptionsWithCurrent } from '../../state/quick-panel-state';
 import { QuickSection, QuickFormRow, type QuickPanelSubViewProps } from './quick-shared';
 
@@ -345,13 +355,23 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                     [...cachedModels, ...OPENAI_MODEL_OPTIONS],
                                     drawingData.baseModel || 'gpt-image-1'
                                 )}
-                                onChange={(val) =>
+                                onChange={(val) => {
+                                    const patch = reconcileOpenAIDimensionsForModel({
+                                        baseModel: val,
+                                        customModel: drawingData.customModel,
+                                        serviceId: providerCfg.serviceId,
+                                        serverUrl: providerCfg.serverUrl,
+                                        aspectRatio: drawingData.aspectRatio,
+                                        width: drawingData.width,
+                                        height: drawingData.height,
+                                        quality: drawingData.quality,
+                                    });
                                     state.updateActiveDrawingPresetData(
                                         provider,
                                         activeDrawingId,
-                                        { baseModel: val }
-                                    )
-                                }
+                                        { baseModel: val, ...patch }
+                                    );
+                                }}
                             />
                         </QuickFormRow>
                     </>
@@ -367,13 +387,17 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                     [...cachedModels, ...GEMINI_MODEL_OPTIONS],
                                     drawingData.baseModel || 'gemini-2.5-flash-image'
                                 )}
-                                onChange={(val) =>
+                                onChange={(val) => {
+                                    const sizePatch = reconcileGeminiImageSizeForModel(
+                                        val,
+                                        drawingData.imageSize
+                                    );
                                     state.updateActiveDrawingPresetData(
                                         provider,
                                         activeDrawingId,
-                                        { baseModel: val }
-                                    )
-                                }
+                                        { baseModel: val, ...(sizePatch || {}) }
+                                    );
+                                }}
                             />
                         </QuickFormRow>
                     </>
@@ -694,12 +718,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                         providerCfg.serverUrl
                     );
                     const supportsAutoSize = caps.supportsAutoSize && !isSiliconFlow;
-                    const openaiRatios =
-                        caps.family === 'gpt-image'
-                            ? GPT_IMAGE_ASPECT_RATIOS
-                            : caps.family === 'dall-e-3'
-                              ? OPENAI_ASPECT_RATIOS
-                              : DEFAULT_ASPECT_RATIOS;
+                    const openaiRatios = resolveOpenAIAspectRatiosForFamily(caps.family);
                     const width = Number(drawingData.width || 1024);
                     const height = Number(
                         drawingData.height || (caps.family === 'gpt-image' ? 1536 : 1024)
@@ -725,6 +744,17 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                             ? [{ value: 'custom', label: `自定义 (${width}×${height})` }]
                             : []),
                     ];
+                    const qualityOptions =
+                        caps.family === 'gpt-image'
+                            ? GPT_IMAGE_QUALITY_OPTIONS
+                            : OPENAI_QUALITY_OPTIONS;
+                    const qualityFallback =
+                        caps.family === 'gpt-image' ? 'medium' : 'standard';
+                    const resolvedQuality = caps.qualityOptions.includes(
+                        String(drawingData.quality || '')
+                    )
+                        ? String(drawingData.quality)
+                        : qualityFallback;
                     return (
                         <QuickSection title="画面参数">
                             <QuickFormRow label="画幅比例">
@@ -757,13 +787,8 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                             {caps.supportsQuality && caps.qualityOptions.length > 0 && (
                                 <QuickFormRow label="生成画质">
                                     <SelectControl
-                                        value={
-                                            drawingData.quality || caps.qualityOptions[0]
-                                        }
-                                        options={caps.qualityOptions.map((q) => ({
-                                            label: q,
-                                            value: q,
-                                        }))}
+                                        value={resolvedQuality}
+                                        options={qualityOptions}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
                                                 provider,
@@ -778,10 +803,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                 <QuickFormRow label="画面风格">
                                     <SelectControl
                                         value={drawingData.style || 'vivid'}
-                                        options={[
-                                            { label: 'vivid (生动)', value: 'vivid' },
-                                            { label: 'natural (写实)', value: 'natural' },
-                                        ]}
+                                        options={OPENAI_STYLE_OPTIONS}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
                                                 provider,
@@ -796,14 +818,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                 <QuickFormRow label="背景模式">
                                     <SelectControl
                                         value={drawingData.background || 'auto'}
-                                        options={[
-                                            { label: 'auto (自动)', value: 'auto' },
-                                            {
-                                                label: 'transparent (透明背景)',
-                                                value: 'transparent',
-                                            },
-                                            { label: 'opaque (不透明)', value: 'opaque' },
-                                        ]}
+                                        options={GPT_IMAGE_BACKGROUND_OPTIONS}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
                                                 provider,
@@ -818,11 +833,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                 <QuickFormRow label="输出格式">
                                     <SegmentedControlView
                                         value={drawingData.outputFormat || 'png'}
-                                        options={[
-                                            { label: 'png', value: 'png' },
-                                            { label: 'jpeg', value: 'jpeg' },
-                                            { label: 'webp', value: 'webp' },
-                                        ]}
+                                        options={GPT_IMAGE_OUTPUT_FORMAT_OPTIONS}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
                                                 provider,
@@ -844,25 +855,16 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                         effectiveModelId || 'gemini-2.5-flash-image'
                     );
                     const fullSizeOptions = buildGeminiImageSizeOptions(caps);
-                    const curSize = String(drawingData.imageSize || '');
-                    const resolvedSize =
-                        curSize.toLowerCase() === 'auto'
-                            ? 'auto'
-                            : caps.allowsDefaultEmptyImageSize
-                              ? caps.supportedImageSizes.includes(curSize)
-                                  ? curSize
-                                  : 'auto'
-                              : caps.supportedImageSizes.includes(curSize)
-                                ? curSize
-                                : caps.supportedImageSizes.includes('1K')
-                                  ? '1K'
-                                  : (caps.supportedImageSizes[0] ?? '1K');
+                    const resolvedSize = resolveGeminiEffectiveImageSize(
+                        drawingData.imageSize,
+                        caps
+                    );
 
                     return (
                         <QuickSection title="画面参数">
                             <QuickFormRow label="画幅比例">
                                 <SelectControl
-                                    value={drawingData.aspectRatio || '1:1'}
+                                    value={drawingData.aspectRatio || GEMINI_DEFAULT_ASPECT_RATIO}
                                     options={GEMINI_ASPECT_RATIO_OPTIONS}
                                     onChange={(val) =>
                                         state.updateActiveDrawingPresetData(
@@ -906,7 +908,9 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                             {caps.supportsAspectRatio && (
                                 <QuickFormRow label="画幅比例">
                                     <SelectControl
-                                        value={drawingData.aspectRatio || '1:1'}
+                                        value={
+                                            drawingData.aspectRatio || GROK_DEFAULT_ASPECT_RATIO
+                                        }
                                         options={GROK_ASPECT_RATIO_OPTIONS}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
@@ -921,11 +925,10 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                             {caps.supportsResolution && (
                                 <QuickFormRow label="分辨率档位">
                                     <SegmentedControlView
-                                        value={drawingData.resolution || '1k'}
-                                        options={GROK_RESOLUTIONS.map((res) => ({
-                                            label: res.toUpperCase(),
-                                            value: res,
-                                        }))}
+                                        value={
+                                            drawingData.resolution || GROK_DEFAULT_RESOLUTION
+                                        }
+                                        options={GROK_RESOLUTION_OPTIONS}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
                                                 provider,

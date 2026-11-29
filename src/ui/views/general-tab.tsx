@@ -391,7 +391,7 @@ function buildGeneralFormModel(): GeneralFormModel {
         cleanPrompt: s.cleanPrompt ?? true,
         cleanPromptPunctuation: s.cleanPromptPunctuation ?? true,
         normalizeChinesePunctuation: Boolean(s.normalizeChinesePunctuation),
-        thinkingDisplayMode: (s.thinkingDisplayMode || 'show') as ThinkingDisplayMode,
+        thinkingDisplayMode: (s.thinkingDisplayMode || 'collapse') as ThinkingDisplayMode,
         cleanHistoryThinking: Boolean(s.cleanHistoryThinking),
         cleanHistoryMarkup: Boolean(s.cleanHistoryMarkup),
         align: (img?.align || 'center') as GeneralFormModel['align'],

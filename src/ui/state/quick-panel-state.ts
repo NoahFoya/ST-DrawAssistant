@@ -21,6 +21,7 @@ import type {
     ThinkingDisplayMode,
 } from '@types';
 import type { Disposable } from '../types';
+import { reconcileOpenAIDimensionsForModel } from '../../domain';
 import { settingsStore, type DrawAssistantSettings } from '../../store/settings-store';
 import { AssetSyncCoordinator } from '../../pipeline/asset-sync-coordinator';
 import { promptInjector } from '../../pipeline/prompt-injector';
@@ -187,6 +188,28 @@ export class QuickPanelState implements Disposable {
         const res = settingsStore.switchProviderService(provider, nextServiceId);
         if (!res.switched) {
             return;
+        }
+        if (provider === 'openai') {
+            const pCfg = settingsStore.getProviderConfig<ProviderStoredConfig>('openai');
+            const activeId = pCfg?.activeDrawingPresetId;
+            if (activeId) {
+                const preset = settingsStore.getPreset<DrawingPresetData>('drawing', activeId, 'openai');
+                if (preset?.data) {
+                    const patch = reconcileOpenAIDimensionsForModel({
+                        baseModel: preset.data.baseModel,
+                        customModel: preset.data.customModel,
+                        serviceId: nextServiceId,
+                        serverUrl: pCfg?.serverUrl,
+                        aspectRatio: preset.data.aspectRatio,
+                        width: preset.data.width,
+                        height: preset.data.height,
+                        quality: preset.data.quality,
+                    });
+                    if (Object.keys(patch).length > 0) {
+                        this.updateActiveDrawingPresetData('openai', activeId, patch);
+                    }
+                }
+            }
         }
         const cache = res.nextAssetCache;
         const hasModels =

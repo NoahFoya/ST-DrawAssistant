@@ -2,28 +2,29 @@
  * 全流程图像重绘规划器 (`regeneration-planner.ts`)。
  *
  * @remarks
- * 作为图库重新生成与楼层编辑重绘共用的纯业务调度规划模块，负责：
- * 1. 分析历史图像记录 (`StoredImageRecord`) 的可复现能力、目标引擎能力与默认提示词来源；
- * 2. 将展示/归档形态的 `ImageGenerationMetadata` 规范化映射为各生图引擎可直接消费的 `SubmitTaskOptions`；
- * 3. 在「复现原参数 ('original')」与「按当前全局配置 ('current')」双模式下防止提示词双拼与种子锁定冲突。
+ * 作为图库重新生成与楼层编辑重绘共用的纯业务调度规划模块，遵循「单一 raw 管线、单一事实源、缺失即报错」原则：
+ * 1. 楼层与图库在编辑重绘时统一只面向原始提示词 (`rawPrompt` / `rawNegativePrompt`)，「元信息」弹窗独立展示最终提示词；
+ * 2. 「复现原参数 ('original')」强依赖记录保存的原参数与关联预设 ID（生图预设、提示词预设、ComfyUI 同/跨模式工作流），
+ *    任意前置预设丢失或原图缺少 `rawPrompt` 时均直接报错阻断，不做静默降级或兼容回退；
+ * 3. 「按当前配置 ('current')」使用当前激活服务与预设对编辑框内原始提示词执行标准 raw 管线编译。
  */
 
 import type {
-    AppliedLoraMetadata,
+    DrawingPresetData,
     GenerationParameters,
     ImageGenerationMetadata,
+    PresetItem,
+    PromptPresetData,
     ProviderRegistry,
     ProviderType,
-    ResolvedLoraSpec,
     StoredImageRecord,
     WorkflowPresetData,
 } from '@types';
-import { DEFAULT_LORA_WEIGHTS } from '../domain';
 import { providerRegistry } from '../provider/registry';
 import { settingsStore, type SettingsStore } from '../store/settings-store';
 import type { SubmitTaskOptions } from './generation-orchestrator';
 
-/** 重绘参数来源模式：'original' 复现原图引擎与参数快照；'current' 使用当前激活服务与预设 */
+/** 重绘参数来源模式：'original' 复现原图引擎、参数与原绑定预设；'current' 使用当前激活服务与预设 */
 export type ReplayMode = 'original' | 'current';
 
 /** 重绘随机种子策略：'random' 重新随机种子；'fixed' 沿用原图记录种子 */
@@ -49,7 +50,7 @@ export interface RegenActionCapabilities {
 
 /** 历史记录重绘诊断与预览信息 */
 export interface RecordReplayInspection {
-    /** 是否具备可用的历史引擎与核心生成参数快照 */
+    /** 历史记录是否具备有效来源引擎标识与参数基础 */
     readonly hasReplaySnapshot: boolean;
     /** 历史记录中的原始服务提供方类型 */
     readonly sourceEngine?: ProviderType;
@@ -64,16 +65,16 @@ export interface RecordReplayInspection {
     readonly originalSummary: string;
     /** 「按当前配置」模式的简明规格摘要 */
     readonly currentSummary: string;
-    /** 建议在「复现原参数」模式下填入的终稿正/负向提示词 */
-    readonly originalPrompt: string;
-    readonly originalNegativePrompt: string;
-    /** 建议在「按当前配置」模式下填入的原始指令正/负向提示词 */
-    readonly currentPrompt: string;
-    readonly currentNegativePrompt: string;
-    /** 「按当前配置」模式是否以 raw 管线重新编译提示词预设 */
-    readonly currentUsesRawPipeline: boolean;
-    /** 当原记录绑定的 ComfyUI 工作流预设已被删除时的提示信息 */
-    readonly missingWorkflowWarning?: string;
+    /** 是否具备有效的原始提示词 (rawPrompt) */
+    readonly hasRawPrompt: boolean;
+    /** 唯一编辑基准：原始正向提示词 */
+    readonly rawPrompt: string;
+    /** 唯一编辑基准：原始负向提示词 */
+    readonly rawNegativePrompt: string;
+    /** 「复现原参数」整图重绘阻断原因（预设/工作流/rawPrompt 丢失等） */
+    readonly originalBlockingReason?: string;
+    /** 「复现原参数」局部重绘阻断原因 */
+    readonly originalInpaintBlockingReason?: string;
 }
 
 /** 构造统一重绘提交参数入参 */
@@ -87,6 +88,19 @@ export interface BuildRegenSubmitSpecInput {
     readonly editedNegativePrompt?: string;
     readonly inpaint?: InpaintOverrideInput;
     readonly store?: Pick<SettingsStore, 'get' | 'getSettings' | 'getPreset' | 'getProviderConfig'>;
+}
+
+type ComfyLoaderKind = 'checkpoint' | 'unet' | 'unknown';
+
+interface OriginalReplayEvaluation {
+    readonly valid: boolean;
+    readonly blockingReason?: string;
+    readonly sourceEngine?: ProviderType;
+    readonly drawingPresetItem?: PresetItem<DrawingPresetData>;
+    readonly sourceWorkflowId?: string;
+    readonly targetWorkflowId?: string;
+    readonly isSameComfyWorkflow: boolean;
+    readonly loaderFamilyMatches: boolean;
 }
 
 const VALID_PROVIDERS = new Set<ProviderType>([
@@ -126,37 +140,28 @@ function getProviderDisplayLabel(provider?: ProviderType): string {
     return PROVIDER_DISPLAY_NAMES[provider] || provider;
 }
 
-/** 将持久化 LoRA 元数据转换回运行时 LoRA 请求结构 */
-function toResolvedLoras(
-    loras?: readonly AppliedLoraMetadata[]
-): ResolvedLoraSpec[] | undefined {
-    if (!Array.isArray(loras) || loras.length === 0) {
-        return undefined;
+/** 识别 ComfyUI 工作流节点图的主模型加载器架构类型，避免跨工作流注入不兼容模型 */
+function detectComfyLoaderKind(workflow: Record<string, unknown> | undefined): ComfyLoaderKind {
+    if (!workflow || typeof workflow !== 'object') {
+        return 'unknown';
     }
-    const result: ResolvedLoraSpec[] = [];
-    for (const item of loras) {
-        if (!item?.modelName || typeof item.modelName !== 'string') {
-            continue;
+    let hasCheckpoint = false;
+    let hasUnet = false;
+    for (const node of Object.values(workflow)) {
+        if (!node || typeof node !== 'object') continue;
+        const nodeObj = node as { class_type?: unknown; inputs?: Record<string, unknown> };
+        const classType = typeof nodeObj.class_type === 'string' ? nodeObj.class_type : '';
+        const inputs = nodeObj.inputs;
+        if (classType === 'UNETLoader' || (inputs && 'unet_name' in inputs)) {
+            hasUnet = true;
         }
-        result.push({
-            modelName: item.modelName,
-            modelWeight:
-                typeof item.modelWeight === 'number' && Number.isFinite(item.modelWeight)
-                    ? item.modelWeight
-                    : DEFAULT_LORA_WEIGHTS.modelWeight,
-            clipWeight:
-                typeof item.clipWeight === 'number' && Number.isFinite(item.clipWeight)
-                    ? item.clipWeight
-                    : typeof item.modelWeight === 'number' && Number.isFinite(item.modelWeight)
-                      ? item.modelWeight
-                      : DEFAULT_LORA_WEIGHTS.clipWeight,
-            triggerWeight:
-                typeof item.triggerWeight === 'number' && Number.isFinite(item.triggerWeight)
-                    ? item.triggerWeight
-                    : DEFAULT_LORA_WEIGHTS.triggerWeight,
-        });
+        if (classType.includes('CheckpointLoader') || (inputs && 'ckpt_name' in inputs)) {
+            hasCheckpoint = true;
+        }
     }
-    return result.length > 0 ? result : undefined;
+    if (hasUnet && !hasCheckpoint) return 'unet';
+    if (hasCheckpoint && !hasUnet) return 'checkpoint';
+    return 'unknown';
 }
 
 /** 解析在当前重绘模式下实际生效的引擎及其功能能力 */
@@ -201,7 +206,146 @@ function formatReplaySummary(
 }
 
 /**
- * 诊断图像资产记录的重绘可复现信息与各模式初始提示词建议。
+ * 单一事实校验：「复现原参数」模式下核查原始提示词、引擎、生图预设、提示词预设及工作流模板是否齐备。
+ */
+function evaluateOriginalReplay(
+    record: StoredImageRecord | undefined,
+    rawPrompt: string,
+    isInpaint: boolean,
+    store: Pick<SettingsStore, 'getPreset'>
+): OriginalReplayEvaluation {
+    const fail = (blockingReason: string): OriginalReplayEvaluation => ({
+        valid: false,
+        blockingReason,
+        isSameComfyWorkflow: false,
+        loaderFamilyMatches: false,
+    });
+
+    if (!rawPrompt.trim()) {
+        return fail('原图记录缺少原始提示词 (rawPrompt)，无法按单一 raw 管线复现原参数，请切换「按当前配置」或重新生成');
+    }
+
+    const meta = record?.metadata;
+    const sourceEngine = normalizeProviderType(meta?.engine);
+    if (!sourceEngine || !meta) {
+        return fail('原图记录缺少有效的服务引擎与参数快照，无法复现原参数');
+    }
+
+    const drawingPresetId =
+        typeof meta.resolvedDrawingPresetId === 'string'
+            ? meta.resolvedDrawingPresetId.trim()
+            : '';
+    if (!drawingPresetId) {
+        return fail('原图记录未保存生图参数预设标识，无法复现原参数，请切换「按当前配置」');
+    }
+
+    const drawingPresetItem = store.getPreset<DrawingPresetData>(
+        'drawing',
+        drawingPresetId,
+        sourceEngine
+    );
+    if (!drawingPresetItem?.data) {
+        const label = meta.resolvedDrawingPresetName || drawingPresetId;
+        return fail(
+            `原参数关联的生图参数预设 (${label}) 已丢失或被删除，无法复现原参数，请切换「按当前配置」`
+        );
+    }
+
+    const promptPresetId =
+        typeof meta.resolvedPromptPresetId === 'string'
+            ? meta.resolvedPromptPresetId.trim()
+            : '';
+    if (promptPresetId) {
+        const promptPresetItem = store.getPreset<PromptPresetData>(
+            'prompts',
+            promptPresetId,
+            sourceEngine
+        );
+        if (!promptPresetItem?.data) {
+            const label = meta.resolvedPromptPresetName || promptPresetId;
+            return fail(
+                `原参数关联的提示词预设 (${label}) 已丢失或被删除，无法复现原参数，请切换「按当前配置」`
+            );
+        }
+    }
+
+    if (sourceEngine === 'comfyui') {
+        const sourceWfId =
+            typeof meta.workflowId === 'string' ? meta.workflowId.trim() : '';
+        const isSourceInpaint = meta.mode === 'inpaint';
+        const isSameMode = isInpaint === isSourceInpaint;
+
+        if (isSameMode) {
+            if (!sourceWfId) {
+                return fail('原图记录缺少 ComfyUI 工作流模板标识，无法复现原参数');
+            }
+            const sourceWf = store.getPreset<WorkflowPresetData>('workflows', sourceWfId);
+            if (!sourceWf?.data?.workflow) {
+                return fail(
+                    `原图使用的 ComfyUI 工作流预设 (${sourceWfId}) 已丢失或被删除，无法复现原参数，请切换「按当前配置」`
+                );
+            }
+            return {
+                valid: true,
+                sourceEngine,
+                drawingPresetItem,
+                sourceWorkflowId: sourceWfId,
+                targetWorkflowId: sourceWfId,
+                isSameComfyWorkflow: true,
+                loaderFamilyMatches: true,
+            };
+        }
+
+        // 跨模式重绘（文生图 <-> 局部重绘）：必须从原记录所属生图预设读取对应工作流，丢失即直接报错
+        const targetWfId = (
+            isInpaint
+                ? drawingPresetItem.data.inpaintPresetId
+                : drawingPresetItem.data.txt2imgWorkflowId
+        )?.trim();
+        if (!targetWfId) {
+            const label = drawingPresetItem.name || drawingPresetId;
+            return fail(
+                `原参数关联的生图预设 (${label}) 未绑定${isInpaint ? '局部重绘' : '文生图'}工作流，无法执行跨模式重绘`
+            );
+        }
+        const targetWf = store.getPreset<WorkflowPresetData>('workflows', targetWfId);
+        if (!targetWf?.data?.workflow) {
+            return fail(
+                `原预设绑定的${isInpaint ? '局部重绘' : '文生图'}工作流 (${targetWfId}) 已丢失或被删除，请先修复预设或切换「按当前配置」`
+            );
+        }
+
+        const sourceWf = sourceWfId
+            ? store.getPreset<WorkflowPresetData>('workflows', sourceWfId)
+            : undefined;
+        const isSameGraph = targetWfId === sourceWfId;
+        const srcKind = detectComfyLoaderKind(sourceWf?.data?.workflow);
+        const targetKind = detectComfyLoaderKind(targetWf.data.workflow);
+        const loaderFamilyMatches =
+            isSameGraph || (srcKind !== 'unknown' && srcKind === targetKind);
+
+        return {
+            valid: true,
+            sourceEngine,
+            drawingPresetItem,
+            sourceWorkflowId: sourceWfId || undefined,
+            targetWorkflowId: targetWfId,
+            isSameComfyWorkflow: isSameGraph,
+            loaderFamilyMatches,
+        };
+    }
+
+    return {
+        valid: true,
+        sourceEngine,
+        drawingPresetItem,
+        isSameComfyWorkflow: false,
+        loaderFamilyMatches: true,
+    };
+}
+
+/**
+ * 诊断图像资产记录的重绘可复现信息、唯一 raw 编辑正文与前置预设缺失状态。
  */
 export function inspectRecordForRegeneration(
     record: StoredImageRecord | undefined,
@@ -216,6 +360,7 @@ export function inspectRecordForRegeneration(
         sourceEngine &&
             meta &&
             (meta.prompt ||
+                meta.rawPrompt ||
                 meta.width ||
                 meta.height ||
                 meta.baseModel ||
@@ -229,25 +374,16 @@ export function inspectRecordForRegeneration(
         typeof rawSeed === 'number' && Number.isFinite(rawSeed) && rawSeed >= 0;
     const recordedSeed = hasFixedSeed ? Math.floor(rawSeed) : undefined;
 
-    let missingWorkflowWarning: string | undefined;
-    if (sourceEngine === 'comfyui' && meta?.workflowId) {
-        const wfPreset = store.getPreset<WorkflowPresetData>('workflows', meta.workflowId);
-        if (!wfPreset?.data?.workflow) {
-            missingWorkflowWarning = `原记录使用的工作流模板 (${meta.workflowId}) 已不存在，复现原参数将尝试回退或报错，建议改用「按当前配置」`;
-        }
-    }
-
-    const originalPrompt = (meta?.prompt || meta?.rawPrompt || fallbackRawPrompt || '').trim();
-    const originalNegativePrompt = (
-        meta?.negativePrompt ||
+    const rawPrompt = (meta?.rawPrompt || fallbackRawPrompt || '').trim();
+    const rawNegativePrompt = (
         meta?.rawNegativePrompt ||
         fallbackRawNegativePrompt ||
         ''
     ).trim();
+    const hasRawPrompt = Boolean(rawPrompt);
 
-    const rawPrompt = (meta?.rawPrompt || fallbackRawPrompt || '').trim();
-    const rawNegative = (meta?.rawNegativePrompt || fallbackRawNegativePrompt || '').trim();
-    const currentUsesRawPipeline = Boolean(rawPrompt);
+    const wholeEval = evaluateOriginalReplay(record, rawPrompt, false, store);
+    const inpaintEval = evaluateOriginalReplay(record, rawPrompt, true, store);
 
     return {
         hasReplaySnapshot,
@@ -261,29 +397,58 @@ export function inspectRecordForRegeneration(
             ? formatReplaySummary(sourceEngine, meta)
             : '无完整参数快照',
         currentSummary: getProviderDisplayLabel(activeEngine),
-        originalPrompt,
-        originalNegativePrompt,
-        currentPrompt: currentUsesRawPipeline ? rawPrompt : originalPrompt,
-        currentNegativePrompt: currentUsesRawPipeline ? rawNegative : originalNegativePrompt,
-        currentUsesRawPipeline,
-        missingWorkflowWarning,
+        hasRawPrompt,
+        rawPrompt,
+        rawNegativePrompt,
+        originalBlockingReason: wholeEval.valid ? undefined : wholeEval.blockingReason,
+        originalInpaintBlockingReason: inpaintEval.valid ? undefined : inpaintEval.blockingReason,
     };
+}
+
+/** 将局部重绘输入统一写入生成参数字典（避免文生图/局部重绘两分支重复赋值） */
+function applyInpaintParameters(
+    params: GenerationParameters,
+    inpaint: InpaintOverrideInput
+): void {
+    params.mode = 'inpaint';
+    params.sourceImage = inpaint.initImage;
+    params.maskImage = inpaint.maskImage;
+    if (inpaint.width && inpaint.height) {
+        params.width = inpaint.width;
+        params.height = inpaint.height;
+    }
+    if (typeof inpaint.denoiseStrength === 'number') {
+        params.denoiseStrength = inpaint.denoiseStrength;
+    }
+    if (typeof inpaint.maskBlur === 'number') {
+        params.maskBlur = inpaint.maskBlur;
+    }
 }
 
 /** 将历史元数据快照完整映射为对应 Provider 可直接消费的覆盖参数对象 */
 function buildOriginalParameterOverrides(
     providerType: ProviderType,
     meta: ImageGenerationMetadata,
+    evaluation: OriginalReplayEvaluation,
     seedMode: SeedMode,
     inpaint: InpaintOverrideInput | undefined,
-    sourceImageId: string | undefined,
-    store: Pick<SettingsStore, 'getPreset'>
+    sourceImageId: string | undefined
 ): GenerationParameters {
     const params: GenerationParameters = {};
 
     if (sourceImageId) {
         params.parentImageId = sourceImageId;
     }
+
+    if (evaluation.drawingPresetItem?.id) {
+        params.drawingPresetId = evaluation.drawingPresetItem.id;
+    }
+
+    // 显式传递原图所使用的提示词预设 ID；若原图刻意未选预设，则传空串阻止顺延当前预设默认值
+    params.promptPresetId =
+        typeof meta.resolvedPromptPresetId === 'string' && meta.resolvedPromptPresetId.trim()
+            ? meta.resolvedPromptPresetId.trim()
+            : '';
 
     if (SEED_CAPABLE_PROVIDERS.has(providerType)) {
         const recordedSeed =
@@ -301,19 +466,7 @@ function buildOriginalParameterOverrides(
             params.height = meta.height;
         }
     } else {
-        params.mode = 'inpaint';
-        params.sourceImage = inpaint.initImage;
-        params.maskImage = inpaint.maskImage;
-        if (inpaint.width && inpaint.height) {
-            params.width = inpaint.width;
-            params.height = inpaint.height;
-        }
-        if (typeof inpaint.denoiseStrength === 'number') {
-            params.denoiseStrength = inpaint.denoiseStrength;
-        }
-        if (typeof inpaint.maskBlur === 'number') {
-            params.maskBlur = inpaint.maskBlur;
-        }
+        applyInpaintParameters(params, inpaint);
     }
 
     if (typeof meta.steps === 'number' && Number.isFinite(meta.steps)) {
@@ -328,79 +481,87 @@ function buildOriginalParameterOverrides(
     if (typeof meta.scheduler === 'string' && meta.scheduler.trim()) {
         params.scheduler = meta.scheduler.trim();
     }
-    if (typeof meta.baseModel === 'string' && meta.baseModel.trim()) {
-        params.baseModel = meta.baseModel.trim();
-    }
 
     if (providerType === 'comfyui') {
-        if (typeof meta.workflowId === 'string' && meta.workflowId.trim()) {
-            const wfId = meta.workflowId.trim();
-            if (!inpaint) {
-                params.workflowId = wfId;
-                params.txt2imgWorkflowId = wfId;
-            } else if (meta.mode === 'inpaint') {
-                // 仅当原图自身是局绘产出工作流且仍存在时回填为 inpaintPresetId；文生图历史图执行局绘交由当前激活预设的局绘工作流处理
-                const wf = store.getPreset<WorkflowPresetData>('workflows', wfId);
-                if (wf?.data?.workflow) {
-                    params.workflowId = wfId;
-                    params.inpaintPresetId = wfId;
-                }
+        if (evaluation.targetWorkflowId) {
+            params.workflowId = evaluation.targetWorkflowId;
+            if (inpaint) {
+                params.inpaintPresetId = evaluation.targetWorkflowId;
+            } else {
+                params.txt2imgWorkflowId = evaluation.targetWorkflowId;
             }
         }
-        if (typeof meta.clipName === 'string' && meta.clipName.trim()) {
-            params.clipName = meta.clipName.trim();
+        if (
+            evaluation.loaderFamilyMatches &&
+            typeof meta.baseModel === 'string' &&
+            meta.baseModel.trim()
+        ) {
+            params.baseModel = meta.baseModel.trim();
         }
-        if (typeof meta.vaeName === 'string' && meta.vaeName.trim()) {
-            params.vaeName = meta.vaeName.trim();
-        }
-        if (Array.isArray(meta.extraModels) && meta.extraModels.length > 0) {
-            params.extraModels = [...meta.extraModels];
-        }
-    } else if (providerType === 'sdwebui') {
-        if (typeof meta.vaeName === 'string' && meta.vaeName.trim()) {
-            params.vaeName = meta.vaeName.trim();
-        }
-        if (typeof meta.clipSkip === 'number' && Number.isFinite(meta.clipSkip)) {
-            params.clipSkip = meta.clipSkip;
-        }
-        if (meta.enableHires !== undefined) {
-            params.enableHires = Boolean(meta.enableHires);
-            if (meta.hiresUpscaler) params.hiresUpscaler = String(meta.hiresUpscaler);
-            if (typeof meta.hiresScale === 'number') params.hiresScale = meta.hiresScale;
-            if (typeof meta.hiresSteps === 'number') params.hiresSteps = meta.hiresSteps;
-            if (typeof meta.hiresDenoise === 'number') params.hiresDenoise = meta.hiresDenoise;
-        }
-    } else if (providerType === 'novelai') {
-        if (typeof meta.cfgRescale === 'number' && Number.isFinite(meta.cfgRescale)) {
-            params.cfgRescale = meta.cfgRescale;
-        }
-        if (typeof meta.smeaMode === 'string' && meta.smeaMode.trim()) {
-            params.smeaMode = meta.smeaMode.trim();
-        }
-        if (meta.decrisper !== undefined) {
-            params.decrisper = Boolean(meta.decrisper);
+        if (evaluation.isSameComfyWorkflow) {
+            if (typeof meta.clipName === 'string' && meta.clipName.trim()) {
+                params.clipName = meta.clipName.trim();
+            }
+            if (typeof meta.vaeName === 'string' && meta.vaeName.trim()) {
+                params.vaeName = meta.vaeName.trim();
+            }
+            if (Array.isArray(meta.extraModels) && meta.extraModels.length > 0) {
+                params.extraModels = [...meta.extraModels];
+            }
         }
     } else {
-        if (typeof meta.aspectRatio === 'string' && meta.aspectRatio.trim()) {
-            params.aspectRatio = meta.aspectRatio.trim();
+        if (typeof meta.baseModel === 'string' && meta.baseModel.trim()) {
+            params.baseModel = meta.baseModel.trim();
         }
-        if (typeof meta.imageSize === 'string' && meta.imageSize.trim()) {
-            params.imageSize = meta.imageSize.trim();
-        }
-        if (typeof meta.resolution === 'string' && meta.resolution.trim()) {
-            params.resolution = meta.resolution.trim();
-        }
-        if (typeof meta.quality === 'string' && meta.quality.trim()) {
-            params.quality = meta.quality.trim();
-        }
-        if (typeof meta.style === 'string' && meta.style.trim()) {
-            params.style = meta.style.trim();
-        }
-        if (typeof meta.background === 'string' && meta.background.trim()) {
-            params.background = meta.background.trim();
-        }
-        if (typeof meta.outputFormat === 'string' && meta.outputFormat.trim()) {
-            params.outputFormat = meta.outputFormat.trim();
+        if (providerType === 'sdwebui') {
+            if (typeof meta.vaeName === 'string' && meta.vaeName.trim()) {
+                params.vaeName = meta.vaeName.trim();
+            }
+            if (typeof meta.clipSkip === 'number' && Number.isFinite(meta.clipSkip)) {
+                params.clipSkip = meta.clipSkip;
+            }
+            if (meta.enableHires !== undefined) {
+                params.enableHires = Boolean(meta.enableHires);
+                if (meta.hiresUpscaler) params.hiresUpscaler = String(meta.hiresUpscaler);
+                if (typeof meta.hiresScale === 'number') params.hiresScale = meta.hiresScale;
+                if (typeof meta.hiresSteps === 'number') params.hiresSteps = meta.hiresSteps;
+                if (typeof meta.hiresDenoise === 'number') params.hiresDenoise = meta.hiresDenoise;
+            }
+        } else if (providerType === 'novelai') {
+            if (typeof meta.cfgRescale === 'number' && Number.isFinite(meta.cfgRescale)) {
+                params.cfgRescale = meta.cfgRescale;
+            }
+            if (typeof meta.smeaMode === 'string' && meta.smeaMode.trim()) {
+                params.smeaMode = meta.smeaMode.trim();
+            }
+            if (meta.decrisper !== undefined) {
+                params.decrisper = Boolean(meta.decrisper);
+            }
+        } else {
+            if (typeof meta.aspectRatio === 'string' && meta.aspectRatio.trim()) {
+                params.aspectRatio = meta.aspectRatio.trim();
+            } else if (!inpaint && params.width && params.height) {
+                // 固定像素历史记录缺乏 aspectRatio 字段时显式锁定 custom，防止被预设默认值 'auto' 覆盖
+                params.aspectRatio = 'custom';
+            }
+            if (typeof meta.imageSize === 'string' && meta.imageSize.trim()) {
+                params.imageSize = meta.imageSize.trim();
+            }
+            if (typeof meta.resolution === 'string' && meta.resolution.trim()) {
+                params.resolution = meta.resolution.trim();
+            }
+            if (typeof meta.quality === 'string' && meta.quality.trim()) {
+                params.quality = meta.quality.trim();
+            }
+            if (typeof meta.style === 'string' && meta.style.trim()) {
+                params.style = meta.style.trim();
+            }
+            if (typeof meta.background === 'string' && meta.background.trim()) {
+                params.background = meta.background.trim();
+            }
+            if (typeof meta.outputFormat === 'string' && meta.outputFormat.trim()) {
+                params.outputFormat = meta.outputFormat.trim();
+            }
         }
     }
 
@@ -409,6 +570,7 @@ function buildOriginalParameterOverrides(
 
 /**
  * 将用户在操作面板做出的重绘决策统一构建为 `GenerationOrchestrator.submitTask` 可直接消费的规范提交对象。
+ * 原参数预设缺失或原始提示词缺失时直接抛出错误。
  */
 export function buildRegenerationSubmitSpec(
     input: BuildRegenSubmitSpecInput
@@ -416,23 +578,31 @@ export function buildRegenerationSubmitSpec(
     const store = input.store ?? settingsStore;
     const activeEngine = normalizeProviderType(store.getSettings()?.activeProvider) ?? 'comfyui';
     const meta = input.record?.metadata;
-    const sourceEngine = normalizeProviderType(meta?.engine);
+    const editedPrompt = (input.editedPrompt || '').trim();
 
-    const canReplayOriginal = input.replayMode === 'original' && Boolean(sourceEngine && meta);
-    const providerType: ProviderType = canReplayOriginal && sourceEngine ? sourceEngine : activeEngine;
+    if (!editedPrompt) {
+        throw new Error('缺少有效的原始正向提示词，无法执行重绘');
+    }
 
-    const originRawPrompt = (meta?.rawPrompt || input.fallbackRawPrompt || '').trim() || undefined;
-    const originRawNegativePrompt =
-        (meta?.rawNegativePrompt || input.fallbackRawNegativePrompt || '').trim() || undefined;
+    if (input.replayMode === 'original') {
+        const baselineRaw = (meta?.rawPrompt || input.fallbackRawPrompt || '').trim();
+        const evaluation = evaluateOriginalReplay(
+            input.record,
+            baselineRaw,
+            Boolean(input.inpaint),
+            store
+        );
+        if (!evaluation.valid || !evaluation.sourceEngine || !meta) {
+            throw new Error(evaluation.blockingReason || '原图记录缺少有效的原参数快照，无法复现原参数');
+        }
 
-    if (canReplayOriginal && meta) {
         const parameters = buildOriginalParameterOverrides(
-            providerType,
+            evaluation.sourceEngine,
             meta,
+            evaluation,
             input.seedMode,
             input.inpaint,
-            input.record?.imageId,
-            store
+            input.record?.imageId
         );
         const trimmedNeg = (input.editedNegativePrompt || '').trim();
         if (trimmedNeg) {
@@ -440,22 +610,17 @@ export function buildRegenerationSubmitSpec(
         }
 
         return {
-            providerType,
+            providerType: evaluation.sourceEngine,
             sourceImageId: input.record?.imageId,
             sourceChatId: input.record?.chatId,
-            rawPrompt: input.editedPrompt,
-            promptMode: 'final',
-            explicitLoras: toResolvedLoras(meta.loras),
-            originRawPrompt,
-            originRawNegativePrompt,
+            rawPrompt: editedPrompt,
             sourceImage: input.inpaint?.initImage,
             maskImage: input.inpaint?.maskImage,
             parameters,
         };
     }
 
-    // 「按当前全局配置」模式：若历史记录中存在原始指令文本，走 raw 管线重新拼接当前预设；否则直发终稿防止双拼
-    const shouldUseRawPipeline = Boolean(originRawPrompt);
+    // 「按当前全局配置」模式：统一走单一 raw 管线
     const parameters: GenerationParameters = {};
     if (input.record?.imageId) {
         parameters.parentImageId = input.record.imageId;
@@ -466,7 +631,7 @@ export function buildRegenerationSubmitSpec(
         parameters.negativePrompt = trimmedNeg;
     }
 
-    if (SEED_CAPABLE_PROVIDERS.has(providerType)) {
+    if (SEED_CAPABLE_PROVIDERS.has(activeEngine)) {
         const recordedSeed =
             typeof meta?.seed === 'number' && Number.isFinite(meta.seed) && meta.seed >= 0
                 ? Math.floor(meta.seed)
@@ -479,30 +644,14 @@ export function buildRegenerationSubmitSpec(
     }
 
     if (input.inpaint) {
-        parameters.mode = 'inpaint';
-        parameters.sourceImage = input.inpaint.initImage;
-        parameters.maskImage = input.inpaint.maskImage;
-        if (input.inpaint.width && input.inpaint.height) {
-            parameters.width = input.inpaint.width;
-            parameters.height = input.inpaint.height;
-        }
-        if (typeof input.inpaint.denoiseStrength === 'number') {
-            parameters.denoiseStrength = input.inpaint.denoiseStrength;
-        }
-        if (typeof input.inpaint.maskBlur === 'number') {
-            parameters.maskBlur = input.inpaint.maskBlur;
-        }
+        applyInpaintParameters(parameters, input.inpaint);
     }
 
     return {
-        providerType,
+        providerType: activeEngine,
         sourceImageId: input.record?.imageId,
         sourceChatId: input.record?.chatId,
-        rawPrompt: input.editedPrompt,
-        promptMode: shouldUseRawPipeline ? 'raw' : 'final',
-        explicitLoras: shouldUseRawPipeline ? undefined : toResolvedLoras(meta?.loras),
-        originRawPrompt,
-        originRawNegativePrompt,
+        rawPrompt: editedPrompt,
         sourceImage: input.inpaint?.initImage,
         maskImage: input.inpaint?.maskImage,
         parameters: Object.keys(parameters).length > 0 ? parameters : undefined,

@@ -19,7 +19,11 @@ import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { copyResolvedImageWithToast } from '../feedback/image-clipboard';
 import { logger } from '../../util/logger';
-import { downloadImageAsset } from '../../util/browser-io';
+import {
+    createBlobObjectUrl,
+    downloadImageAsset,
+    revokeBlobObjectUrl,
+} from '../../util/browser-io';
 
 /** 灯箱条目数据接口 */
 export interface LightboxItem {
@@ -139,10 +143,12 @@ export class LightboxModal implements Disposable {
                         return;
                     }
                     if (blob && blob.size > 0) {
-                        const fallbackUrl = URL.createObjectURL(blob);
-                        this.allocatedFallbackUrls.push(fallbackUrl);
-                        img.src = fallbackUrl;
-                        return;
+                        const fallbackUrl = createBlobObjectUrl(blob);
+                        if (fallbackUrl) {
+                            this.allocatedFallbackUrls.push(fallbackUrl);
+                            img.src = fallbackUrl;
+                            return;
+                        }
                     }
                 } catch (err) {
                     if (
@@ -855,11 +861,7 @@ export class LightboxModal implements Disposable {
 
     private revokeAllocatedFallbackUrls(): void {
         for (const url of this.allocatedFallbackUrls) {
-            try {
-                URL.revokeObjectURL(url);
-            } catch {
-                // 忽略释放异常
-            }
+            revokeBlobObjectUrl(url);
         }
         this.allocatedFallbackUrls.length = 0;
     }

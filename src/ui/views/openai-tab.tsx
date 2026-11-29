@@ -10,6 +10,7 @@
  */
 
 import type { VNode } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
 import type { DrawingPresetData } from '@types';
 import type { ProviderPreset } from '../composite/connection-card';
 import {
@@ -24,46 +25,21 @@ import { ProviderTabState, CustomBodyJsonController } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
-    DEFAULT_ASPECT_RATIOS,
-    GPT_IMAGE_ASPECT_RATIOS,
+    GPT_IMAGE_BACKGROUND_OPTIONS,
+    GPT_IMAGE_OUTPUT_FORMAT_OPTIONS,
+    GPT_IMAGE_QUALITY_OPTIONS,
     OPENAI_API_BASE,
-    OPENAI_ASPECT_RATIOS,
     OPENAI_MODEL_OPTIONS,
     OPENAI_OFFICIAL_SERVICE_ID,
+    OPENAI_QUALITY_OPTIONS,
+    OPENAI_STYLE_OPTIONS,
     getProviderServiceProfileRules,
     getProviderServiceProfiles,
     isSiliconFlowService,
+    reconcileOpenAIDimensionsForModel,
+    resolveOpenAIAspectRatiosForFamily,
     resolveOpenAIModelCapabilities,
 } from '../../domain';
-
-const OPENAI_QUALITY_OPTIONS = [
-    { label: 'standard (标准)', value: 'standard' },
-    { label: 'hd (高清)', value: 'hd' },
-];
-
-const GPT_IMAGE_QUALITY_OPTIONS = [
-    { label: 'auto (自动)', value: 'auto' },
-    { label: 'low (低)', value: 'low' },
-    { label: 'medium (中)', value: 'medium' },
-    { label: 'high (高)', value: 'high' },
-];
-
-const GPT_IMAGE_BACKGROUND_OPTIONS = [
-    { label: 'auto (自动)', value: 'auto' },
-    { label: 'transparent (透明背景)', value: 'transparent' },
-    { label: 'opaque (不透明)', value: 'opaque' },
-];
-
-const GPT_IMAGE_OUTPUT_FORMAT_OPTIONS = [
-    { label: 'png', value: 'png' },
-    { label: 'jpeg', value: 'jpeg' },
-    { label: 'webp', value: 'webp' },
-];
-
-const OPENAI_STYLE_OPTIONS = [
-    { label: 'vivid (生动)', value: 'vivid' },
-    { label: 'natural (写实)', value: 'natural' },
-];
 
 const OPENAI_PROVIDER_PRESETS: ProviderPreset[] = [...getProviderServiceProfiles('openai')];
 
@@ -158,6 +134,29 @@ export function OpenAITab(props: {
     const isDimsDirty =
         dirtyFields.has('width') || dirtyFields.has('height') || dirtyFields.has('aspectRatio');
 
+    const prevSupportsAutoRef = useRef(supportsAutoSize);
+    useEffect(() => {
+        const wasSupported = prevSupportsAutoRef.current;
+        prevSupportsAutoRef.current = supportsAutoSize;
+        if (!wasSupported || supportsAutoSize) {
+            return;
+        }
+        const latest = presetController.draftConfig.value;
+        const patch = reconcileOpenAIDimensionsForModel({
+            baseModel: latest.baseModel,
+            customModel: latest.customModel,
+            serviceId: conn?.activePresetId,
+            serverUrl: conn?.serverUrl,
+            aspectRatio: latest.aspectRatio,
+            width: latest.width,
+            height: latest.height,
+            quality: latest.quality,
+        });
+        if (Object.keys(patch).length > 0) {
+            presetController.patchDraft(patch);
+        }
+    }, [supportsAutoSize]);
+
     return (
         <ProviderTabLayout
             vm={vm}
@@ -201,13 +200,7 @@ export function OpenAITab(props: {
                     aspectRatio={supportsAutoSize ? draft.aspectRatio : undefined}
                     width={draft.width ?? 1024}
                     height={draft.height ?? (isGptImage ? 1536 : 1024)}
-                    aspectRatios={
-                        isGptImage
-                            ? GPT_IMAGE_ASPECT_RATIOS
-                            : isDallE3
-                                ? OPENAI_ASPECT_RATIOS
-                                : DEFAULT_ASPECT_RATIOS
-                    }
+                    aspectRatios={resolveOpenAIAspectRatiosForFamily(capabilities.family)}
                     dirty={isDimsDirty}
                     onChange={(dims) =>
                         presetController.patchDraft({
@@ -361,14 +354,19 @@ export function createOpenAITabView() {
 
     const syncDimsForModel = () => {
         const latest = vm.presetController.draftConfig.value;
-        const effectiveModel =
-            (latest.customModel && latest.customModel.trim()) || latest.baseModel || 'gpt-image-1';
         const conn = vm.connectionData.value;
-        const isSiliconFlow = isSiliconFlowService(conn?.activePresetId, conn?.serverUrl);
-        const supportsAutoSize =
-            resolveOpenAIModelCapabilities(effectiveModel).supportsAutoSize && !isSiliconFlow;
-        if (!supportsAutoSize && String(latest.aspectRatio || '').toLowerCase() === 'auto') {
-            vm.presetController.updateDraft('aspectRatio', undefined);
+        const patch = reconcileOpenAIDimensionsForModel({
+            baseModel: latest.baseModel,
+            customModel: latest.customModel,
+            serviceId: conn?.activePresetId,
+            serverUrl: conn?.serverUrl,
+            aspectRatio: latest.aspectRatio,
+            width: latest.width,
+            height: latest.height,
+            quality: latest.quality,
+        });
+        if (Object.keys(patch).length > 0) {
+            vm.presetController.patchDraft(patch);
         }
     };
 

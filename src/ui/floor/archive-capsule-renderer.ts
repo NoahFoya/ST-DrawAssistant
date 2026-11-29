@@ -3,8 +3,187 @@
  */
 
 import type { CharacterExtractionConfig } from '@types';
-import { splitKeywordTokens } from '../../domain';
+import { parseXmlCloseTagName, parseXmlOpenTagName, splitKeywordTokens } from '../../domain';
 import type { ExtractedArchiveItem } from '../../pipeline/archive-extractor';
+
+function isNodeInsidePluginUi(node: Node, root: HTMLElement): boolean {
+    let cur: Node | null = node.parentNode;
+    while (cur && cur !== root) {
+        if (
+            cur instanceof Element &&
+            (cur.classList.contains('da-floor-slot') ||
+                cur.classList.contains('da-floor-archive-badges') ||
+                cur.tagName === 'DETAILS')
+        ) {
+            return true;
+        }
+        cur = cur.parentNode;
+    }
+    return false;
+}
+
+function collectArchiveTextNodes(container: HTMLElement): Text[] {
+    const nodes: Text[] = [];
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
+    while (true) {
+        const node = walker.nextNode() as Text | null;
+        if (!node) break;
+        if (!isNodeInsidePluginUi(node, container) && node.nodeValue) {
+            nodes.push(node);
+        }
+    }
+    return nodes;
+}
+
+function removeEmptyArchiveAncestors(nodes: readonly Node[], root: HTMLElement): void {
+    const visited = new Set<Element>();
+    const toCheck: Element[] = [];
+    for (const n of nodes) {
+        let cur = n.parentNode;
+        while (cur && cur !== root) {
+            if (cur instanceof Element && !visited.has(cur)) {
+                visited.add(cur);
+                toCheck.push(cur);
+            }
+            cur = cur.parentNode;
+        }
+    }
+    for (const el of toCheck) {
+        if (!root.contains(el)) continue;
+        if (
+            el.classList.contains('da-floor-slot') ||
+            el.classList.contains('da-floor-archive-badges')
+        ) {
+            continue;
+        }
+        const hasVisibleElement = Boolean(
+            el.querySelector('img, svg, video, audio, canvas, button, input, textarea, .da-floor-slot')
+        );
+        if (!hasVisibleElement && !(el.textContent || '').trim()) {
+            el.remove();
+        }
+    }
+}
+
+function collapseArchiveBlockInDom(
+    container: HTMLElement,
+    arch: ExtractedArchiveItem,
+    extractionCfg: CharacterExtractionConfig
+): void {
+    const sTag =
+        (arch.kind === 'character'
+            ? extractionCfg?.charStartTag
+            : extractionCfg?.outfitStartTag)?.trim() ||
+        (arch.kind === 'character' ? '<character>' : '<outfit>');
+    const eTag =
+        (arch.kind === 'character'
+            ? extractionCfg?.charEndTag
+            : extractionCfg?.outfitEndTag)?.trim() ||
+        (arch.kind === 'character' ? '</character>' : '</outfit>');
+
+    const lowerRaw = arch.rawBlock.toLowerCase();
+    const singleNodes = collectArchiveTextNodes(container);
+    for (const node of singleNodes) {
+        const val = node.nodeValue || '';
+        const exactIdx = val.indexOf(arch.rawBlock);
+        const idx = exactIdx !== -1 ? exactIdx : val.toLowerCase().indexOf(lowerRaw);
+        if (idx !== -1) {
+            const before = val.slice(0, idx);
+            const after = val.slice(idx + arch.rawBlock.length);
+            node.nodeValue = `${before}${after}`.trim();
+            removeEmptyArchiveAncestors([node], container);
+            return;
+        }
+    }
+
+    // 若宿主将 <character>...</character> 解析为自定义 DOM 元素且包含该档案名称，直接移除该元素
+    const xmlStart = parseXmlOpenTagName(sTag);
+    const xmlEnd = parseXmlCloseTagName(eTag);
+    if (xmlStart && xmlEnd && xmlStart.toLowerCase() === xmlEnd.toLowerCase()) {
+        const lowerName = arch.name.trim().toLowerCase();
+        for (const el of container.querySelectorAll(xmlStart.toLowerCase())) {
+            if (isNodeInsidePluginUi(el, container)) continue;
+            if (!lowerName || (el.textContent || '').toLowerCase().includes(lowerName)) {
+                const parent = el.parentNode;
+                el.remove();
+                if (parent && parent instanceof Element && parent !== container) {
+                    removeEmptyArchiveAncestors([parent], container);
+                }
+                return;
+            }
+        }
+    }
+
+    // 跨多节点（<p> / <br> / <pre><code>）大小写无关匹配并剔除空容器外壳
+    const allTextNodes = collectArchiveTextNodes(container);
+    if (allTextNodes.length === 0) return;
+
+    const lowerStart = sTag.toLowerCase();
+    const lowerEnd = eTag.toLowerCase();
+    const lowerName = arch.name.trim().toLowerCase();
+
+    const spans: Array<{ node: Text; start: number; end: number }> = [];
+    const chunks: string[] = [];
+    let offset = 0;
+    for (const node of allTextNodes) {
+        const v = node.nodeValue || '';
+        spans.push({ node, start: offset, end: offset + v.length });
+        chunks.push(v);
+        offset += v.length;
+    }
+    const concat = chunks.join('');
+    const lowerConcat = concat.toLowerCase();
+
+    let cursor = 0;
+    let chosenStart = -1;
+    let chosenEnd = -1;
+    while (cursor < lowerConcat.length) {
+        const sPos = lowerConcat.indexOf(lowerStart, cursor);
+        if (sPos === -1) break;
+        const bodyStart = sPos + lowerStart.length;
+        const ePos = lowerConcat.indexOf(lowerEnd, bodyStart);
+        if (ePos === -1) break;
+        const nestedStart = lowerConcat.indexOf(lowerStart, bodyStart);
+        if (nestedStart !== -1 && nestedStart < ePos) {
+            cursor = nestedStart;
+            continue;
+        }
+        const bodyLower = lowerConcat.slice(bodyStart, ePos);
+        if (!lowerName || bodyLower.includes(lowerName)) {
+            chosenStart = sPos;
+            chosenEnd = ePos + lowerEnd.length;
+            break;
+        }
+        cursor = ePos + lowerEnd.length;
+    }
+
+    if (chosenStart === -1 || chosenEnd === -1) return;
+
+    const startSpanIdx = spans.findIndex((s) => chosenStart >= s.start && chosenStart < s.end);
+    const endSpanIdx = spans.findIndex((s) => chosenEnd - 1 >= s.start && chosenEnd - 1 < s.end);
+    if (startSpanIdx === -1 || endSpanIdx === -1) return;
+
+    const touched: Node[] = [];
+    if (startSpanIdx === endSpanIdx) {
+        const sp = spans[startSpanIdx];
+        const v = sp.node.nodeValue || '';
+        sp.node.nodeValue = v.slice(0, chosenStart - sp.start) + v.slice(chosenEnd - sp.start);
+        touched.push(sp.node);
+    } else {
+        const startSp = spans[startSpanIdx];
+        const endSp = spans[endSpanIdx];
+        startSp.node.nodeValue = (startSp.node.nodeValue || '').slice(0, chosenStart - startSp.start);
+        touched.push(startSp.node);
+        for (let i = startSpanIdx + 1; i < endSpanIdx; i++) {
+            spans[i].node.nodeValue = '';
+            touched.push(spans[i].node);
+        }
+        endSp.node.nodeValue = (endSp.node.nodeValue || '').slice(chosenEnd - endSp.start);
+        touched.push(endSp.node);
+    }
+
+    removeEmptyArchiveAncestors(touched, container);
+}
 
 /**
  * 折叠消息正文中的档案块原文（按需）并挂载轻量可点击 `.da-floor-archive-badges` 胶囊栏。
@@ -29,82 +208,7 @@ export function renderArchiveCapsules(params: {
     const shouldCollapse = extractionCfg?.collapseInFloor !== false;
     if (shouldCollapse) {
         for (const arch of archives) {
-            let replacedInSingleNode = false;
-            const singleWalker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
-            while (true) {
-                const node = singleWalker.nextNode() as Text | null;
-                if (!node) break;
-                const val = node.nodeValue || '';
-                if (val.includes(arch.rawBlock)) {
-                    node.nodeValue = val.replace(arch.rawBlock, '').trim();
-                    replacedInSingleNode = true;
-                    break;
-                }
-            }
-
-            if (!replacedInSingleNode) {
-                const sTag =
-                    (arch.kind === 'character'
-                        ? extractionCfg?.charStartTag
-                        : extractionCfg?.outfitStartTag) ||
-                    (arch.kind === 'character' ? '<character>' : '<outfit>');
-                const eTag =
-                    (arch.kind === 'character'
-                        ? extractionCfg?.charEndTag
-                        : extractionCfg?.outfitEndTag) ||
-                    (arch.kind === 'character' ? '</character>' : '</outfit>');
-
-                const allTextNodes: Text[] = [];
-                const multiWalker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
-                while (true) {
-                    const node = multiWalker.nextNode() as Text | null;
-                    if (!node) break;
-                    allTextNodes.push(node);
-                }
-
-                let startNodeIdx = -1;
-                let endNodeIdx = -1;
-                for (let i = 0; i < allTextNodes.length; i++) {
-                    if (startNodeIdx === -1 && allTextNodes[i].nodeValue?.includes(sTag)) {
-                        startNodeIdx = i;
-                    }
-                    if (startNodeIdx !== -1 && allTextNodes[i].nodeValue?.includes(eTag)) {
-                        endNodeIdx = i;
-                        break;
-                    }
-                }
-
-                if (startNodeIdx !== -1 && endNodeIdx !== -1) {
-                    const startNode = allTextNodes[startNodeIdx];
-                    const endNode = allTextNodes[endNodeIdx];
-
-                    if (startNodeIdx === endNodeIdx) {
-                        const val = startNode.nodeValue || '';
-                        const sPos = val.indexOf(sTag);
-                        const ePos = val.indexOf(eTag, sPos);
-                        if (sPos !== -1 && ePos !== -1) {
-                            startNode.nodeValue =
-                                val.slice(0, sPos) + val.slice(ePos + eTag.length);
-                        }
-                    } else {
-                        const startVal = startNode.nodeValue || '';
-                        const sPos = startVal.indexOf(sTag);
-                        if (sPos !== -1) {
-                            startNode.nodeValue = startVal.slice(0, sPos);
-                        }
-
-                        for (let i = startNodeIdx + 1; i < endNodeIdx; i++) {
-                            allTextNodes[i].nodeValue = '';
-                        }
-
-                        const endVal = endNode.nodeValue || '';
-                        const ePos = endVal.indexOf(eTag);
-                        if (ePos !== -1) {
-                            endNode.nodeValue = endVal.slice(ePos + eTag.length);
-                        }
-                    }
-                }
-            }
+            collapseArchiveBlockInDom(container, arch, extractionCfg);
         }
     }
 

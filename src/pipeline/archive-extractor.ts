@@ -25,7 +25,10 @@ import {
     resolveOutfitIdsFromRefs,
     splitKeywordTokens,
 } from './material-definitions';
-import { stripThinkingAndComments } from './prompt-injector';
+import {
+    extractPairedTagBlocks,
+    stripThinkingAndComments,
+} from '../domain';
 
 /** 提取出的单条原始档案结构 */
 export interface ExtractedArchiveItem {
@@ -89,10 +92,6 @@ const OUTFIT_PART_ALIAS_MAP: ReadonlyMap<string, string> = (() => {
     }
     return map;
 })();
-
-function escapeRegExp(str: string): string {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function buildKeySet(pipeSeparated: string): Set<string> {
     return new Set(
@@ -328,16 +327,19 @@ export function extractArchivesFromText(
         return [];
     }
 
-    // 仅剥离思考链与 HTML 注释，保留模型可能用于包裹档案块的代码围栏或反引号
-    const sanitizedText = stripThinkingAndComments(text);
-    if (!sanitizedText) {
-        return [];
-    }
-
     const cfg: CharacterExtractionConfig = {
         ...DEFAULT_EXTRACTION_CONFIG,
         ...(config || {}),
     };
+
+    // 仅剥离思考链与 HTML 注释，保留模型可能用于包裹档案块的代码围栏，并保护各自起止边界
+    const archiveStartTags = [cfg.charStartTag, cfg.outfitStartTag].filter(Boolean);
+    const sanitizedText = stripThinkingAndComments(text, {
+        archiveStartTags,
+    });
+    if (!sanitizedText) {
+        return [];
+    }
 
     const compiledKeys = compileExtractionKeys(cfg);
     const results: ExtractedArchiveItem[] = [];
@@ -345,29 +347,20 @@ export function extractArchivesFromText(
     const extractByKind = (
         kind: 'character' | 'outfit',
         startTag: string,
-        endTag: string
+        endTag: string,
+        otherStartTag: string
     ) => {
-        const s = (startTag || '').trim();
-        const e = (endTag || '').trim();
-        if (!s || !e || s.toLowerCase() === e.toLowerCase()) return;
-
-        const escapedStart = escapeRegExp(s);
-        const escapedEnd = escapeRegExp(e);
-        const regex = new RegExp(
-            `${escapedStart}((?:(?!${escapedStart})[\\s\\S])*?)${escapedEnd}`,
-            'gi'
-        );
-
-        let match: RegExpExecArray | null;
-        while ((match = regex.exec(sanitizedText)) !== null) {
-            if (match.index === regex.lastIndex) {
-                regex.lastIndex++;
-            }
+        const blocks = extractPairedTagBlocks(sanitizedText, startTag, endTag, {
+            skipInlineCode: true,
+            skipFencedCode: false,
+            extraStopTags: ['image###', ...(otherStartTag ? [otherStartTag] : [])],
+        });
+        for (const block of blocks) {
             const parsed = parseBlockBody(
                 kind,
-                match[1],
-                match[0],
-                match.index,
+                block.body,
+                block.rawMatch,
+                block.startIndex,
                 compiledKeys
             );
             if (parsed) {
@@ -376,8 +369,8 @@ export function extractArchivesFromText(
         }
     };
 
-    extractByKind('character', cfg.charStartTag, cfg.charEndTag);
-    extractByKind('outfit', cfg.outfitStartTag, cfg.outfitEndTag);
+    extractByKind('character', cfg.charStartTag, cfg.charEndTag, cfg.outfitStartTag);
+    extractByKind('outfit', cfg.outfitStartTag, cfg.outfitEndTag, cfg.charStartTag);
 
     results.sort((a, b) => a.startIndex - b.startIndex);
     return results;

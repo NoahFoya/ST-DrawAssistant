@@ -272,3 +272,37 @@ export function readFileAsText(file: File): Promise<string> {
     });
 }
 
+/**
+ * 为二进制 Blob 安全创建临时 Object URL（若运行环境不支持或 Blob 为空则返回 null）。
+ */
+export function createBlobObjectUrl(blob: Blob): string | null {
+    if (
+        !blob ||
+        blob.size === 0 ||
+        typeof URL === 'undefined' ||
+        typeof URL.createObjectURL !== 'function'
+    ) {
+        return null;
+    }
+    return URL.createObjectURL(blob);
+}
+
+/**
+ * 安全回收通过 `createBlobObjectUrl` 创建的 `blob:` 临时 URL。
+ */
+export function revokeBlobObjectUrl(url?: string | null): void {
+    if (
+        !url ||
+        !url.startsWith('blob:') ||
+        typeof URL === 'undefined' ||
+        typeof URL.revokeObjectURL !== 'function'
+    ) {
+        return;
+    }
+    try {
+        URL.revokeObjectURL(url);
+    } catch {
+        // 忽略临时 URL 回收异常
+    }
+}
+

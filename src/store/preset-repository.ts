@@ -60,7 +60,7 @@ export function resolveDrawingPresetFromPorts<T = Record<string, unknown>>(
     ports: DrawingPresetLookupPorts,
     provider: ProviderType,
     options: ResolveDrawingPresetOptions = {}
-): { presetId?: string; preset?: T } {
+): { presetId?: string; presetName?: string; preset?: T } {
     const explicitId =
         typeof options.explicitPresetId === 'string' && options.explicitPresetId.trim()
             ? options.explicitPresetId.trim()
@@ -81,11 +81,7 @@ export function resolveDrawingPresetFromPorts<T = Record<string, unknown>>(
 
     const item = ports.getPreset<T>('drawing', effectiveId, provider);
     if (item?.data) {
-        return { presetId: effectiveId, preset: item.data };
-    }
-
-    if (effectiveId === 'default') {
-        return { presetId: 'default', preset: undefined };
+        return { presetId: effectiveId, presetName: item.name, preset: item.data };
     }
 
     if (explicitId) {
@@ -94,13 +90,9 @@ export function resolveDrawingPresetFromPorts<T = Record<string, unknown>>(
         );
     }
 
-    if (options.throwOnMissingActive) {
-        throw new Error(
-            `当前激活的生图参数预设已失效或不存在 (ID: ${effectiveId})，请重新选择预设`
-        );
-    }
-
-    return {};
+    throw new Error(
+        `当前激活的生图参数预设已失效或不存在 (ID: ${effectiveId})，请重新选择预设`
+    );
 }
 
 /**
@@ -417,7 +409,7 @@ export class PresetRepository {
     public resolveDrawingPreset<T = Record<string, unknown>>(
         provider: ProviderType,
         options: ResolveDrawingPresetOptions = {}
-    ): { presetId?: string; preset?: T } {
+    ): { presetId?: string; presetName?: string; preset?: T } {
         return resolveDrawingPresetFromPorts<T>(
             {
                 getProviderConfig: (p) =>

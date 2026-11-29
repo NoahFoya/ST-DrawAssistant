@@ -37,7 +37,7 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
     const cleanPrompt = s.cleanPrompt ?? true;
     const cleanPromptPunctuation = s.cleanPromptPunctuation ?? true;
     const normalizeChinesePunctuation = Boolean(s.normalizeChinesePunctuation);
-    const thinkingMode: ThinkingDisplayMode = s.thinkingDisplayMode || 'show';
+    const thinkingMode: ThinkingDisplayMode = s.thinkingDisplayMode || 'collapse';
     const cleanHistoryThinking = Boolean(s.cleanHistoryThinking);
     const cleanHistoryMarkup = Boolean(s.cleanHistoryMarkup);
 

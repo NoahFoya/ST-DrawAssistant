@@ -9,6 +9,7 @@
  */
 
 import type { Disposable } from '../types';
+import { validateCurrentPresetAssets } from '../../pipeline/asset-sync-coordinator';
 import {
     buildFloorSlotKey,
     floorCoordinator,
@@ -52,6 +53,7 @@ export class MessageDecorator implements Disposable {
     private readonly messageGenerations = new Map<number, number>();
 
     private clearEpoch = 0;
+    private openActionSeq = 0;
     private isDisposed = false;
     private scanTimer: ReturnType<typeof setTimeout> | null = null;
     private unbindEventListener: (() => void) | null = null;
@@ -765,8 +767,11 @@ export class MessageDecorator implements Disposable {
         imageId?: string,
         displayUrl?: string
     ): Promise<void> {
+        if (this.isDisposed) return;
+        const seq = ++this.openActionSeq;
         const { imageStorage } = await import('../../store/image-storage');
         const record = imageId ? await imageStorage.getImageRecord(imageId) : undefined;
+        if (this.isDisposed || seq !== this.openActionSeq) return;
         const coords = floorCoordinator.resolveSlotCoordinates(messageId);
         const rawPrompt = floorCoordinator.extractSlotRawPrompt(messageId, instructionIndex);
 
@@ -823,41 +828,6 @@ export class MessageDecorator implements Disposable {
                             denoiseStrength: inpaintData.denoiseStrength,
                             maskBlur: inpaintData.maskBlur,
                         },
-                    }
-                );
-            },
-            onRegenerate: async (newPrompt, newNegPrompt) => {
-                return await this.regenerateSlot(
-                    {
-                        chatId: coords.chatId,
-                        messageId,
-                        swipeId: coords.swipeId,
-                        instructionIndex,
-                    },
-                    newPrompt,
-                    newNegPrompt
-                );
-            },
-            onInpaint: async (inpaintData) => {
-                return await this.regenerateSlot(
-                    {
-                        chatId: coords.chatId,
-                        messageId,
-                        swipeId: coords.swipeId,
-                        instructionIndex,
-                    },
-                    inpaintData.prompt,
-                    inpaintData.negativePrompt,
-                    {
-                        mode: 'inpaint',
-                        sourceImage: inpaintData.initImage,
-                        maskImage: inpaintData.maskImage,
-                        ...(inpaintData.width && inpaintData.height
-                            ? { width: inpaintData.width, height: inpaintData.height }
-                            : {}),
-                        denoiseStrength: inpaintData.denoiseStrength,
-                        maskBlur: inpaintData.maskBlur,
-                        parentImageId: imageId,
                     }
                 );
             },
@@ -1082,12 +1052,20 @@ export class MessageDecorator implements Disposable {
             inpaint?: InpaintOverrideInput;
         }
     ): Promise<boolean> {
-        const spec = buildRegenerationSubmitSpec(options);
+        let spec: ReturnType<typeof buildRegenerationSubmitSpec>;
+        try {
+            spec = buildRegenerationSubmitSpec(options);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            logger.error(`[MessageDecorator] 楼层重绘参数校验阻断: ${msg}`);
+            Toast.error(msg);
+            return false;
+        }
         const targetProvider =
             spec.providerType ?? (settingsStore.getSettings().activeProvider as ProviderType);
 
         if (options.replayMode === 'current') {
-            const check = floorCoordinator.validateCurrentPresetAssets(targetProvider);
+            const check = validateCurrentPresetAssets(targetProvider);
             if (!check.valid) {
                 const confirmed = await ConfirmDialog.confirm({
                     title: '模型缺失确认',
@@ -1113,11 +1091,7 @@ export class MessageDecorator implements Disposable {
             rawPrompt: spec.rawPrompt,
             negativePrompt: spec.parameters?.negativePrompt as string | undefined,
             providerType: targetProvider,
-            promptMode: spec.promptMode,
-            explicitLoras: spec.explicitLoras,
             sourceImageId: spec.sourceImageId,
-            originRawPrompt: spec.originRawPrompt,
-            originRawNegativePrompt: spec.originRawNegativePrompt,
             extraParams: Object.keys(extraParams).length > 0 ? extraParams : undefined,
         });
     }
@@ -1163,39 +1137,10 @@ export class MessageDecorator implements Disposable {
         }
     }
 
-    /** 使用指定提示词对楼层中的特定位置发起重新生成请求 */
-    public async regenerateSlot(
-        target: SlotMountTarget,
-        newPrompt: string,
-        newNegativePrompt?: string,
-        extraParams?: Record<string, unknown>
-    ): Promise<boolean> {
-        const currentSettings = settingsStore.getSettings();
-        const check = floorCoordinator.validateCurrentPresetAssets(
-            currentSettings.activeProvider as ProviderType
-        );
-        if (!check.valid) {
-            const confirmed = await ConfirmDialog.confirm({
-                title: '模型缺失确认',
-                message: `当前生图参数预设引用的部分模型未在服务端检测到：\n- ${check.missing.join('\n- ')}\n\n是否仍继续尝试生图？`,
-                confirmText: '继续生图',
-                cancelText: '取消',
-            });
-            if (!confirmed) {
-                return false;
-            }
-        }
-
-        return await this.submitSlotTaskWithFeedback(target, {
-            rawPrompt: newPrompt,
-            negativePrompt: newNegativePrompt,
-            extraParams,
-        });
-    }
-
     /** 释放所有已挂载的楼层组件与事件监听 */
     public dispose(): void {
         this.isDisposed = true;
+        this.openActionSeq += 1;
         if (this.scanTimer !== null) {
             clearTimeout(this.scanTimer);
             this.scanTimer = null;

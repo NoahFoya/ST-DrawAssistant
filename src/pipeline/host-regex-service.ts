@@ -22,6 +22,10 @@
 
 import type { ThinkingDisplayMode } from '@types';
 import {
+    buildHostPairedTagBranch,
+    buildHostThinkingRegexPattern,
+} from '../domain';
+import {
     settingsStore,
     type DrawAssistantSettings,
     type SettingsStore,
@@ -59,40 +63,6 @@ export interface HostRegexScriptData {
     maxDepth: number | null;
 }
 
-function escapeRegexPattern(raw: string): string {
-    return raw.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-}
-
-/**
- * 构建用于匹配自定义档案成对起止标记的正则分支（排除反引号包裹，禁止跨越同级起始符与思考链边界）。
- */
-function buildPairedArchiveTagBranch(startTag: string, endTag: string): string | null {
-    const cleanStart = (startTag || '').trim();
-    const cleanEnd = (endTag || '').trim();
-    if (!cleanStart || !cleanEnd || cleanStart.toLowerCase() === cleanEnd.toLowerCase()) {
-        return null;
-    }
-    const escapedStart = escapeRegexPattern(cleanStart);
-    const escapedEnd = escapeRegexPattern(cleanEnd);
-    return `(?<!\`)${escapedStart}(?:(?!${escapedStart}|<\\/?(?:think|thinking|thought|imagethink|designthink)\\b)[\\s\\S])*?${escapedEnd}(?!\`)`;
-}
-
-/**
- * 构建用于匹配生图指令成对起止标记的正则分支：
- * - 排除反引号包裹的行内代码说明与包含反引号的片段；
- * - 禁止跨越同级起始符与主思维链/绘图思考链标签边界，允许正文内部换行与空行，严格以成对生图标记起止。
- */
-function buildPairedDrawingTagBranch(startTag: string, endTag: string): string | null {
-    const cleanStart = (startTag || '').trim();
-    const cleanEnd = (endTag || '').trim();
-    if (!cleanStart || !cleanEnd || cleanStart.toLowerCase() === cleanEnd.toLowerCase()) {
-        return null;
-    }
-    const escapedStart = escapeRegexPattern(cleanStart);
-    const escapedEnd = escapeRegexPattern(cleanEnd);
-    return `(?<!\`)${escapedStart}(?:(?!${escapedStart}|<\\/?(?:think|thinking|thought|imagethink|designthink)\\b)[^\`])*?${escapedEnd}(?!\`)`;
-}
-
 /**
  * 构建「绘图与设计思考显示控制」酒馆原生正则脚本对象。
  * 当 `mode === 'show'` 时返回 `null`（表示应从宿主全局正则列表中移除）。
@@ -104,8 +74,7 @@ export function buildThinkingDisplayRegexScript(
         return null;
     }
 
-    const findRegex =
-        '/(?<!`)<(imagethink|designthink)\\b[^>]*>((?:(?!<(?:imagethink|designthink)\\b|<\\/?(?:think|thinking|thought)\\b)[\\s\\S])*?)<\\/\\1\\s*>(?!`)/gi';
+    const findRegex = buildHostThinkingRegexPattern();
     const replaceString =
         mode === 'collapse'
             ? '<details><summary>绘画与设计思考</summary>\n$2\n</details>'
@@ -139,8 +108,7 @@ export function buildHistoryCleanThinkingRegexScript(
         return null;
     }
 
-    const findRegex =
-        '/(?<!`)<(imagethink|designthink)\\b[^>]*>(?:(?!<(?:imagethink|designthink)\\b|<\\/?(?:think|thinking|thought)\\b)[\\s\\S])*?<\\/\\1\\s*>(?!`)/gi';
+    const findRegex = buildHostThinkingRegexPattern();
 
     return {
         id: HISTORY_CLEAN_THINKING_REGEX_ID,
@@ -173,15 +141,32 @@ export function buildHistoryCleanMarkupRegexScript(
         return null;
     }
 
-    const branches: string[] = [
-        // 1. 标准角色与服装档案闭合块（带反引号排除与防跨块/防跨越思考链负向断言）
-        '(?<!`)<(character|outfit)(?=[\\s>])[^>]*>(?:(?!<(?:character|outfit)(?=[\\s>])|<\\/?(?:think|thinking|thought|imagethink|designthink)\\b)[\\s\\S])*?<\\/\\1\\s*>(?!`)',
-    ];
-
-    // 2. 自定义素材提取起止标签（若与默认 <character> / <outfit> 不同）
+    const customPromptStart = (settings.promptStartTag || 'image###').trim() || 'image###';
+    const customPromptEnd = (settings.promptEndTag || '###').trim() || '###';
     const extraction = resolveActiveMaterialExtractionConfig(
         settings as DrawAssistantSettings
     );
+
+    const extraStopTags: string[] = ['image###'];
+    if (customPromptStart !== 'image###') {
+        extraStopTags.push(customPromptStart);
+    }
+    if (extraction?.charStartTag?.trim()) {
+        extraStopTags.push(extraction.charStartTag.trim());
+    }
+    if (extraction?.outfitStartTag?.trim()) {
+        extraStopTags.push(extraction.outfitStartTag.trim());
+    }
+
+    const branches: string[] = [];
+
+    // 1. 标准角色与服装档案闭合块（带反引号排除、防跨块与提前闭合 XML 止界）
+    const defaultCharBranch = buildHostPairedTagBranch('<character>', '</character>', extraStopTags);
+    if (defaultCharBranch) branches.push(defaultCharBranch);
+    const defaultOutfitBranch = buildHostPairedTagBranch('<outfit>', '</outfit>', extraStopTags);
+    if (defaultOutfitBranch) branches.push(defaultOutfitBranch);
+
+    // 2. 自定义素材提取起止标签（若与默认 <character> / <outfit> 不同）
     if (extraction) {
         const charStart = (extraction.charStartTag || '').trim();
         const charEnd = (extraction.charEndTag || '').trim();
@@ -191,7 +176,7 @@ export function buildHistoryCleanMarkupRegexScript(
             (charStart.toLowerCase() !== '<character>' ||
                 charEnd.toLowerCase() !== '</character>')
         ) {
-            const customCharBranch = buildPairedArchiveTagBranch(charStart, charEnd);
+            const customCharBranch = buildHostPairedTagBranch(charStart, charEnd, extraStopTags);
             if (customCharBranch) {
                 branches.push(customCharBranch);
             }
@@ -205,23 +190,21 @@ export function buildHistoryCleanMarkupRegexScript(
             (outfitStart.toLowerCase() !== '<outfit>' ||
                 outfitEnd.toLowerCase() !== '</outfit>')
         ) {
-            const customOutfitBranch = buildPairedArchiveTagBranch(outfitStart, outfitEnd);
+            const customOutfitBranch = buildHostPairedTagBranch(outfitStart, outfitEnd, extraStopTags);
             if (customOutfitBranch) {
                 branches.push(customOutfitBranch);
             }
         }
     }
 
-    // 3. 默认与自定义生图指令起止标记（带防反引号与防跨越思考链保护）
-    const defaultDrawingBranch = buildPairedDrawingTagBranch('image###', '###');
+    // 3. 默认与自定义生图指令起止标记（支持内部反引号与多行空行，严格不跨标签与提前闭合 XML）
+    const defaultDrawingBranch = buildHostPairedTagBranch('image###', '###', extraStopTags);
     if (defaultDrawingBranch) {
         branches.push(defaultDrawingBranch);
     }
 
-    const customPromptStart = (settings.promptStartTag || 'image###').trim() || 'image###';
-    const customPromptEnd = (settings.promptEndTag || '###').trim() || '###';
     if (customPromptStart !== 'image###' || customPromptEnd !== '###') {
-        const customDrawingBranch = buildPairedDrawingTagBranch(customPromptStart, customPromptEnd);
+        const customDrawingBranch = buildHostPairedTagBranch(customPromptStart, customPromptEnd, extraStopTags);
         if (customDrawingBranch) {
             branches.push(customDrawingBranch);
         }
@@ -386,7 +369,7 @@ export class HostRegexService {
         if (changed) {
             extSettings.regex = list;
             logger.debug(
-                `[HostRegexService] 已同步酒馆全局正则 (思考显示: ${settings.thinkingDisplayMode || 'show'}, 清理历史思考: ${Boolean(settings.cleanHistoryThinking)}, 清理历史标记: ${Boolean(settings.cleanHistoryMarkup)})`
+                `[HostRegexService] 已同步酒馆全局正则 (思考显示: ${settings.thinkingDisplayMode || 'collapse'}, 清理历史思考: ${Boolean(settings.cleanHistoryThinking)}, 清理历史标记: ${Boolean(settings.cleanHistoryMarkup)})`
             );
             try {
                 hostContext.saveSettingsDebounced?.();

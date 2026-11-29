@@ -15,8 +15,12 @@ import { StorageMaintenanceService, GALLERY_QUERY_LIMIT } from './storage-mainte
 import { imageStorage } from '../../store/image-storage';
 import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
-import { downloadJsonFile } from '../../util/browser-io';
-import { validateCurrentPresetAssets } from '../../pipeline/floor-coordinator';
+import {
+    createBlobObjectUrl,
+    downloadJsonFile,
+    revokeBlobObjectUrl,
+} from '../../util/browser-io';
+import { validateCurrentPresetAssets } from '../../pipeline/asset-sync-coordinator';
 import {
     generationOrchestrator,
     type SubmitTaskOptions,
@@ -28,14 +32,62 @@ import {
     type ReplayMode,
     type SeedMode,
 } from '../../pipeline/regeneration-planner';
-import { imageActionPanel } from '../media/image-action-panel';
-import { lightboxModal, type LightboxItem } from '../media/lightbox-modal';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { logger } from '../../util/logger';
 
 const DEFAULT_GALLERY_PAGE_SIZE = 24;
+
+export interface GalleryImageActionDecision {
+    readonly prompt: string;
+    readonly negativePrompt?: string;
+    readonly replayMode: ReplayMode;
+    readonly seedMode: SeedMode;
+}
+
+export interface GalleryInpaintSubmissionData {
+    readonly initImage: string;
+    readonly maskImage: string;
+    readonly prompt: string;
+    readonly negativePrompt?: string;
+    readonly width?: number;
+    readonly height?: number;
+    readonly denoiseStrength: number;
+    readonly maskBlur: number;
+}
+
+export interface GalleryImageActionContext {
+    readonly source: 'gallery';
+    readonly imageId: string;
+    readonly imageUrl?: string;
+    readonly prompt: string;
+    readonly negativePrompt?: string;
+    readonly record: StoredImageRecord;
+    readonly defaultReplayMode: ReplayMode;
+    readonly onSubmitRegenerate: (decision: GalleryImageActionDecision) => Promise<boolean | void> | boolean | void;
+    readonly onSubmitInpaint: (
+        data: GalleryInpaintSubmissionData,
+        decision: Pick<GalleryImageActionDecision, 'replayMode' | 'seedMode'>
+    ) => Promise<boolean | void> | boolean | void;
+}
+
+export interface GalleryLightboxItem {
+    readonly url: string;
+    readonly imageId?: string;
+    readonly title?: string;
+    favorited?: boolean;
+    readonly onFavoriteChange?: (favorited: boolean) => void;
+    readonly onEdit?: () => void;
+}
+
+/**
+ * 图库状态向 UI 视图请求弹窗能力的回调端口（避免 State 层反向耦合 DOM 弹窗单例）。
+ */
+export interface GalleryModalPorts {
+    readonly openImageActionPanel?: (context: GalleryImageActionContext) => void;
+    readonly openLightbox?: (items: GalleryLightboxItem[], startIndex: number) => void;
+}
 
 export class GalleryState implements Disposable {
     public readonly pageSize: number;
@@ -62,6 +114,8 @@ export class GalleryState implements Disposable {
     public readonly loadFailedIds: Signal<Set<string>>;
     /** 图库通道进行中与待处理的生图任务（用于卡片实时呈现进度与重试/取消） */
     public readonly galleryTasks: Signal<DrawingTask[]>;
+    /** 经关键词、引擎与收藏状态筛选后的图库进行中/失败任务列表 */
+    public readonly filteredGalleryTasks: ReadonlySignal<DrawingTask[]>;
     /** 实时耗时刷新时间戳（仅在存在进行中图库任务时启用 1 秒定时器） */
     public readonly taskTickNow: Signal<number>;
 
@@ -86,8 +140,14 @@ export class GalleryState implements Disposable {
     private isActive = false;
     private isDisposed = false;
 
-    public constructor(pageSize = DEFAULT_GALLERY_PAGE_SIZE) {
+    private readonly modalPorts: GalleryModalPorts;
+
+    public constructor(
+        pageSize = DEFAULT_GALLERY_PAGE_SIZE,
+        modalPorts: GalleryModalPorts = {}
+    ) {
         this.pageSize = pageSize;
+        this.modalPorts = modalPorts;
 
         this.allRecords = signal<StoredImageRecord[]>([]);
         this.storageSummary = signal<StorageSummaryData>({
@@ -154,6 +214,38 @@ export class GalleryState implements Disposable {
             }
 
             return result;
+        });
+
+        this.filteredGalleryTasks = computed(() => {
+            const kw = this.keyword.value.trim().toLowerCase();
+            const eng = this.engineFilter.value;
+            const fav = this.favoriteFilter.value;
+            if (fav === 'favorited') {
+                return [];
+            }
+            return this.galleryTasks.value.filter((t) => {
+                if (
+                    eng !== 'all' &&
+                    String(t.providerType || '').toLowerCase() !== eng.toLowerCase()
+                ) {
+                    return false;
+                }
+                if (kw) {
+                    const rawPrompt = String(t.rawPrompt || '').toLowerCase();
+                    const prompt = String(t.prompt || '').toLowerCase();
+                    const neg = String(t.negativePrompt || '').toLowerCase();
+                    const err = String(t.error || '').toLowerCase();
+                    if (
+                        !rawPrompt.includes(kw) &&
+                        !prompt.includes(kw) &&
+                        !neg.includes(kw) &&
+                        !err.includes(kw)
+                    ) {
+                        return false;
+                    }
+                }
+                return true;
+            });
         });
 
         this.totalPages = computed(
@@ -286,8 +378,11 @@ export class GalleryState implements Disposable {
                 const blob = await imageStorage.getImageBlob(record.imageId);
                 if (this.isDisposed || seq !== this.regenOpenSeq) return;
                 if (blob && blob.size > 0) {
-                    displayUrl = URL.createObjectURL(blob);
-                    this.temporaryPreviewUrls.set(record.imageId, displayUrl);
+                    const nextTempUrl = createBlobObjectUrl(blob);
+                    if (nextTempUrl) {
+                        displayUrl = nextTempUrl;
+                        this.temporaryPreviewUrls.set(record.imageId, displayUrl);
+                    }
                 }
             } catch {
                 // 忽略临时 URL 解析异常
@@ -296,15 +391,19 @@ export class GalleryState implements Disposable {
 
         if (this.isDisposed || seq !== this.regenOpenSeq) return;
 
+        const openPanel = this.modalPorts.openImageActionPanel;
+        if (!openPanel) {
+            throw new Error('GalleryState 缺少 modalPorts.openImageActionPanel 端口注入，无法打开编辑重绘面板');
+        }
+
         const inspection = inspectRecordForRegeneration(record);
 
-        imageActionPanel.open({
+        openPanel({
             source: 'gallery',
             imageId: record.imageId,
             imageUrl: displayUrl,
-            prompt: inspection.originalPrompt || inspection.currentPrompt,
-            negativePrompt:
-                inspection.originalNegativePrompt || inspection.currentNegativePrompt,
+            prompt: inspection.rawPrompt,
+            negativePrompt: inspection.rawNegativePrompt,
             record,
             defaultReplayMode: inspection.hasReplaySnapshot ? 'original' : 'current',
             onSubmitRegenerate: async (decision) => {
@@ -344,14 +443,22 @@ export class GalleryState implements Disposable {
             inpaint?: InpaintOverrideInput;
         }
     ): Promise<boolean> {
-        const spec = buildRegenerationSubmitSpec({
-            record,
-            replayMode: options.replayMode,
-            seedMode: options.seedMode,
-            editedPrompt: options.editedPrompt,
-            editedNegativePrompt: options.editedNegativePrompt,
-            inpaint: options.inpaint,
-        });
+        let spec: ReturnType<typeof buildRegenerationSubmitSpec>;
+        try {
+            spec = buildRegenerationSubmitSpec({
+                record,
+                replayMode: options.replayMode,
+                seedMode: options.seedMode,
+                editedPrompt: options.editedPrompt,
+                editedNegativePrompt: options.editedNegativePrompt,
+                inpaint: options.inpaint,
+            });
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            logger.error(`[GalleryState] 图库重绘参数校验阻断: ${msg}`);
+            Toast.error(msg);
+            return false;
+        }
         const targetProvider =
             spec.providerType ?? (settingsStore.getSettings().activeProvider as ProviderType);
 
@@ -408,12 +515,42 @@ export class GalleryState implements Disposable {
 
     /** 一键重试失败的图库任务 */
     public async retryGalleryTask(taskId: string): Promise<void> {
-        const spec = this.gallerySubmitSpecs.get(taskId);
+        let spec = this.gallerySubmitSpecs.get(taskId);
         if (!spec) {
+            const task = generationOrchestrator.getTask(taskId);
+            if (!task) {
+                this.dismissGalleryTask(taskId);
+                Toast.error('未找到任务记录，无法重试，请从原图卡片重新发起生成');
+                return;
+            }
+            const rawPrompt = (task.rawPrompt || '').trim();
+            if (!rawPrompt) {
+                this.dismissGalleryTask(taskId);
+                Toast.error('任务缺少原始提示词，无法重试，请从原图卡片重新发起生成');
+                return;
+            }
+            const params = { ...(task.parametersSnapshot || {}) };
+            const sourceImage =
+                task.sourceImage ?? (params.sourceImage as Blob | string | undefined);
+            const maskImage = task.maskImage ?? (params.maskImage as Blob | string | undefined);
+            spec = {
+                destination: 'gallery',
+                rawPrompt,
+                providerType: task.providerType,
+                sourceImageId: task.sourceImageId,
+                sourceChatId: task.sourceChatId,
+                sourceImage,
+                maskImage,
+                parameters: Object.keys(params).length > 0 ? params : undefined,
+            };
+        }
+
+        if (spec.parameters?.mode === 'inpaint' && (!spec.sourceImage || !spec.maskImage)) {
             this.dismissGalleryTask(taskId);
-            Toast.info('未找到任务参数快照，请从原图卡片重新发起生成');
+            Toast.error('局部重绘任务缺少原图或蒙版画布数据，无法直接重试，请重新打开局部重绘画板提交');
             return;
         }
+
         try {
             const nextTaskId = await generationOrchestrator.submitTask(spec);
             this.dismissedTaskIds.add(taskId);
@@ -519,8 +656,11 @@ export class GalleryState implements Disposable {
                 try {
                     const blob = await imageStorage.getImageBlob(record.imageId);
                     if (blob && blob.size > 0) {
-                        displayUrl = URL.createObjectURL(blob);
-                        newUrls.push(displayUrl);
+                        const created = createBlobObjectUrl(blob);
+                        if (created) {
+                            displayUrl = created;
+                            newUrls.push(created);
+                        }
                     }
                 } catch {
                     // 忽略单张图片 Blob 读取异常
@@ -529,11 +669,7 @@ export class GalleryState implements Disposable {
 
             if (this.isDisposed || seq !== this.renderSeq) {
                 for (const u of newUrls) {
-                    try {
-                        URL.revokeObjectURL(u);
-                    } catch {
-                        // 忽略提前释放异常
-                    }
+                    revokeBlobObjectUrl(u);
                 }
                 return;
             }
@@ -611,7 +747,11 @@ export class GalleryState implements Disposable {
                 this.revokeUrlForce(prevUrl);
             }
 
-            const freshUrl = URL.createObjectURL(blob);
+            const freshUrl = createBlobObjectUrl(blob);
+            if (!freshUrl) {
+                markFailed();
+                return false;
+            }
             this.allocatedBlobUrls.add(freshUrl);
             clearFailed();
             const nextMap = new Map(this.pageUrlMap.value);
@@ -862,18 +1002,14 @@ export class GalleryState implements Disposable {
      * 打开全屏大图预览灯箱。
      */
     public async openLightboxForRecord(focusedImageId: string): Promise<void> {
-        const lightboxItems: LightboxItem[] = [];
+        const lightboxItems: GalleryLightboxItem[] = [];
         let startIndex = 0;
         const filtered = this.filteredRecords.value;
 
         // 释放上一轮仅由灯箱持有的过期 Blob URL，再为本轮灯箱会话锁定当前展示 URL
         for (const heldUrl of this.lightboxHeldUrls) {
-            if (!this.allocatedBlobUrls.has(heldUrl) && heldUrl.startsWith('blob:')) {
-                try {
-                    URL.revokeObjectURL(heldUrl);
-                } catch {
-                    // 忽略过期 Blob URL 回收异常
-                }
+            if (!this.allocatedBlobUrls.has(heldUrl)) {
+                revokeBlobObjectUrl(heldUrl);
             }
         }
         this.lightboxHeldUrls.clear();
@@ -885,11 +1021,14 @@ export class GalleryState implements Disposable {
                 const blob = await imageStorage.getImageBlob(r.imageId);
                 if (this.isDisposed) return;
                 if (blob && blob.size > 0) {
-                    url = URL.createObjectURL(blob);
-                    this.allocatedBlobUrls.add(url);
-                    const nextMap = new Map(this.pageUrlMap.value);
-                    nextMap.set(r.imageId, url);
-                    this.pageUrlMap.value = nextMap;
+                    const created = createBlobObjectUrl(blob);
+                    if (created) {
+                        url = created;
+                        this.allocatedBlobUrls.add(created);
+                        const nextMap = new Map(this.pageUrlMap.value);
+                        nextMap.set(r.imageId, created);
+                        this.pageUrlMap.value = nextMap;
+                    }
                 }
             }
 
@@ -928,7 +1067,11 @@ export class GalleryState implements Disposable {
         if (this.isDisposed) return;
 
         if (lightboxItems.length > 0) {
-            lightboxModal.openItems(lightboxItems, startIndex);
+            const openLightbox = this.modalPorts.openLightbox;
+            if (!openLightbox) {
+                throw new Error('GalleryState 缺少 modalPorts.openLightbox 端口注入，无法打开全屏大图灯箱');
+            }
+            openLightbox(lightboxItems, startIndex);
         } else {
             Toast.info('暂无可预览的完整图像资源');
         }
@@ -937,13 +1080,7 @@ export class GalleryState implements Disposable {
     private revokeUrlForce(url: string): void {
         this.allocatedBlobUrls.delete(url);
         this.lightboxHeldUrls.delete(url);
-        if (url.startsWith('blob:')) {
-            try {
-                URL.revokeObjectURL(url);
-            } catch {
-                // 忽略释放异常
-            }
-        }
+        revokeBlobObjectUrl(url);
     }
 
     private revokeAllocatedUrls(): void {
@@ -952,13 +1089,7 @@ export class GalleryState implements Disposable {
             if (this.lightboxHeldUrls.has(url)) {
                 continue;
             }
-            if (url.startsWith('blob:')) {
-                try {
-                    URL.revokeObjectURL(url);
-                } catch {
-                    // 忽略释放异常
-                }
-            }
+            revokeBlobObjectUrl(url);
         }
     }
 
@@ -970,24 +1101,12 @@ export class GalleryState implements Disposable {
         this.refreshSeq += 1;
         this.regenOpenSeq += 1;
         for (const url of this.temporaryPreviewUrls.values()) {
-            if (url.startsWith('blob:')) {
-                try {
-                    URL.revokeObjectURL(url);
-                } catch {
-                    // 忽略释放异常
-                }
-            }
+            revokeBlobObjectUrl(url);
         }
         this.temporaryPreviewUrls.clear();
         this.gallerySubmitSpecs.clear();
         for (const url of this.lightboxHeldUrls) {
-            if (url.startsWith('blob:')) {
-                try {
-                    URL.revokeObjectURL(url);
-                } catch {
-                    // 忽略释放异常
-                }
-            }
+            revokeBlobObjectUrl(url);
         }
         this.lightboxHeldUrls.clear();
         this.revokeAllocatedUrls();

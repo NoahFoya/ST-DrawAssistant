@@ -9,10 +9,11 @@
  * 4. 支持 Ctrl+Enter 快捷提交与 Esc 退出，并在销毁时安全注销所有监听与引用。
  */
 
+import { h } from 'preact';
 import type { Disposable } from '../types';
 import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
-import { NumberInput } from '../components/number-input';
-import { SegmentedControl } from '../components/segmented-control';
+import { NumberInputControl, SegmentedControlView } from '../framework/controls';
+import { mountPreactControlSlot, type PreactControlSlotHandle } from '../framework/preact-adapter';
 import { renderIcon } from '../components/icons';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
@@ -138,11 +139,9 @@ export class InpaintModal implements Disposable {
     private promptInput?: HTMLTextAreaElement;
     private negPromptInput?: HTMLTextAreaElement;
 
-    // 子组件引用
-    private toolControl?: SegmentedControl;
-    private brushInput?: NumberInput;
-    private denoiseInput?: NumberInput;
-    private blurInput?: NumberInput;
+    // 子组件挂载句柄
+    private brushSlot?: PreactControlSlotHandle;
+    private readonly controlSlots: PreactControlSlotHandle[] = [];
 
     private get isEraser(): boolean {
         return this.toolMode === 'eraser';
@@ -220,20 +219,24 @@ export class InpaintModal implements Disposable {
         toolGroupLeft.className = 'da-inpaint-tool-group';
 
         // 模式切换胶囊分段条
-        this.toolControl = new SegmentedControl({
-            value: this.toolMode,
-            options: [
-                { value: 'brush', label: '画笔' },
-                { value: 'eraser', label: '橡皮擦' },
-                { value: 'pan', label: '平移' },
-            ],
-            onChange: (val) => {
-                this.toolMode = val as 'brush' | 'eraser' | 'pan';
-                this.updateStageCursor();
-                this.updateCursorRing();
-            },
-        });
-        toolGroupLeft.appendChild(this.toolControl.element);
+        const toolSlot = mountPreactControlSlot(() =>
+            h(SegmentedControlView, {
+                value: this.toolMode,
+                options: [
+                    { value: 'brush', label: '画笔' },
+                    { value: 'eraser', label: '橡皮擦' },
+                    { value: 'pan', label: '平移' },
+                ],
+                onChange: (val) => {
+                    this.toolMode = val as 'brush' | 'eraser' | 'pan';
+                    toolSlot.update();
+                    this.updateStageCursor();
+                    this.updateCursorRing();
+                },
+            })
+        );
+        this.controlSlots.push(toolSlot);
+        toolGroupLeft.appendChild(toolSlot.host);
 
         const divider = document.createElement('div');
         divider.className = 'da-inpaint-toolbar-divider';
@@ -247,19 +250,24 @@ export class InpaintModal implements Disposable {
         brushLabel.textContent = '大小';
         brushControl.appendChild(brushLabel);
 
-        this.brushInput = new NumberInput({
-            min: 4,
-            max: 160,
-            step: 1,
-            precision: 0,
-            unit: 'px',
-            value: this.brushSize,
-            onChange: (val) => {
-                this.brushSize = val;
-                this.updateCursorRing();
-            },
-        });
-        brushControl.appendChild(this.brushInput.element);
+        const brushSlot = mountPreactControlSlot(() =>
+            h(NumberInputControl, {
+                min: 4,
+                max: 160,
+                step: 1,
+                precision: 0,
+                unit: 'px',
+                value: this.brushSize,
+                onChange: (val) => {
+                    this.brushSize = val;
+                    brushSlot.update();
+                    this.updateCursorRing();
+                },
+            })
+        );
+        this.brushSlot = brushSlot;
+        this.controlSlots.push(brushSlot);
+        brushControl.appendChild(brushSlot.host);
         toolGroupLeft.appendChild(brushControl);
         toolbar.appendChild(toolGroupLeft);
 
@@ -410,17 +418,21 @@ export class InpaintModal implements Disposable {
         denoiseHeader.appendChild(denoiseNote);
         denoiseGroup.appendChild(denoiseHeader);
 
-        this.denoiseInput = new NumberInput({
-            min: 0.05,
-            max: 1.0,
-            step: 0.01,
-            precision: 2,
-            value: this.denoiseStrength,
-            onChange: (val) => {
-                this.denoiseStrength = val;
-            },
-        });
-        denoiseGroup.appendChild(this.denoiseInput.element);
+        const denoiseSlot = mountPreactControlSlot(() =>
+            h(NumberInputControl, {
+                min: 0.05,
+                max: 1.0,
+                step: 0.01,
+                precision: 2,
+                value: this.denoiseStrength,
+                onChange: (val) => {
+                    this.denoiseStrength = val;
+                    denoiseSlot.update();
+                },
+            })
+        );
+        this.controlSlots.push(denoiseSlot);
+        denoiseGroup.appendChild(denoiseSlot.host);
         paramsSection.appendChild(denoiseGroup);
 
         // 蒙版羽化
@@ -438,18 +450,22 @@ export class InpaintModal implements Disposable {
         blurHeader.appendChild(blurNote);
         blurGroup.appendChild(blurHeader);
 
-        this.blurInput = new NumberInput({
-            min: 0,
-            max: 32,
-            step: 1,
-            precision: 0,
-            unit: 'px',
-            value: this.maskBlur,
-            onChange: (val) => {
-                this.maskBlur = val;
-            },
-        });
-        blurGroup.appendChild(this.blurInput.element);
+        const blurSlot = mountPreactControlSlot(() =>
+            h(NumberInputControl, {
+                min: 0,
+                max: 32,
+                step: 1,
+                precision: 0,
+                unit: 'px',
+                value: this.maskBlur,
+                onChange: (val) => {
+                    this.maskBlur = val;
+                    blurSlot.update();
+                },
+            })
+        );
+        this.controlSlots.push(blurSlot);
+        blurGroup.appendChild(blurSlot.host);
         paramsSection.appendChild(blurGroup);
 
         inspectorContent.appendChild(paramsSection);
@@ -673,27 +689,29 @@ export class InpaintModal implements Disposable {
         };
 
         let fallbackAttempted = false;
-        img.onerror = async (err) => {
-            if (this.isDisposed) {
-                return;
+        const tryLoadFromImageId = async (): Promise<boolean> => {
+            if (fallbackAttempted || !this.options.imageId || this.isDisposed) {
+                return false;
             }
-            if (!fallbackAttempted && this.options.imageId) {
-                fallbackAttempted = true;
-                try {
-                    const blob = await imageStorage.getImageBlob(this.options.imageId);
-                    if (this.isDisposed) {
-                        return;
-                    }
-                    if (blob && blob.size > 0) {
-                        const objUrl = URL.createObjectURL(blob);
-                        this.disposers.push(() => URL.revokeObjectURL(objUrl));
-                        img.src = objUrl;
-                        return;
-                    }
-                } catch (fallbackErr) {
-                    logger.warn('[InpaintModal] 本地 Blob 回退恢复失败:', fallbackErr);
+            fallbackAttempted = true;
+            try {
+                const blob = await imageStorage.getImageBlob(this.options.imageId);
+                if (this.isDisposed) {
+                    return true;
                 }
+                if (blob && blob.size > 0) {
+                    const objUrl = URL.createObjectURL(blob);
+                    this.disposers.push(() => URL.revokeObjectURL(objUrl));
+                    img.src = objUrl;
+                    return true;
+                }
+            } catch (fallbackErr) {
+                logger.warn('[InpaintModal] 本地 Blob 回退恢复失败:', fallbackErr);
             }
+            return false;
+        };
+
+        const reportInitImageError = (err: unknown): void => {
             if (this.isDisposed) {
                 return;
             }
@@ -705,7 +723,27 @@ export class InpaintModal implements Disposable {
             this.handleCancel();
         };
 
-        img.src = this.options.imageSrc;
+        img.onerror = async (err) => {
+            if (this.isDisposed) {
+                return;
+            }
+            if (await tryLoadFromImageId()) {
+                return;
+            }
+            reportInitImageError(err);
+        };
+
+        if (this.options.imageSrc) {
+            img.src = this.options.imageSrc;
+        } else if (this.options.imageId) {
+            void tryLoadFromImageId().then((loaded) => {
+                if (!loaded) {
+                    reportInitImageError(new Error('本地图像记录不存在或为空'));
+                }
+            });
+        } else {
+            reportInitImageError(new Error('缺少有效底图地址与图像 ID'));
+        }
     }
 
     /**
@@ -987,7 +1025,7 @@ export class InpaintModal implements Disposable {
                 const nextVal = Math.max(4, Math.min(160, this.brushSize + delta));
                 if (nextVal !== this.brushSize) {
                     this.brushSize = nextVal;
-                    this.brushInput?.setValue(nextVal, { silent: true });
+                    this.brushSlot?.update();
                     this.updateCursorRing();
                 }
                 return;
@@ -1304,22 +1342,11 @@ export class InpaintModal implements Disposable {
         }
         this.disposers.length = 0;
 
-        if (this.toolControl) {
-            this.toolControl.dispose();
-            this.toolControl = undefined;
+        for (const slot of this.controlSlots) {
+            slot.dispose();
         }
-        if (this.brushInput) {
-            this.brushInput.dispose();
-            this.brushInput = undefined;
-        }
-        if (this.denoiseInput) {
-            this.denoiseInput.dispose();
-            this.denoiseInput = undefined;
-        }
-        if (this.blurInput) {
-            this.blurInput.dispose();
-            this.blurInput = undefined;
-        }
+        this.controlSlots.length = 0;
+        this.brushSlot = undefined;
 
         if (this.backdropEl && this.backdropEl.parentNode) {
             this.backdropEl.parentNode.removeChild(this.backdropEl);

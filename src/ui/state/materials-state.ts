@@ -31,7 +31,12 @@ import {
 import { presetTransferService } from '../../pipeline/preset-transfer-service';
 import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
-import { downloadJsonFile, readFileAsText } from '../../util/browser-io';
+import {
+    createBlobObjectUrl,
+    downloadJsonFile,
+    readFileAsText,
+    revokeBlobObjectUrl,
+} from '../../util/browser-io';
 import {
     materialImageStorage,
     EMBEDDED_AVATAR_FIELD,
@@ -522,11 +527,7 @@ export class MaterialsState implements Disposable {
             this.unlistenSettings = null;
         }
         for (const url of this.avatarObjectUrls.values()) {
-            try {
-                URL.revokeObjectURL(url);
-            } catch {
-                // 忽略解绑异常
-            }
+            revokeBlobObjectUrl(url);
         }
         this.avatarObjectUrls.clear();
         this.pendingAvatarLoads.clear();
@@ -580,19 +581,16 @@ export class MaterialsState implements Disposable {
         void materialImageStorage
             .getAvatarBlob(cleanId)
             .then((blob) => {
-                if (
-                    this.disposed ||
-                    !blob ||
-                    !this.hasAvatarReference(cleanId) ||
-                    typeof URL === 'undefined' ||
-                    typeof URL.createObjectURL !== 'function'
-                ) {
+                if (this.disposed || !blob || !this.hasAvatarReference(cleanId)) {
                     return;
                 }
                 if (this.avatarObjectUrls.has(cleanId)) {
                     return;
                 }
-                const objUrl = URL.createObjectURL(blob);
+                const objUrl = createBlobObjectUrl(blob);
+                if (!objUrl) {
+                    return;
+                }
                 this.avatarObjectUrls.set(cleanId, objUrl);
                 this.avatarUrlsSignal.value = {
                     ...this.avatarUrlsSignal.value,
@@ -613,11 +611,7 @@ export class MaterialsState implements Disposable {
 
         const existingUrl = this.avatarObjectUrls.get(cleanId);
         if (existingUrl) {
-            try {
-                URL.revokeObjectURL(existingUrl);
-            } catch {
-                // 忽略异常
-            }
+            revokeBlobObjectUrl(existingUrl);
             this.avatarObjectUrls.delete(cleanId);
             const nextMap = { ...this.avatarUrlsSignal.value };
             delete nextMap[cleanId];

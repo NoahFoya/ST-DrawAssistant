@@ -6,12 +6,13 @@
  * 以便独立进行单元测试并保持主控制器聚焦于事件调度与交互生命周期。
  */
 
+import { parseXmlCloseTagName, parseXmlOpenTagName } from '../../domain';
 import type { promptPipeline } from '../../pipeline/prompt-pipeline';
 import { settingsStore } from '../../store/settings-store';
 
 type ExtractedFloorCommand = ReturnType<typeof promptPipeline.extractCommands>[number];
 
-const IGNORED_FLOOR_CONTAINER_TAGS = new Set(['CODE', 'PRE', 'DETAILS']);
+const ALWAYS_IGNORED_FLOOR_TAGS = new Set(['PRE', 'DETAILS']);
 const NON_TEXT_VISIBLE_TAGS = new Set([
     'IMG',
     'SVG',
@@ -23,12 +24,13 @@ const NON_TEXT_VISIBLE_TAGS = new Set([
     'TEXTAREA',
 ]);
 
-function isInsideIgnoredFloorNode(node: Node, root: HTMLElement): boolean {
+function isInsideIgnoredFloorNode(node: Node, root: HTMLElement, ignoreCode = true): boolean {
     let cur: Node | null = node.parentNode;
     while (cur && cur !== root) {
         if (cur instanceof Element) {
             if (
-                IGNORED_FLOOR_CONTAINER_TAGS.has(cur.tagName) ||
+                ALWAYS_IGNORED_FLOOR_TAGS.has(cur.tagName) ||
+                (ignoreCode && cur.tagName === 'CODE') ||
                 cur.classList.contains('da-floor-slot') ||
                 cur.classList.contains('da-floor-archive-badges')
             ) {
@@ -57,27 +59,155 @@ function resolveCommandTagPair(cmd: ExtractedFloorCommand): { startTag: string; 
     return { startTag: 'image###', endTag: '###' };
 }
 
-function collectEligibleTextSpans(
-    container: HTMLElement
-): { spans: Array<{ node: Text; start: number; end: number }>; concat: string } {
-    const spans: Array<{ node: Text; start: number; end: number }> = [];
-    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
-    let offset = 0;
-    const chunks: string[] = [];
+interface FloorDomSpan {
+    readonly kind: 'text' | 'virtual-end' | 'virtual-end-prefix' | 'virtual-xml-open' | 'virtual-xml-close';
+    readonly node: Node;
+    readonly element?: Element;
+    readonly start: number;
+    readonly end: number;
+    readonly text: string;
+    readonly allowTagBoundary: boolean;
+}
 
-    while (true) {
-        const node = walker.nextNode() as Text | null;
-        if (!node) break;
-        if (isInsideIgnoredFloorNode(node, container)) {
-            continue;
+function isMarkdownHashHeadingMatch(tagName: string, endTag: string): boolean {
+    const hashMatch = endTag.trim().match(/^(#{1,6})$/);
+    return Boolean(hashMatch && tagName === `H${hashMatch[1].length}`);
+}
+
+function isMarkdownHrMatch(tagName: string, endTag: string): boolean {
+    return tagName === 'HR' && /^(?:-{3,}|\*{3,}|_{3,})$/.test(endTag.trim());
+}
+
+/**
+ * 收集消息正文 DOM 中的可见文本片段及被 Markdown 渲染消耗的结束标记节点（如空 `<h3>`、`<hr>` 或自定义 XML 标签）。
+ * 跳过 `<pre>`、`<details>` 以及自身包含起始标记的行内 `<code>` 示例，但保留正文中合法的行内 `<code>` 文本以便随指令一并替换。
+ */
+function collectFloorDomSpans(
+    container: HTMLElement,
+    startTag: string,
+    endTag: string
+): { spans: FloorDomSpan[]; concat: string } {
+    const spans: FloorDomSpan[] = [];
+    const chunks: string[] = [];
+    let offset = 0;
+
+    const lowerStart = startTag.trim().toLowerCase();
+    const xmlStartName = parseXmlOpenTagName(startTag);
+    const xmlEndName = parseXmlCloseTagName(endTag);
+    const hasPairedXmlElement = Boolean(
+        xmlStartName && xmlEndName && xmlStartName.toLowerCase() === xmlEndName.toLowerCase()
+    );
+
+    const pushSpan = (span: Omit<FloorDomSpan, 'start' | 'end'>) => {
+        if (!span.text) return;
+        const start = offset;
+        const end = offset + span.text.length;
+        spans.push({ ...span, start, end });
+        chunks.push(span.text);
+        offset = end;
+    };
+
+    const walk = (node: Node, inInlineCode: boolean) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            const value = node.nodeValue || '';
+            if (value) {
+                pushSpan({
+                    kind: 'text',
+                    node,
+                    text: value,
+                    allowTagBoundary: !inInlineCode,
+                });
+            }
+            return;
         }
-        const value = node.nodeValue || '';
-        if (!value) {
-            continue;
+
+        if (!(node instanceof Element)) {
+            return;
         }
-        spans.push({ node, start: offset, end: offset + value.length });
-        chunks.push(value);
-        offset += value.length;
+
+        if (
+            ALWAYS_IGNORED_FLOOR_TAGS.has(node.tagName) ||
+            NON_TEXT_VISIBLE_TAGS.has(node.tagName) ||
+            node.classList.contains('da-floor-slot') ||
+            node.classList.contains('da-floor-archive-badges')
+        ) {
+            return;
+        }
+
+        if (node.tagName === 'CODE') {
+            if (lowerStart && (node.textContent || '').toLowerCase().includes(lowerStart)) {
+                return;
+            }
+            for (let i = 0; i < node.childNodes.length; i++) {
+                walk(node.childNodes[i], true);
+            }
+            return;
+        }
+
+        if (isMarkdownHashHeadingMatch(node.tagName, endTag)) {
+            const headingText = (node.textContent || '').trim();
+            if (!headingText) {
+                pushSpan({
+                    kind: 'virtual-end',
+                    node,
+                    element: node,
+                    text: `\n${endTag}`,
+                    allowTagBoundary: true,
+                });
+                return;
+            }
+            pushSpan({
+                kind: 'virtual-end-prefix',
+                node,
+                element: node,
+                text: `\n${endTag} `,
+                allowTagBoundary: true,
+            });
+            for (let i = 0; i < node.childNodes.length; i++) {
+                walk(node.childNodes[i], inInlineCode);
+            }
+            return;
+        }
+
+        if (isMarkdownHrMatch(node.tagName, endTag)) {
+            pushSpan({
+                kind: 'virtual-end',
+                node,
+                element: node,
+                text: `\n${endTag}`,
+                allowTagBoundary: true,
+            });
+            return;
+        }
+
+        if (hasPairedXmlElement && node.tagName.toLowerCase() === xmlStartName!.toLowerCase()) {
+            pushSpan({
+                kind: 'virtual-xml-open',
+                node,
+                element: node,
+                text: startTag,
+                allowTagBoundary: true,
+            });
+            for (let i = 0; i < node.childNodes.length; i++) {
+                walk(node.childNodes[i], inInlineCode);
+            }
+            pushSpan({
+                kind: 'virtual-xml-close',
+                node,
+                element: node,
+                text: endTag,
+                allowTagBoundary: true,
+            });
+            return;
+        }
+
+        for (let i = 0; i < node.childNodes.length; i++) {
+            walk(node.childNodes[i], inInlineCode);
+        }
+    };
+
+    for (let i = 0; i < container.childNodes.length; i++) {
+        walk(container.childNodes[i], false);
     }
 
     return { spans, concat: chunks.join('') };
@@ -86,7 +216,9 @@ function collectEligibleTextSpans(
 function normalizePromptCompareText(raw: string): string {
     return (raw || '')
         .replace(/^\s*[-*+>]\s+/gm, '')
+        .replace(/^\s*\d+[.)、]\s+/gm, '')
         .replace(/^\s*#{1,6}\s+/gm, '')
+        .replace(/[*_`~]/g, '')
         .replace(/\s+/g, '')
         .toLowerCase();
 }
@@ -146,16 +278,44 @@ function trimAdjacentBreakNodes(parent: Node | null, anchor: Node, direction: 'a
     }
 }
 
+function findSpanIndexAtOffset(spans: readonly FloorDomSpan[], pos: number): number {
+    return spans.findIndex((s) => pos >= s.start && pos < s.end);
+}
+
+function isValidHashDelimiterBoundary(concat: string, pos: number, tag: string): boolean {
+    if (tag.startsWith('#') && pos > 0 && concat[pos - 1] === '#') {
+        return false;
+    }
+    if (tag.endsWith('#') && pos + tag.length < concat.length && concat[pos + tag.length] === '#') {
+        return false;
+    }
+    return true;
+}
+
+function unwrapHeadingElementToParagraph(heading: Element): void {
+    const parent = heading.parentNode;
+    if (!parent) return;
+    const p = document.createElement('p');
+    while (heading.firstChild) {
+        p.appendChild(heading.firstChild);
+    }
+    parent.replaceChild(p, heading);
+}
+
 function tryReplaceAcrossDomNodes(
     container: HTMLElement,
     cmd: ExtractedFloorCommand
 ): HTMLElement | null {
-    const { spans, concat } = collectEligibleTextSpans(container);
+    const { startTag, endTag } = resolveCommandTagPair(cmd);
+    if (startTag.toLowerCase() === endTag.toLowerCase()) {
+        return null;
+    }
+
+    const { spans, concat } = collectFloorDomSpans(container, startTag, endTag);
     if (spans.length === 0 || !concat) {
         return null;
     }
 
-    const { startTag, endTag } = resolveCommandTagPair(cmd);
     const lowerConcat = concat.toLowerCase();
     const lowerStart = startTag.toLowerCase();
     const lowerEnd = endTag.toLowerCase();
@@ -165,24 +325,47 @@ function tryReplaceAcrossDomNodes(
     while (cursor < lowerConcat.length) {
         const sPos = lowerConcat.indexOf(lowerStart, cursor);
         if (sPos === -1) break;
-        const bodyStart = sPos + lowerStart.length;
-        const ePos = lowerConcat.indexOf(lowerEnd, bodyStart);
-        if (ePos === -1) break;
-        const nestedStart = lowerConcat.indexOf(lowerStart, bodyStart);
-        if (nestedStart !== -1 && nestedStart < ePos) {
-            cursor = nestedStart;
+        const sSpanIdx = findSpanIndexAtOffset(spans, sPos);
+        if (sSpanIdx === -1 || !spans[sSpanIdx].allowTagBoundary || (sPos > 0 && concat[sPos - 1] === '`')) {
+            cursor = sPos + 1;
             continue;
         }
+
+        const bodyStart = sPos + lowerStart.length;
+        let searchFrom = bodyStart;
+        let matchedEndPos = -1;
+        while (searchFrom < lowerConcat.length) {
+            const ePos = lowerConcat.indexOf(lowerEnd, searchFrom);
+            if (ePos === -1) break;
+            const eSpanIdx = findSpanIndexAtOffset(spans, ePos);
+            if (
+                eSpanIdx !== -1 &&
+                spans[eSpanIdx].allowTagBoundary &&
+                isValidHashDelimiterBoundary(concat, ePos, endTag) &&
+                concat[ePos + lowerEnd.length] !== '`'
+            ) {
+                matchedEndPos = ePos;
+                break;
+            }
+            searchFrom = ePos + 1;
+        }
+        if (matchedEndPos === -1) break;
+
+        const nestedStart = lowerConcat.indexOf(lowerStart, bodyStart);
+        if (nestedStart !== -1 && nestedStart < matchedEndPos) {
+            const nestedSpanIdx = findSpanIndexAtOffset(spans, nestedStart);
+            if (nestedSpanIdx !== -1 && spans[nestedSpanIdx].allowTagBoundary) {
+                cursor = nestedStart;
+                continue;
+            }
+        }
+
         candidates.push({
             sPos,
-            eEnd: ePos + lowerEnd.length,
-            body: concat.slice(bodyStart, ePos),
+            eEnd: matchedEndPos + lowerEnd.length,
+            body: concat.slice(bodyStart, matchedEndPos),
         });
-        cursor = ePos + lowerEnd.length;
-    }
-
-    if (candidates.length === 0) {
-        return null;
+        cursor = matchedEndPos + lowerEnd.length;
     }
 
     const targetPromptText =
@@ -190,6 +373,35 @@ function tryReplaceAcrossDomNodes(
             ? cmd.promptText
             : ((cmd as { rawPrompt?: string }).rawPrompt ?? '');
     const normalizedTarget = normalizePromptCompareText(targetPromptText);
+
+    // 若自定义起止标记为 XML 标签且被宿主 DOMPurify 剥离，尝试按规范化正文连续节点回退定位
+    if (candidates.length === 0 && parseXmlOpenTagName(startTag) && normalizedTarget) {
+        for (let i = 0; i < spans.length; i++) {
+            if (!spans[i].allowTagBoundary || spans[i].kind !== 'text') continue;
+            let acc = '';
+            for (let j = i; j < spans.length; j++) {
+                acc += spans[j].text;
+                const normAcc = normalizePromptCompareText(acc);
+                if (normAcc === normalizedTarget) {
+                    candidates.push({
+                        sPos: spans[i].start,
+                        eEnd: spans[j].end,
+                        body: acc,
+                    });
+                    break;
+                }
+                if (normAcc.length > normalizedTarget.length) {
+                    break;
+                }
+            }
+            if (candidates.length > 0) break;
+        }
+    }
+
+    if (candidates.length === 0) {
+        return null;
+    }
+
     const chosen =
         candidates.find((c) => {
             if (!normalizedTarget) return true;
@@ -197,20 +409,25 @@ function tryReplaceAcrossDomNodes(
             return normBody === normalizedTarget || normBody.startsWith(normalizedTarget.slice(0, 24));
         }) || candidates[0];
 
-    const startSpanIdx = spans.findIndex((s) => chosen.sPos >= s.start && chosen.sPos < s.end);
-    const endSpanIdx = spans.findIndex((s) => chosen.eEnd - 1 >= s.start && chosen.eEnd - 1 < s.end);
+    const startSpanIdx = findSpanIndexAtOffset(spans, chosen.sPos);
+    const endSpanIdx = findSpanIndexAtOffset(spans, chosen.eEnd - 1);
     if (startSpanIdx === -1 || endSpanIdx === -1) {
         return null;
     }
 
     const startSpan = spans[startSpanIdx];
     const endSpan = spans[endSpanIdx];
-    const startLocal = chosen.sPos - startSpan.start;
-    const endLocal = chosen.eEnd - endSpan.start;
     const slotElement = createFloorSlotElement(cmd.instructionIndex);
 
-    if (startSpanIdx === endSpanIdx) {
-        const node = startSpan.node;
+    // 整段文本或整段自包含自定义 XML 元素可直接原地替换
+    if (
+        startSpanIdx === endSpanIdx &&
+        startSpan.kind === 'text' &&
+        startSpan.node.nodeType === Node.TEXT_NODE
+    ) {
+        const node = startSpan.node as Text;
+        const startLocal = chosen.sPos - startSpan.start;
+        const endLocal = chosen.eEnd - startSpan.start;
         const val = node.nodeValue || '';
         const fragment = document.createDocumentFragment();
         const beforeText = val.slice(0, startLocal);
@@ -222,7 +439,17 @@ function tryReplaceAcrossDomNodes(
         return slotElement;
     }
 
-    // 跨多个 DOM 节点（如 Markdown 拆出的多段 <p> / <br> / <ul><li>）：先收集受影响祖先再清文本并剪除空壳
+    if (
+        startSpan.kind === 'virtual-xml-open' &&
+        endSpan.kind === 'virtual-xml-close' &&
+        startSpan.element &&
+        startSpan.element === endSpan.element
+    ) {
+        startSpan.element.parentNode?.replaceChild(slotElement, startSpan.element);
+        return slotElement;
+    }
+
+    // 跨多个 DOM 节点（如 Markdown 拆出的 <p> / <br> / <ul><li> / <h3>）：先收集受影响祖先再清文本并剪除空壳
     const touchedSet = new Set<Element>();
     const touchedOrdered: Element[] = [];
     for (let i = startSpanIdx; i <= endSpanIdx; i++) {
@@ -234,18 +461,47 @@ function tryReplaceAcrossDomNodes(
         }
     }
 
-    const startNode = startSpan.node;
-    const endNode = endSpan.node;
-    startNode.nodeValue = (startNode.nodeValue || '').slice(0, startLocal);
-    startNode.parentNode?.insertBefore(slotElement, startNode.nextSibling);
+    const startLocal = chosen.sPos - startSpan.start;
+    let beforeStartText = '';
+    if (startSpan.kind === 'text' && startSpan.node.nodeType === Node.TEXT_NODE) {
+        const startNode = startSpan.node as Text;
+        beforeStartText = (startNode.nodeValue || '').slice(0, startLocal);
+        startNode.nodeValue = beforeStartText;
+        startNode.parentNode?.insertBefore(slotElement, startNode.nextSibling);
+    } else if (startSpan.element) {
+        startSpan.element.parentNode?.insertBefore(slotElement, startSpan.element);
+    }
 
     for (let i = startSpanIdx + 1; i < endSpanIdx; i++) {
-        spans[i].node.nodeValue = '';
+        const sp = spans[i];
+        if (sp.kind === 'text' && sp.node.nodeType === Node.TEXT_NODE) {
+            (sp.node as Text).nodeValue = '';
+        } else if (sp.kind === 'virtual-end' && sp.element) {
+            sp.element.remove();
+        } else if (sp.kind === 'virtual-end-prefix' && sp.element) {
+            unwrapHeadingElementToParagraph(sp.element);
+        }
     }
-    endNode.nodeValue = (endNode.nodeValue || '').slice(endLocal);
+
+    if (endSpanIdx !== startSpanIdx) {
+        if (endSpan.kind === 'text' && endSpan.node.nodeType === Node.TEXT_NODE) {
+            const endNode = endSpan.node as Text;
+            const endLocal = chosen.eEnd - endSpan.start;
+            endNode.nodeValue = (endNode.nodeValue || '').slice(endLocal);
+            trimAdjacentBreakNodes(endNode.parentNode, endNode, 'before');
+        } else if (endSpan.kind === 'virtual-end' && endSpan.element) {
+            endSpan.element.remove();
+        } else if (endSpan.kind === 'virtual-end-prefix' && endSpan.element) {
+            unwrapHeadingElementToParagraph(endSpan.element);
+        } else if (endSpan.kind === 'virtual-xml-close' && endSpan.element) {
+            endSpan.element.remove();
+        }
+    }
 
     trimAdjacentBreakNodes(slotElement.parentNode, slotElement, 'after');
-    trimAdjacentBreakNodes(endNode.parentNode, endNode, 'before');
+    if (!beforeStartText.trim()) {
+        trimAdjacentBreakNodes(slotElement.parentNode, slotElement, 'before');
+    }
 
     for (const ancestor of touchedOrdered) {
         if (!container.contains(ancestor)) continue;
@@ -325,7 +581,8 @@ export function replaceCommandsWithFloorSlots(
             const tokens = cmd.rawMatch.trim().split(/\s+/).filter(Boolean);
             if (tokens.length > 0) {
                 const looseRegex = new RegExp(
-                    tokens.map((t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')
+                    tokens.map((t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'),
+                    'i'
                 );
                 const looseWalker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
                 while (true) {

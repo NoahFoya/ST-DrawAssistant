@@ -311,9 +311,14 @@ export class OpenAIProvider extends BaseGenerationProvider {
         const resolvedModel = resolveOpenAIModel(params, drawingPreset);
         const capabilities = resolveOpenAIModelCapabilities(resolvedModel);
         const isSiliconFlow = isSiliconFlowService(config?.serviceId, v1Base);
+        const hasExplicitParamDims =
+            (typeof params.width === 'number' && Number.isFinite(params.width) && params.width > 0) ||
+            (typeof params.height === 'number' && Number.isFinite(params.height) && params.height > 0);
         const rawAspectRatio =
             (typeof params.aspectRatio === 'string' && params.aspectRatio.trim()) ||
-            (typeof drawingPreset?.aspectRatio === 'string' && drawingPreset.aspectRatio.trim()) ||
+            (!hasExplicitParamDims && typeof drawingPreset?.aspectRatio === 'string'
+                ? drawingPreset.aspectRatio.trim()
+                : '') ||
             '';
         const isAutoSize =
             capabilities.supportsAutoSize &&

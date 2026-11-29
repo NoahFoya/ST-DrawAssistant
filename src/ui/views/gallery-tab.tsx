@@ -20,7 +20,7 @@ import {
 } from '../framework';
 import { MediaCard } from '../composite';
 import { GalleryState } from '../state';
-import { imageInfoModal } from '../media';
+import { imageActionPanel, imageInfoModal, lightboxModal } from '../media';
 import { renderIcon } from '../components/icons';
 
 const ENGINE_FILTER_OPTIONS = [
@@ -48,7 +48,7 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
     const isBatchMode = vm.isBatchMode.value;
     const selectedIds = vm.selectedIds.value;
     const favFilter = vm.favoriteFilter.value;
-    const galleryTasks = vm.galleryTasks.value;
+    const galleryTasks = vm.filteredGalleryTasks.value;
     const tickNow = vm.taskTickNow.value;
     // 订阅 pageUrlMap 以在异步 Blob URL 解析完成时触发更新
     const urlMap = vm.pageUrlMap.value;
@@ -297,7 +297,14 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
 }
 
 export function createGalleryTabView(): StatefulSettingsView<GalleryState> {
-    const vm = new GalleryState();
+    const vm = new GalleryState(undefined, {
+        openImageActionPanel: (context) => {
+            imageActionPanel.open(context);
+        },
+        openLightbox: (items, startIndex) => {
+            lightboxModal.openItems(items, startIndex);
+        },
+    });
     return createPreactSettingsView<GalleryState>({
         id: 'gallery',
         title: '本地图库',

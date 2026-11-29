@@ -18,9 +18,11 @@ import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
     GROK_API_BASE,
     GROK_ASPECT_RATIO_OPTIONS,
+    GROK_DEFAULT_ASPECT_RATIO,
+    GROK_DEFAULT_RESOLUTION,
     GROK_MODEL_OPTIONS,
     GROK_OFFICIAL_SERVICE_ID,
-    GROK_RESOLUTIONS,
+    GROK_RESOLUTION_OPTIONS,
     getProviderServiceProfileRules,
     getProviderServiceProfiles,
     resolveGrokModelCapabilities,
@@ -30,10 +32,7 @@ const GROK_PROVIDER_PRESETS: ProviderPreset[] = [...getProviderServiceProfiles('
 
 const ASPECT_RATIO_OPTIONS = GROK_ASPECT_RATIO_OPTIONS;
 
-const RESOLUTION_OPTIONS = GROK_RESOLUTIONS.map((res) => ({
-    label: res.toUpperCase(),
-    value: res,
-}));
+const RESOLUTION_OPTIONS = GROK_RESOLUTION_OPTIONS;
 
 function getEffectiveModel(draft: DrawingPresetData): string {
     return (draft.customModel && draft.customModel.trim()) || draft.baseModel || 'grok-imagine-image';
@@ -205,7 +204,7 @@ export function createGrokTabView() {
             visibleWhen: (m) =>
                 resolveGrokModelCapabilities(getEffectiveModel(m)).supportsAspectRatio,
             transform: {
-                toView: (v) => (v as string) || '1:1',
+                toView: (v) => (v as string) || GROK_DEFAULT_ASPECT_RATIO,
                 fromView: (v) => String(v),
             },
         },
@@ -218,7 +217,7 @@ export function createGrokTabView() {
             visibleWhen: (m) =>
                 resolveGrokModelCapabilities(getEffectiveModel(m)).supportsResolution,
             transform: {
-                toView: (v) => (v as string) || '1k',
+                toView: (v) => (v as string) || GROK_DEFAULT_RESOLUTION,
                 fromView: (v) => String(v),
             },
         },

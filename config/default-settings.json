@@ -13,7 +13,7 @@
   "cleanPrompt": true,
   "cleanPromptPunctuation": true,
   "normalizeChinesePunctuation": false,
-  "thinkingDisplayMode": "show",
+  "thinkingDisplayMode": "collapse",
   "cleanHistoryThinking": false,
   "cleanHistoryMarkup": false,
   "promptStartTag": "image###",

@@ -11,6 +11,7 @@
  */
 
 import type { DrawingTask, ImageDisplayMode, ProviderType, SlotMountTarget } from '@types';
+import { validateCurrentPresetAssets } from '../../pipeline/asset-sync-coordinator';
 import {
     buildFloorSlotKey,
     floorCoordinator,
@@ -968,7 +969,7 @@ export class FloorSlotRenderer {
                     instructionIndex: cmd.instructionIndex,
                     onTrigger: async () => {
                         const currentSettings = settingsStore.getSettings();
-                        const check = floorCoordinator.validateCurrentPresetAssets(
+                        const check = validateCurrentPresetAssets(
                             currentSettings.activeProvider as ProviderType
                         );
                         if (!check.valid) {

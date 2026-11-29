@@ -31,6 +31,7 @@ import {
 } from '../cloud-provider-utils';
 import {
     GEMINI_API_BASE,
+    GEMINI_DEFAULT_ASPECT_RATIO,
     filterGeminiImageModels,
     resolveGeminiModelCapabilities,
     type GeminiModelListItem,
@@ -271,7 +272,7 @@ export class GeminiProvider extends BaseGenerationProvider {
         const resolvedAspectRatio =
             (typeof params.aspectRatio === 'string' && params.aspectRatio.trim()) ||
             (typeof drawingPreset?.aspectRatio === 'string' && drawingPreset.aspectRatio.trim()) ||
-            '1:1';
+            GEMINI_DEFAULT_ASPECT_RATIO;
         const isAutoAspectRatio = resolvedAspectRatio.toLowerCase() === 'auto';
 
         const rawImageSize =

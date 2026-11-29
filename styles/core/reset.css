@@ -132,4 +132,9 @@
     transition: none !important;
 }
 
+/* 8. 命令式容器内挂载 Preact 控件的无盒模型包裹容器 */
+.da-preact-slot {
+    display: contents;
+}
+
 

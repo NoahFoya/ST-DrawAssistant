@@ -18,11 +18,14 @@ import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
     GEMINI_API_BASE,
     GEMINI_ASPECT_RATIO_OPTIONS,
+    GEMINI_DEFAULT_ASPECT_RATIO,
     GEMINI_MODEL_OPTIONS,
     GEMINI_OFFICIAL_SERVICE_ID,
     buildGeminiImageSizeOptions,
     getProviderServiceProfileRules,
     getProviderServiceProfiles,
+    reconcileGeminiImageSizeForModel,
+    resolveGeminiEffectiveImageSize,
     resolveGeminiModelCapabilities,
 } from '../../domain';
 
@@ -148,22 +151,9 @@ export function createGeminiTabView() {
 
     const syncImageSizeForModel = () => {
         const latest = vm.presetController.draftConfig.value;
-        const caps = resolveGeminiModelCapabilities(getEffectiveModel(latest));
-        if (!caps.supportsImageSize) {
-            return;
-        }
-        const curSize = String(latest.imageSize || '');
-        if (curSize.toLowerCase() === 'auto') {
-            return;
-        }
-        if (!curSize && caps.allowsDefaultEmptyImageSize) {
-            return;
-        }
-        if (!caps.supportedImageSizes.includes(curSize)) {
-            const fallbackSize = caps.supportedImageSizes.includes('1K')
-                ? '1K'
-                : (caps.supportedImageSizes[0] ?? '1K');
-            vm.presetController.updateDraft('imageSize', fallbackSize);
+        const patch = reconcileGeminiImageSizeForModel(getEffectiveModel(latest), latest.imageSize);
+        if (patch) {
+            vm.presetController.updateDraft('imageSize', patch.imageSize);
         }
     };
 
@@ -211,7 +201,7 @@ export function createGeminiTabView() {
             tooltip:
                 'Gemini 原生 imageConfig.aspectRatio 参数；选择「自动」时由模型或参考图自行决定构图比例。',
             transform: {
-                toView: (v) => (v as string) || '1:1',
+                toView: (v) => (v as string) || GEMINI_DEFAULT_ASPECT_RATIO,
                 fromView: (v) => String(v),
             },
         },
@@ -228,19 +218,11 @@ export function createGeminiTabView() {
             visibleWhen: (m) =>
                 resolveGeminiModelCapabilities(getEffectiveModel(m)).supportsImageSize,
             transform: {
-                toView: (v, m) => {
-                    const capabilities = resolveGeminiModelCapabilities(getEffectiveModel(m));
-                    const supported = capabilities.supportedImageSizes;
-                    const s = String(v || '');
-                    if (s.toLowerCase() === 'auto') {
-                        return 'auto';
-                    }
-                    if (capabilities.allowsDefaultEmptyImageSize) {
-                        return supported.includes(s) ? s : 'auto';
-                    }
-                    if (supported.includes(s)) return s;
-                    return supported.includes('1K') ? '1K' : (supported[0] ?? '1K');
-                },
+                toView: (v, m) =>
+                    resolveGeminiEffectiveImageSize(
+                        v,
+                        resolveGeminiModelCapabilities(getEffectiveModel(m))
+                    ),
                 fromView: (v) => String(v || ''),
             },
         },

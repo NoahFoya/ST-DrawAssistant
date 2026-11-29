@@ -4,6 +4,21 @@
 
 ---
 
+## [1.6.1] - 2026-11-29
+
+### 变更与重构
+- **单一 `raw` 重绘管线与显式校验**：移除 `promptMode: 'final'`、`explicitLoras`、`originRawPrompt` / `originRawNegativePrompt`、`ImageActionPanel` 旧式双回调与文本编辑锁，以及 `PresetRepository` 中 `'default'` 预设 ID 跳过和 `throwOnMissingActive` 弱校验；持久化 `resolvedDrawingPresetId` / `resolvedDrawingPresetName`，并在 [regeneration-planner.ts](./src/pipeline/regeneration-planner.ts) 对缺失 `rawPrompt`、原预设、工作流或跨模式不兼容项执行显式错误阻断。
+- **服务商静态规格与协调职责归位**：在 `src/domain/provider-specs/` (`openai-specs.ts` / `gemini-specs.ts` / `grok-specs.ts`) 统一导出下拉选项、缺省 `'auto'` 与模型切换校验函数；将 `validateCurrentPresetAssets()` 移入 `asset-sync-coordinator.ts`；将临时 `blob:` URL 构造与回收统一收归 `src/util/browser-io.ts`。
+- **界面声明式重构与状态解耦**：将 `LoraManager`、`PromptPollingManager`、`OnboardingGuideModal`、`ImageActionPanel` 全面迁移至 Preact + Signals (`PreactUIComponent` / `effect`)，通过 `mountPreactControlSlot` 与 `.da-preact-slot` 迁移 `DrawerEntry` 与 `InpaintModal`，下线 `src/ui/components/` 下全部 7 个旧式命令式基础控件；`GalleryState` 通过 `GalleryModalPorts` 端口解耦弹窗单例依赖，为 `SegmentedControlView` 补齐 WAI-ARIA `radiogroup` 键盘导航。
+- **预设、默认配置与引导文案调整**：`config/default-settings.json` 将 `thinkingDisplayMode` 默认值调整为 `"collapse"`；修正 `prompt_story_standard` 示例 1 与示例 2 及新手指引中的 Gemini 分辨率与三段式宏示例细节。
+
+### 问题修复
+- 修复 OpenAI 固定像素历史重绘被默认 `'auto'` 画幅覆盖、模型切换遗留不兼容 `dall-e-3` 尺寸以及 ComfyUI 跨模式局绘误传原工作流 ID 与非兼容负载器模型参数的问题。
+- 修复 `TagAutocomplete` 中英混排逆向脚本断点、合法词内撇号及 Danbooru 消歧括号 `_(...)` 分词错误；修复 `MessageDecorator.openImageActionPanel` 并发竞态、`GalleryTab` 队列任务卡片未参与筛选以及空底图地址无法触发 `InpaintModal` IndexedDB 回退恢复的问题。
+- **统一文本标记解析与楼层 Markdown DOM 捕获加固**：新增纯领域模块 [markup-parser.ts](./src/domain/prompt/markup-parser.ts) 统一 `PromptPipeline`、`PromptInjector`、`ArchiveExtractor` 与 `HostRegexService` 的思考块/代码块/注释块过滤、`#` 边界界定及「不跨标签、遇未配对提前闭合 XML 标签立即止界」规则（并修复 `HostRegexService` 历史清理正则排斥正文中合法反引号的缺陷）；重构 [floor-helpers.ts](./src/ui/floor/floor-helpers.ts) 与 [archive-capsule-renderer.ts](./src/ui/floor/archive-capsule-renderer.ts)，解决酒馆 Markdown 将独立一行 `###`/`---` 渲染为 `<h3>`/`<hr>` 或将多行指令拆入列表与行内 `<code>` 后楼层插槽替换失效的问题。
+
+---
+
 ## [1.6.0] - 2026-11-27
 
 ### 新增特性

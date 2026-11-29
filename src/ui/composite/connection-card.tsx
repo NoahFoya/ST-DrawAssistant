@@ -14,8 +14,7 @@
 import type { VNode } from 'preact';
 import { useState, useRef, useEffect } from 'preact/hooks';
 import type { ProviderHealthResult, ProviderType } from '@types';
-import type { SelectOption } from '../components/select';
-import type { BadgeVariant } from '../components/badge';
+import type { BadgeVariant, SelectOption } from '../types';
 import {
     CardView,
     FormFieldView,

@@ -10,7 +10,7 @@
 
 import type { VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { SelectOption } from '../components/select';
+import type { SelectOption } from '../types';
 import {
     BadgeView,
     CardView,
@@ -123,18 +123,19 @@ export function DimensionPicker(props: DimensionPickerProps): VNode {
         return { width: w, height: h, aspectRatio: ratio };
     };
 
+    const aspectRatiosKey = aspectRatios.map((p) => p.id).join(',');
     const [localData, setLocalData] = useState<DimensionPickerData>(() => resolveFromProps());
     const prevPropKeyRef = useRef(
-        `${props.width ?? ''}:${props.height ?? ''}:${props.aspectRatio ?? ''}:${allowAuto}`
+        `${props.width ?? ''}:${props.height ?? ''}:${props.aspectRatio ?? ''}:${allowAuto}:${aspectRatiosKey}`
     );
 
     useEffect(() => {
-        const nextKey = `${props.width ?? ''}:${props.height ?? ''}:${props.aspectRatio ?? ''}:${allowAuto}`;
+        const nextKey = `${props.width ?? ''}:${props.height ?? ''}:${props.aspectRatio ?? ''}:${allowAuto}:${aspectRatiosKey}`;
         if (prevPropKeyRef.current !== nextKey) {
             prevPropKeyRef.current = nextKey;
             setLocalData(resolveFromProps());
         }
-    }, [props.width, props.height, props.aspectRatio, allowAuto, minDim, maxDim]);
+    }, [props.width, props.height, props.aspectRatio, allowAuto, minDim, maxDim, aspectRatiosKey]);
 
     const commitData = (next: DimensionPickerData) => {
         setLocalData(next);
@@ -169,7 +170,7 @@ export function DimensionPicker(props: DimensionPickerProps): VNode {
                 }
             >
                 <SelectControl
-                    value={localData.aspectRatio ?? '1:1'}
+                    value={localData.aspectRatio ?? (allowAuto ? 'auto' : '1:1')}
                     options={selectOptions}
                     onChange={(val) => {
                         if (val === 'auto' && allowAuto) {

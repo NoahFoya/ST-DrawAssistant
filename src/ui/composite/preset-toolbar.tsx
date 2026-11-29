@@ -10,7 +10,7 @@
 
 import type { VNode } from 'preact';
 import { useRef } from 'preact/hooks';
-import type { SelectOption } from '../components/select';
+import type { SelectOption } from '../types';
 import { ICONS } from '../components/icons';
 import { ButtonControl, SelectControl } from '../framework/controls';
 
