@@ -782,7 +782,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                 <textarea
                                                     className="da-wi-textarea"
                                                     rows={5}
-                                                    placeholder="输入提示词正文内容，支持 Tagcomplete 自动联想补全与酒馆 {{// 注释}} 语法..."
+                                                    placeholder="输入提示词正文，支持 Tagcomplete 自动联想、{{出图数量}} / {{生图开始标记}} / {{生图结束标记}} 与酒馆 {{// 注释}}..."
                                                     value={entry.content || ''}
                                                     onInput={(e) =>
                                                         handlePatchEntry(entry.id, {

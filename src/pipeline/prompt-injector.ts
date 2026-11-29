@@ -38,8 +38,12 @@ import {
     resolveActiveMaterialFormatConfig,
 } from './material-definitions';
 import {
+    DEFAULT_PROMPT_END_TAG,
+    DEFAULT_PROMPT_START_TAG,
     extractPairedTagBlocks,
     matchKeywordToken,
+    resolvePromptTagPair,
+    resolveStoryImageCount,
     sanitizeDrawingText,
     splitCommaKeywordTokens,
     splitKeywordTokens,
@@ -254,8 +258,7 @@ function stripAiMarkupForKeywordScan(
     }
 
     const extraction = settings ? resolveActiveMaterialExtractionConfig(settings) : undefined;
-    const promptStart = (settings?.promptStartTag || 'image###').trim() || 'image###';
-    const promptEnd = (settings?.promptEndTag || '###').trim() || '###';
+    const { startTag: promptStart, endTag: promptEnd } = resolvePromptTagPair(settings);
 
     const stripByRanges = (
         input: string,
@@ -289,9 +292,9 @@ function stripAiMarkupForKeywordScan(
     });
 
     const drawingTagPairs: Array<{ start: string; end: string }> = [
-        { start: 'image###', end: '###' },
+        { start: DEFAULT_PROMPT_START_TAG, end: DEFAULT_PROMPT_END_TAG },
     ];
-    if (promptStart !== 'image###' || promptEnd !== '###') {
+    if (promptStart !== DEFAULT_PROMPT_START_TAG || promptEnd !== DEFAULT_PROMPT_END_TAG) {
         drawingTagPairs.push({ start: promptStart, end: promptEnd });
     }
     for (const pair of drawingTagPairs) {
@@ -792,7 +795,7 @@ function replaceMaterialPlaceholderWithIndent(
 }
 
 /**
- * 在条目正文中注入角色与服装启用列表及宏说明变量。
+ * 在条目正文中注入运行期变量（{{出图数量}} / {{生图开始标记}} / {{生图结束标记}}）及角色、服装启用列表与宏说明变量。
  *
  * @remarks
  * 当 `omitEmptyBlocks` 为 true 时，将空素材变量置换为空文本，并清理对应的对称 XML 子容器；
@@ -802,6 +805,7 @@ function replaceMaterialPlaceholderWithIndent(
 function applyMaterialVariablesToEntryContent(
     strippedContent: string,
     materialLists: MaterialRenderedListsResult,
+    settings: DrawAssistantSettings,
     omitEmptyBlocks = true
 ): string {
     if (!strippedContent.includes('{{')) {
@@ -830,8 +834,19 @@ function applyMaterialVariablesToEntryContent(
         }
     }
 
-    let result = replaceMaterialPlaceholderWithIndent(
-        strippedContent,
+    const { startTag, endTag } = resolvePromptTagPair(settings);
+    const runtimeVars: Record<string, string> = {
+        出图数量: String(resolveStoryImageCount(settings)),
+        生图开始标记: startTag,
+        生图结束标记: endTag,
+    };
+    let result = strippedContent.replace(
+        /\{\{\s*(出图数量|生图开始标记|生图结束标记)\s*\}\}/g,
+        (_match, key: string) => runtimeVars[key]
+    );
+
+    result = replaceMaterialPlaceholderWithIndent(
+        result,
         '角色启用列表',
         materialLists.charactersText,
         omitEmptyBlocks ? '' : '(当前无激活角色)'
@@ -1101,6 +1116,7 @@ export function computePromptInjections(
             const rendered = applyMaterialVariablesToEntryContent(
                 stripped,
                 materialLists,
+                settings,
                 omitEmptyBlocks
             ).trim();
 

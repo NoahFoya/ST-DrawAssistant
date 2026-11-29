@@ -18,10 +18,13 @@ import type {
 import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
 import { type SettingsStore, settingsStore } from '../store/settings-store';
 import {
+    DEFAULT_PROMPT_END_TAG,
+    DEFAULT_PROMPT_START_TAG,
     extractPairedTagBlocks,
     normalizePresetNameKey,
     resolveNovelAIModelFamily,
     resolveNovelAIModelName,
+    resolvePromptTagPair,
     resolveTriggeredLoras,
     sanitizeDrawingText,
     supportsLoraSyntax,
@@ -588,6 +591,8 @@ export interface ExtractedDrawingCommand {
     rawMatch: string;
     promptText: string;
     instructionIndex: number;
+    startTag?: string;
+    endTag?: string;
 }
 
 /**
@@ -598,15 +603,17 @@ export interface ExtractedDrawingCommand {
  */
 export function extractDrawingCommands(
     text: string,
-    startTag = 'image###',
-    endTag = '###',
+    startTag = DEFAULT_PROMPT_START_TAG,
+    endTag = DEFAULT_PROMPT_END_TAG,
     archiveStartTags?: readonly string[]
 ): ExtractedDrawingCommand[] {
     if (!text) return [];
 
     // 配置为空或仅含空白时回退至默认指令标签
-    const cleanStart = (startTag || '').trim() || 'image###';
-    const cleanEnd = (endTag || '').trim() || '###';
+    const { startTag: cleanStart, endTag: cleanEnd } = resolvePromptTagPair({
+        promptStartTag: startTag,
+        promptEndTag: endTag,
+    });
     if (cleanStart.toLowerCase() === cleanEnd.toLowerCase()) {
         return [];
     }
@@ -628,6 +635,8 @@ export function extractDrawingCommands(
                 rawMatch: block.rawMatch,
                 promptText,
                 instructionIndex: idx++,
+                startTag: cleanStart,
+                endTag: cleanEnd,
             });
         }
     }
@@ -956,8 +965,7 @@ export class PromptPipeline {
      */
     public extractCommands(text: string): ExtractedDrawingCommand[] {
         const settings = this._settingsStore.getSettings();
-        const startTag = settings?.promptStartTag || 'image###';
-        const endTag = settings?.promptEndTag || '###';
+        const { startTag, endTag } = resolvePromptTagPair(settings);
         const extraction = settings ? resolveActiveMaterialExtractionConfig(settings) : undefined;
         const archiveStartTags = extraction
             ? [extraction.charStartTag, extraction.outfitStartTag].filter(Boolean)

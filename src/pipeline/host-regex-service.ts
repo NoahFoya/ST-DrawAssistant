@@ -22,8 +22,11 @@
 
 import type { ThinkingDisplayMode } from '@types';
 import {
+    DEFAULT_PROMPT_END_TAG,
+    DEFAULT_PROMPT_START_TAG,
     buildHostPairedTagBranch,
     buildHostThinkingRegexPattern,
+    resolvePromptTagPair,
 } from '../domain';
 import {
     settingsStore,
@@ -141,14 +144,13 @@ export function buildHistoryCleanMarkupRegexScript(
         return null;
     }
 
-    const customPromptStart = (settings.promptStartTag || 'image###').trim() || 'image###';
-    const customPromptEnd = (settings.promptEndTag || '###').trim() || '###';
+    const { startTag: customPromptStart, endTag: customPromptEnd } = resolvePromptTagPair(settings);
     const extraction = resolveActiveMaterialExtractionConfig(
         settings as DrawAssistantSettings
     );
 
-    const extraStopTags: string[] = ['image###'];
-    if (customPromptStart !== 'image###') {
+    const extraStopTags: string[] = [DEFAULT_PROMPT_START_TAG];
+    if (customPromptStart !== DEFAULT_PROMPT_START_TAG) {
         extraStopTags.push(customPromptStart);
     }
     if (extraction?.charStartTag?.trim()) {
@@ -198,12 +200,19 @@ export function buildHistoryCleanMarkupRegexScript(
     }
 
     // 3. 默认与自定义生图指令起止标记（支持内部反引号与多行空行，严格不跨标签与提前闭合 XML）
-    const defaultDrawingBranch = buildHostPairedTagBranch('image###', '###', extraStopTags);
+    const defaultDrawingBranch = buildHostPairedTagBranch(
+        DEFAULT_PROMPT_START_TAG,
+        DEFAULT_PROMPT_END_TAG,
+        extraStopTags
+    );
     if (defaultDrawingBranch) {
         branches.push(defaultDrawingBranch);
     }
 
-    if (customPromptStart !== 'image###' || customPromptEnd !== '###') {
+    if (
+        customPromptStart !== DEFAULT_PROMPT_START_TAG ||
+        customPromptEnd !== DEFAULT_PROMPT_END_TAG
+    ) {
         const customDrawingBranch = buildHostPairedTagBranch(customPromptStart, customPromptEnd, extraStopTags);
         if (customDrawingBranch) {
             branches.push(customDrawingBranch);

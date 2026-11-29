@@ -11,7 +11,14 @@
 import { escapeRegExpLiteral } from './keyword-matcher';
 
 /** 通用大模型主思考链标签名 */
-export const MAIN_THINKING_TAG_NAMES = ['think', 'thinking', 'thought'] as const;
+export const MAIN_THINKING_TAG_NAMES = [
+    'think',
+    'thinking',
+    'thought',
+    'draft',
+    'reasoning',
+    'scratchpad',
+] as const;
 
 /** 插件专用的绘图与设计思考标签名 */
 export const DRAW_THINKING_TAG_NAMES = ['imagethink', 'designthink'] as const;
@@ -24,6 +31,37 @@ export const ALL_THINKING_TAG_NAMES = [
 
 /** 内置档案标签名 */
 export const BUILTIN_ARCHIVE_TAG_NAMES = ['character', 'outfit'] as const;
+
+/** 默认生图指令起止标记 */
+export const DEFAULT_PROMPT_START_TAG = 'image###';
+export const DEFAULT_PROMPT_END_TAG = '###';
+
+/** 默认每次故事回复的出图数量及允许范围 */
+export const DEFAULT_STORY_IMAGE_COUNT = 2;
+export const MIN_STORY_IMAGE_COUNT = 1;
+export const MAX_STORY_IMAGE_COUNT = 10;
+
+/** 规范解析当前生效的生图指令起止标记（空白或未配置时回退默认标记） */
+export function resolvePromptTagPair(settings?: {
+    readonly promptStartTag?: string;
+    readonly promptEndTag?: string;
+}): { startTag: string; endTag: string } {
+    return {
+        startTag: (settings?.promptStartTag || DEFAULT_PROMPT_START_TAG).trim() || DEFAULT_PROMPT_START_TAG,
+        endTag: (settings?.promptEndTag || DEFAULT_PROMPT_END_TAG).trim() || DEFAULT_PROMPT_END_TAG,
+    };
+}
+
+/** 规范解析当前生效的每次故事回复出图数量（限定 1 至 10 整数，默认 2） */
+export function resolveStoryImageCount(settings?: {
+    readonly storyImageCount?: number;
+}): number {
+    const raw = settings?.storyImageCount;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+        return DEFAULT_STORY_IMAGE_COUNT;
+    }
+    return Math.min(MAX_STORY_IMAGE_COUNT, Math.max(MIN_STORY_IMAGE_COUNT, Math.round(raw)));
+}
 
 /** HTML 空元素标签（无需闭合，不纳入 XML 嵌套栈） */
 const VOID_HTML_TAGS = new Set([

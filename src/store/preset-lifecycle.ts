@@ -729,6 +729,7 @@ export class PresetLifecycle {
                 'cleanHistoryMarkup',
                 'promptStartTag',
                 'promptEndTag',
+                'storyImageCount',
                 'activeThemePresetId',
                 'presets',
                 'promptInjection',
@@ -882,6 +883,7 @@ export class PresetLifecycle {
             next.cleanHistoryMarkup = baseDefaults.cleanHistoryMarkup;
             next.promptStartTag = baseDefaults.promptStartTag;
             next.promptEndTag = baseDefaults.promptEndTag;
+            next.storyImageCount = baseDefaults.storyImageCount;
             next.materialConfig.autoSwitchByCard = baseDefaults.materialConfig.autoSwitchByCard;
         }
 

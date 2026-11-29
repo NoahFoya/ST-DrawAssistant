@@ -188,6 +188,7 @@ export interface DrawAssistantSettings {
     cleanHistoryMarkup: boolean;
     promptStartTag: string;
     promptEndTag: string;
+    storyImageCount: number;
     activeThemePresetId: string;
     presets: PresetSettings;
     promptInjection: PromptInjectionConfig;

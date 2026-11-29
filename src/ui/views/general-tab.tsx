@@ -29,7 +29,11 @@ import {
 import {
     IMAGE_STORAGE_QUALITY_OPTIONS,
     IMAGE_STORAGE_QUALITY_TOOLTIP,
+    MAX_STORY_IMAGE_COUNT,
+    MIN_STORY_IMAGE_COUNT,
     PROVIDER_SELECT_OPTIONS,
+    resolvePromptTagPair,
+    resolveStoryImageCount,
 } from '../../domain';
 
 interface GeneralFormModel {
@@ -41,6 +45,7 @@ interface GeneralFormModel {
     cancelOnSwipe: boolean;
     promptStartTag: string;
     promptEndTag: string;
+    storyImageCount: number;
     autoGenerate: boolean;
     hideButtonOnDone: boolean;
     imageActionPanelEnabled: boolean;
@@ -148,7 +153,7 @@ const GENERAL_CARDS_SCHEMA: CardSchema<GeneralFormModel>[] = [
                 placeholder: '例如: image###',
                 disabledWhen: (m) => !m.enabled,
                 tooltip:
-                    '用于在 AI 回复正文中成对识别生图指令，支持使用“|”同时填写正负向提示词（如 image### 1girl | lowres ###）。',
+                    '用于在 AI 回复正文中成对识别生图指令，支持使用“|”同时填写正负向提示词（如 image### 1girl | lowres ###），也可在提示词模板中通过 {{生图开始标记}} 引用。',
             },
             {
                 key: 'promptEndTag',
@@ -157,6 +162,21 @@ const GENERAL_CARDS_SCHEMA: CardSchema<GeneralFormModel>[] = [
                 width: 'w-240',
                 placeholder: '例如: ###',
                 disabledWhen: (m) => !m.enabled,
+                tooltip:
+                    '与生图开始标记成对闭合（默认 ###），可在提示词模板中通过 {{生图结束标记}} 引用。',
+            },
+            {
+                key: 'storyImageCount',
+                label: '出图数量',
+                type: 'number',
+                width: 'w-240',
+                min: MIN_STORY_IMAGE_COUNT,
+                max: MAX_STORY_IMAGE_COUNT,
+                step: 1,
+                unit: '处',
+                disabledWhen: (m) => !m.enabled,
+                tooltip:
+                    '向提示词注入的 {{出图数量}} 变量（1 至 10，默认 2）；内置故事插画预设会据此要求模型每次至少安排对应数量的画面，模型只决定插入位置。',
             },
             {
                 key: 'autoGenerate',
@@ -371,6 +391,8 @@ function buildGeneralFormModel(): GeneralFormModel {
     const lightbox = ui?.lightbox;
     const img = ui?.imageDisplay;
 
+    const { startTag, endTag } = resolvePromptTagPair(s);
+
     return {
         enabled: s.enabled ?? true,
         activeProvider: (s.activeProvider || 'comfyui') as ProviderType,
@@ -378,8 +400,9 @@ function buildGeneralFormModel(): GeneralFormModel {
         timeoutSec: Math.round((s.taskTimeoutMs || 120000) / 1000),
         cancelOnChatChange: s.cancelOnChatChange ?? true,
         cancelOnSwipe: s.cancelOnSwipe ?? true,
-        promptStartTag: s.promptStartTag || 'image###',
-        promptEndTag: s.promptEndTag || '###',
+        promptStartTag: startTag,
+        promptEndTag: endTag,
+        storyImageCount: resolveStoryImageCount(s),
         autoGenerate: s.autoGenerate ?? false,
         hideButtonOnDone: floorButton?.hideOnDone ?? false,
         imageActionPanelEnabled: imageActionPanel?.enabled ?? true,
@@ -454,10 +477,16 @@ function handleGeneralFieldChange<K extends keyof GeneralFormModel>(
             settingsStore.set('cancelOnSwipe', Boolean(val));
             break;
         case 'promptStartTag':
-            settingsStore.set('promptStartTag', String(val).trim() || 'image###');
+            settingsStore.set('promptStartTag', resolvePromptTagPair({ promptStartTag: String(val) }).startTag);
             break;
         case 'promptEndTag':
-            settingsStore.set('promptEndTag', String(val).trim() || '###');
+            settingsStore.set('promptEndTag', resolvePromptTagPair({ promptEndTag: String(val) }).endTag);
+            break;
+        case 'storyImageCount':
+            settingsStore.set(
+                'storyImageCount',
+                resolveStoryImageCount({ storyImageCount: Number(val) })
+            );
             break;
         case 'autoGenerate':
             settingsStore.set('autoGenerate', Boolean(val));

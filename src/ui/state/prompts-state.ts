@@ -232,6 +232,9 @@ export class PromptsState implements Disposable {
                 data.isReset ||
                 data.key === 'promptInjection' ||
                 data.key === 'materialConfig' ||
+                data.key === 'storyImageCount' ||
+                data.key === 'promptStartTag' ||
+                data.key === 'promptEndTag' ||
                 data.key === 'presets.characters' ||
                 data.key === 'presets.outfits' ||
                 data.key === 'presets.material_activations' ||
@@ -240,6 +243,9 @@ export class PromptsState implements Disposable {
                 Boolean(matchedPromptCategory) ||
                 data.keys?.includes('promptInjection') ||
                 data.keys?.includes('materialConfig') ||
+                data.keys?.includes('storyImageCount') ||
+                data.keys?.includes('promptStartTag') ||
+                data.keys?.includes('promptEndTag') ||
                 data.keys?.includes('presets')
             ) {
                 if (

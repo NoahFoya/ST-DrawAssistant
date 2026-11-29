@@ -123,42 +123,39 @@ async function handleCharacterMessageRendered(
     const initialMessageObj = initialSnapshot?.message;
     const initialSwipeId = initialSnapshot?.swipeId ?? 0;
 
-    // 延后一个事件循环，待宿主与同步后处理脚本完成 DOM 重建后再执行楼层装饰
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-    const settledSnapshot = floorCoordinator.getMessageSnapshot(messageId);
-    if (
-        floorCoordinator.getLifecycleGeneration() !== expectedLifecycleGen ||
-        settledSnapshot?.hostContext.chatId !== initialChatId ||
-        settledSnapshot?.message !== initialMessageObj ||
-        (settledSnapshot?.swipeId ?? 0) !== initialSwipeId
-    ) {
-        return;
-    }
+    const isSnapshotStillCurrent = (): boolean => {
+        const settledSnapshot = floorCoordinator.getMessageSnapshot(messageId);
+        return Boolean(
+            floorCoordinator.getLifecycleGeneration() === expectedLifecycleGen &&
+                settledSnapshot?.hostContext.chatId === initialChatId &&
+                settledSnapshot?.message === initialMessageObj &&
+                (settledSnapshot?.swipeId ?? 0) === initialSwipeId
+        );
+    };
 
     const effectiveChatId = initialChatId || 'default_chat';
-    const canAutoGenerate = floorCoordinator.consumeAutoGenTicket({
-        chatId: effectiveChatId,
-        messageId,
-        swipeId: initialSwipeId,
-        type,
-        messageObj: initialMessageObj,
+    let canAutoGenerate = false;
+
+    // 经统一合批队列延后至下一事件循环，待同轮后处理脚本完成 DOM 重绘后再执行装饰
+    await messageDecorator.scheduleDecorateMessage(messageId, {
+        canProceed: isSnapshotStillCurrent,
+        beforeDecorate: () => {
+            canAutoGenerate = floorCoordinator.consumeAutoGenTicket({
+                chatId: effectiveChatId,
+                messageId,
+                swipeId: initialSwipeId,
+                type,
+                messageObj: initialMessageObj,
+            });
+            if (canAutoGenerate) {
+                messageDecorator.markPendingAutoGenerate(effectiveChatId, messageId, initialSwipeId);
+            } else {
+                messageDecorator.clearPendingAutoGenerate(messageId);
+            }
+        },
     });
-    if (canAutoGenerate) {
-        messageDecorator.markPendingAutoGenerate(effectiveChatId, messageId, initialSwipeId);
-    } else {
-        messageDecorator.clearPendingAutoGenerate(messageId);
-    }
 
-    await messageDecorator.decorateMessage(messageId);
-
-    const afterDecorateSnapshot = floorCoordinator.getMessageSnapshot(messageId);
-    if (
-        floorCoordinator.getLifecycleGeneration() !== expectedLifecycleGen ||
-        afterDecorateSnapshot?.hostContext.chatId !== initialChatId ||
-        afterDecorateSnapshot?.message !== initialMessageObj ||
-        (afterDecorateSnapshot?.swipeId ?? 0) !== initialSwipeId
-    ) {
+    if (!isSnapshotStillCurrent()) {
         messageDecorator.clearPendingAutoGenerate(messageId);
         return;
     }
@@ -290,7 +287,7 @@ export async function initOnce(): Promise<void> {
                 onCharacterMessageRendered: ({ messageId, type }) =>
                     handleCharacterMessageRendered(messageId, type, expectedLifecycleGen),
                 onUserMessageRendered: ({ messageId }) => {
-                    void messageDecorator.decorateMessage(messageId);
+                    void messageDecorator.scheduleDecorateMessage(messageId);
                     void promptInjector.scheduleSyncToHost();
                 },
                 onMessageSent: () => {

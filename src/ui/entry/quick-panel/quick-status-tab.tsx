@@ -12,11 +12,15 @@ import type {
 } from '@types';
 import {
     IMAGE_STORAGE_QUALITY_OPTIONS,
+    MAX_STORY_IMAGE_COUNT,
+    MIN_STORY_IMAGE_COUNT,
     PROVIDER_SELECT_OPTIONS,
+    resolveStoryImageCount,
 } from '../../../domain';
 import { detectHostRuntime, TRANSPORT_MODE_OPTIONS } from '../../../util/http-client';
 import { TauriRelayNotice } from '../../components';
 import {
+    NumberInputControl,
     SwitchControl,
     SelectControl,
     SegmentedControlView,
@@ -30,6 +34,7 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
     const transport = (s.transport || 'direct') as TransportMode;
     const cancelOnChatChange = s.cancelOnChatChange ?? true;
     const cancelOnSwipe = s.cancelOnSwipe ?? true;
+    const storyImageCount = resolveStoryImageCount(s);
     const autoGenerate = Boolean(s.autoGenerate);
     const hideButtonOnDone = Boolean(s.ui?.floorButton?.hideOnDone);
     const imageActionPanelEnabled = s.ui?.imageActionPanel?.enabled ?? true;
@@ -101,6 +106,23 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
             </QuickSection>
 
             <QuickSection title="交互与触发">
+                <QuickFormRow label="出图数量" disabled={!enabled}>
+                    <NumberInputControl
+                        value={storyImageCount}
+                        min={MIN_STORY_IMAGE_COUNT}
+                        max={MAX_STORY_IMAGE_COUNT}
+                        step={1}
+                        precision={0}
+                        unit="处"
+                        disabled={!enabled}
+                        onChange={(val) =>
+                            state.setSetting(
+                                'storyImageCount',
+                                resolveStoryImageCount({ storyImageCount: val })
+                            )
+                        }
+                    />
+                </QuickFormRow>
                 <QuickFormRow label="AI 回复后自动出图" disabled={!enabled}>
                     <SwitchControl
                         value={autoGenerate}

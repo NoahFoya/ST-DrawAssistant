@@ -18,6 +18,7 @@
   "cleanHistoryMarkup": false,
   "promptStartTag": "image###",
   "promptEndTag": "###",
+  "storyImageCount": 2,
   "activeThemePresetId": "catppuccin-mocha",
   "presets": {
     "themes": [],
