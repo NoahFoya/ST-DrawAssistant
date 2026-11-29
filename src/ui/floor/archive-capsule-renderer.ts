@@ -5,22 +5,7 @@
 import type { CharacterExtractionConfig } from '@types';
 import { parseXmlCloseTagName, parseXmlOpenTagName, splitKeywordTokens } from '../../domain';
 import type { ExtractedArchiveItem } from '../../pipeline/archive-extractor';
-
-function isNodeInsidePluginUi(node: Node, root: HTMLElement): boolean {
-    let cur: Node | null = node.parentNode;
-    while (cur && cur !== root) {
-        if (
-            cur instanceof Element &&
-            (cur.classList.contains('da-floor-slot') ||
-                cur.classList.contains('da-floor-archive-badges') ||
-                cur.tagName === 'DETAILS')
-        ) {
-            return true;
-        }
-        cur = cur.parentNode;
-    }
-    return false;
-}
+import { isIgnoredFloorContentElement, isInsideIgnoredFloorContent } from './floor-dom-locator';
 
 function collectArchiveTextNodes(container: HTMLElement): Text[] {
     const nodes: Text[] = [];
@@ -28,7 +13,10 @@ function collectArchiveTextNodes(container: HTMLElement): Text[] {
     while (true) {
         const node = walker.nextNode() as Text | null;
         if (!node) break;
-        if (!isNodeInsidePluginUi(node, container) && node.nodeValue) {
+        if (
+            !isInsideIgnoredFloorContent(node, container, { ignorePre: false, ignoreCode: false }) &&
+            node.nodeValue
+        ) {
             nodes.push(node);
         }
     }
@@ -57,7 +45,9 @@ function removeEmptyArchiveAncestors(nodes: readonly Node[], root: HTMLElement):
             continue;
         }
         const hasVisibleElement = Boolean(
-            el.querySelector('img, svg, video, audio, canvas, button, input, textarea, .da-floor-slot')
+            el.querySelector(
+                'img, svg, video, audio, canvas, iframe, object, embed, button, input, textarea, .da-floor-slot, .TH-render'
+            )
         );
         if (!hasVisibleElement && !(el.textContent || '').trim()) {
             el.remove();
@@ -102,7 +92,12 @@ function collapseArchiveBlockInDom(
     if (xmlStart && xmlEnd && xmlStart.toLowerCase() === xmlEnd.toLowerCase()) {
         const lowerName = arch.name.trim().toLowerCase();
         for (const el of container.querySelectorAll(xmlStart.toLowerCase())) {
-            if (isNodeInsidePluginUi(el, container)) continue;
+            if (
+                isIgnoredFloorContentElement(el, { ignorePre: false }) ||
+                isInsideIgnoredFloorContent(el, container, { ignorePre: false, ignoreCode: false })
+            ) {
+                continue;
+            }
             if (!lowerName || (el.textContent || '').toLowerCase().includes(lowerName)) {
                 const parent = el.parentNode;
                 el.remove();

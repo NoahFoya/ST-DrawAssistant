@@ -198,7 +198,7 @@ export interface ThemePresetData {
 /** 提示词条目或素材注入触发模式 */
 export type ActivationTriggerMode = 'always' | 'keyword';
 
-/** 绘图与设计思维链显示模式：'show' 原样显示 | 'collapse' 折叠栏 | 'hide' 隐藏 */
+/** 思考标签显示模式：'show' 原样显示 | 'collapse' 折叠栏 | 'hide' 隐藏 */
 export type ThinkingDisplayMode = 'show' | 'collapse' | 'hide';
 
 /** 楼层图片显示模式：'normal' 正常显示 | 'blur' 模糊遮罩 | 'collapse' 默认折叠 */

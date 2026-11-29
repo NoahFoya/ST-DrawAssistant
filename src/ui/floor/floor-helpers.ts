@@ -6,41 +6,16 @@
  * 以便独立进行单元测试并保持主控制器聚焦于事件调度与交互生命周期。
  */
 
-import { parseXmlCloseTagName, parseXmlOpenTagName } from '../../domain';
+import { parseXmlCloseTagName, parseXmlOpenTagName, resolvePromptTagPair } from '../../domain';
 import type { promptPipeline } from '../../pipeline/prompt-pipeline';
 import { settingsStore } from '../../store/settings-store';
+import {
+    isIgnoredFloorContentElement,
+    isInsideIgnoredFloorContent,
+    NON_TEXT_VISIBLE_TAGS,
+} from './floor-dom-locator';
 
 type ExtractedFloorCommand = ReturnType<typeof promptPipeline.extractCommands>[number];
-
-const ALWAYS_IGNORED_FLOOR_TAGS = new Set(['PRE', 'DETAILS']);
-const NON_TEXT_VISIBLE_TAGS = new Set([
-    'IMG',
-    'SVG',
-    'VIDEO',
-    'AUDIO',
-    'CANVAS',
-    'BUTTON',
-    'INPUT',
-    'TEXTAREA',
-]);
-
-function isInsideIgnoredFloorNode(node: Node, root: HTMLElement, ignoreCode = true): boolean {
-    let cur: Node | null = node.parentNode;
-    while (cur && cur !== root) {
-        if (cur instanceof Element) {
-            if (
-                ALWAYS_IGNORED_FLOOR_TAGS.has(cur.tagName) ||
-                (ignoreCode && cur.tagName === 'CODE') ||
-                cur.classList.contains('da-floor-slot') ||
-                cur.classList.contains('da-floor-archive-badges')
-            ) {
-                return true;
-            }
-        }
-        cur = cur.parentNode;
-    }
-    return false;
-}
 
 function createFloorSlotElement(instructionIndex: number): HTMLElement {
     const slotElement = document.createElement('div');
@@ -50,17 +25,20 @@ function createFloorSlotElement(instructionIndex: number): HTMLElement {
 }
 
 function resolveCommandTagPair(cmd: ExtractedFloorCommand): { startTag: string; endTag: string } {
-    const settings = settingsStore.getSettings();
-    const cfgStart = (settings?.promptStartTag || 'image###').trim() || 'image###';
-    const cfgEnd = (settings?.promptEndTag || '###').trim() || '###';
-    if (cmd.rawMatch.trimStart().toLowerCase().startsWith(cfgStart.toLowerCase())) {
-        return { startTag: cfgStart, endTag: cfgEnd };
+    if (cmd.startTag && cmd.endTag) {
+        return { startTag: cmd.startTag, endTag: cmd.endTag };
     }
-    return { startTag: 'image###', endTag: '###' };
+    return resolvePromptTagPair(settingsStore.getSettings());
 }
 
 interface FloorDomSpan {
-    readonly kind: 'text' | 'virtual-end' | 'virtual-end-prefix' | 'virtual-xml-open' | 'virtual-xml-close';
+    readonly kind:
+        | 'text'
+        | 'virtual-end'
+        | 'virtual-end-prefix'
+        | 'virtual-setext-end'
+        | 'virtual-xml-open'
+        | 'virtual-xml-close';
     readonly node: Node;
     readonly element?: Element;
     readonly start: number;
@@ -69,9 +47,46 @@ interface FloorDomSpan {
     readonly allowTagBoundary: boolean;
 }
 
-function isMarkdownHashHeadingMatch(tagName: string, endTag: string): boolean {
-    const hashMatch = endTag.trim().match(/^(#{1,6})$/);
-    return Boolean(hashMatch && tagName === `H${hashMatch[1].length}`);
+function classifyMarkdownHashHeading(
+    node: Element,
+    endTag: string
+): { kind: 'empty-or-standalone' | 'prefixed-heading' } | null {
+    const hashMatch = endTag.trim().match(/^(#{1,})$/);
+    if (!hashMatch) {
+        return null;
+    }
+    const count = hashMatch[1].length;
+    const trimmedText = (node.textContent || '').trim();
+    if (count > 6) {
+        if (node.tagName === 'H6' && trimmedText === '#'.repeat(count - 6)) {
+            return { kind: 'empty-or-standalone' };
+        }
+        return null;
+    }
+    const expectedTag = `H${count}`;
+    const degradedTag = count >= 2 ? `H${count - 1}` : null;
+    // Showdown 在未开启 requireSpaceBeforeHeadingText 时，会把独立行 ### 等解析为 <h{k-1}>#</h{k-1}>
+    if (degradedTag && node.tagName === degradedTag && trimmedText === '#') {
+        return { kind: 'empty-or-standalone' };
+    }
+    if (node.tagName === expectedTag) {
+        if (!trimmedText || trimmedText === '#') {
+            return { kind: 'empty-or-standalone' };
+        }
+        return { kind: 'prefixed-heading' };
+    }
+    return null;
+}
+
+function isMarkdownSetextHeadingMatch(tagName: string, endTag: string): boolean {
+    const trimmed = endTag.trim();
+    if (/^-{3,}$/.test(trimmed)) {
+        return tagName === 'H2';
+    }
+    if (/^={3,}$/.test(trimmed)) {
+        return tagName === 'H1';
+    }
+    return false;
 }
 
 function isMarkdownHrMatch(tagName: string, endTag: string): boolean {
@@ -125,12 +140,7 @@ function collectFloorDomSpans(
             return;
         }
 
-        if (
-            ALWAYS_IGNORED_FLOOR_TAGS.has(node.tagName) ||
-            NON_TEXT_VISIBLE_TAGS.has(node.tagName) ||
-            node.classList.contains('da-floor-slot') ||
-            node.classList.contains('da-floor-archive-badges')
-        ) {
+        if (isIgnoredFloorContentElement(node, { ignorePre: true })) {
             return;
         }
 
@@ -144,9 +154,9 @@ function collectFloorDomSpans(
             return;
         }
 
-        if (isMarkdownHashHeadingMatch(node.tagName, endTag)) {
-            const headingText = (node.textContent || '').trim();
-            if (!headingText) {
+        const headingMatch = classifyMarkdownHashHeading(node, endTag);
+        if (headingMatch) {
+            if (headingMatch.kind === 'empty-or-standalone') {
                 pushSpan({
                     kind: 'virtual-end',
                     node,
@@ -166,6 +176,20 @@ function collectFloorDomSpans(
             for (let i = 0; i < node.childNodes.length; i++) {
                 walk(node.childNodes[i], inInlineCode);
             }
+            return;
+        }
+
+        if (isMarkdownSetextHeadingMatch(node.tagName, endTag)) {
+            for (let i = 0; i < node.childNodes.length; i++) {
+                walk(node.childNodes[i], inInlineCode);
+            }
+            pushSpan({
+                kind: 'virtual-setext-end',
+                node,
+                element: node,
+                text: `\n${endTag}`,
+                allowTagBoundary: true,
+            });
             return;
         }
 
@@ -215,6 +239,7 @@ function collectFloorDomSpans(
 
 function normalizePromptCompareText(raw: string): string {
     return (raw || '')
+        .replace(/<[a-zA-Z_][^>\r\n]*>/g, '')
         .replace(/^\s*[-*+>]\s+/gm, '')
         .replace(/^\s*\d+[.)、]\s+/gm, '')
         .replace(/^\s*#{1,6}\s+/gm, '')
@@ -300,6 +325,18 @@ function unwrapHeadingElementToParagraph(heading: Element): void {
         p.appendChild(heading.firstChild);
     }
     parent.replaceChild(p, heading);
+}
+
+function finalizeHeadingAfterSlotExtraction(heading: Element, slotElement: HTMLElement): void {
+    if (!heading.parentNode) return;
+    if (!containsNonSlotVisibleContent(heading, slotElement)) {
+        if (heading.contains(slotElement)) {
+            heading.parentNode.insertBefore(slotElement, heading);
+        }
+        heading.remove();
+        return;
+    }
+    unwrapHeadingElementToParagraph(heading);
 }
 
 function tryReplaceAcrossDomNodes(
@@ -402,12 +439,17 @@ function tryReplaceAcrossDomNodes(
         return null;
     }
 
-    const chosen =
-        candidates.find((c) => {
-            if (!normalizedTarget) return true;
-            const normBody = normalizePromptCompareText(c.body);
-            return normBody === normalizedTarget || normBody.startsWith(normalizedTarget.slice(0, 24));
-        }) || candidates[0];
+    const chosen = !normalizedTarget
+        ? candidates[0]
+        : candidates.find((c) => normalizePromptCompareText(c.body) === normalizedTarget) ??
+          (normalizedTarget.length >= 24
+              ? candidates.find((c) =>
+                    normalizePromptCompareText(c.body).startsWith(normalizedTarget.slice(0, 24))
+                )
+              : undefined);
+    if (!chosen) {
+        return null;
+    }
 
     const startSpanIdx = findSpanIndexAtOffset(spans, chosen.sPos);
     const endSpanIdx = findSpanIndexAtOffset(spans, chosen.eEnd - 1);
@@ -478,8 +520,11 @@ function tryReplaceAcrossDomNodes(
             (sp.node as Text).nodeValue = '';
         } else if (sp.kind === 'virtual-end' && sp.element) {
             sp.element.remove();
-        } else if (sp.kind === 'virtual-end-prefix' && sp.element) {
-            unwrapHeadingElementToParagraph(sp.element);
+        } else if (
+            (sp.kind === 'virtual-end-prefix' || sp.kind === 'virtual-setext-end') &&
+            sp.element
+        ) {
+            finalizeHeadingAfterSlotExtraction(sp.element, slotElement);
         }
     }
 
@@ -491,8 +536,11 @@ function tryReplaceAcrossDomNodes(
             trimAdjacentBreakNodes(endNode.parentNode, endNode, 'before');
         } else if (endSpan.kind === 'virtual-end' && endSpan.element) {
             endSpan.element.remove();
-        } else if (endSpan.kind === 'virtual-end-prefix' && endSpan.element) {
-            unwrapHeadingElementToParagraph(endSpan.element);
+        } else if (
+            (endSpan.kind === 'virtual-end-prefix' || endSpan.kind === 'virtual-setext-end') &&
+            endSpan.element
+        ) {
+            finalizeHeadingAfterSlotExtraction(endSpan.element, slotElement);
         } else if (endSpan.kind === 'virtual-xml-close' && endSpan.element) {
             endSpan.element.remove();
         }
@@ -563,7 +611,7 @@ export function replaceCommandsWithFloorSlots(
             if (!node) {
                 break;
             }
-            if (isInsideIgnoredFloorNode(node, container)) {
+            if (isInsideIgnoredFloorContent(node, container)) {
                 continue;
             }
             const content = node.nodeValue || '';
@@ -588,7 +636,7 @@ export function replaceCommandsWithFloorSlots(
                 while (true) {
                     const node = looseWalker.nextNode() as Text | null;
                     if (!node) break;
-                    if (isInsideIgnoredFloorNode(node, container)) {
+                    if (isInsideIgnoredFloorContent(node, container)) {
                         continue;
                     }
                     const content = node.nodeValue || '';

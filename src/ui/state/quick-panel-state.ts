@@ -118,14 +118,24 @@ export class QuickPanelState implements Disposable {
         hostRegexService.syncToHost({ reloadChatOnDisplayChange: true });
     }
 
-    public setCleanHistoryThinking(val: boolean): void {
-        settingsStore.set('cleanHistoryThinking', val);
+    private setHistoryCleanSetting(
+        key: 'cleanHistoryThinking' | 'cleanHistoryMarkup' | 'cleanHistoryArchive',
+        val: boolean
+    ): void {
+        settingsStore.set(key, val);
         hostRegexService.syncToHost();
     }
 
+    public setCleanHistoryThinking(val: boolean): void {
+        this.setHistoryCleanSetting('cleanHistoryThinking', val);
+    }
+
     public setCleanHistoryMarkup(val: boolean): void {
-        settingsStore.set('cleanHistoryMarkup', val);
-        hostRegexService.syncToHost();
+        this.setHistoryCleanSetting('cleanHistoryMarkup', val);
+    }
+
+    public setCleanHistoryArchive(val: boolean): void {
+        this.setHistoryCleanSetting('cleanHistoryArchive', val);
     }
 
     public updateUiImageDisplay(

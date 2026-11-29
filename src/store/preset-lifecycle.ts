@@ -64,6 +64,29 @@ export const ALL_OFFICIAL_SYNC_CATEGORIES: readonly OfficialPresetSyncCategory[]
     'injectionAndRules',
 ] as const;
 
+/** 局部重置「常规设置 (general)」时需恢复默认值的顶层标量配置键 */
+export const GENERAL_RESET_SCALAR_KEYS = [
+    'enabled',
+    'activeProvider',
+    'transport',
+    'taskTimeoutMs',
+    'cancelOnChatChange',
+    'cancelOnSwipe',
+    'saveToServer',
+    'imageQuality',
+    'autoGenerate',
+    'cleanPrompt',
+    'cleanPromptPunctuation',
+    'normalizeChinesePunctuation',
+    'thinkingDisplayMode',
+    'cleanHistoryThinking',
+    'cleanHistoryMarkup',
+    'cleanHistoryArchive',
+    'promptStartTag',
+    'promptEndTag',
+    'storyImageCount',
+] as const satisfies ReadonlyArray<keyof DrawAssistantSettings>;
+
 const OFFICIAL_SYNC_CATEGORY_LABELS: Readonly<Record<OfficialPresetSyncCategory, string>> = {
     prompts: '提示词预设',
     workflows: '工作流预设 (ComfyUI)',
@@ -710,33 +733,10 @@ export class PresetLifecycle {
             }
 
             const parsedRecord = parsed as Record<string, unknown>;
-            const KNOWN_SETTINGS_KEYS = [
-                'isInitialized',
-                'enabled',
-                'activeProvider',
-                'transport',
-                'taskTimeoutMs',
-                'cancelOnChatChange',
-                'cancelOnSwipe',
-                'saveToServer',
-                'imageQuality',
-                'autoGenerate',
-                'cleanPrompt',
-                'cleanPromptPunctuation',
-                'normalizeChinesePunctuation',
-                'thinkingDisplayMode',
-                'cleanHistoryThinking',
-                'cleanHistoryMarkup',
-                'promptStartTag',
-                'promptEndTag',
-                'activeThemePresetId',
-                'presets',
-                'promptInjection',
-                'materialConfig',
-                'providers',
-                'ui',
-            ];
-            const hasKnownKey = KNOWN_SETTINGS_KEYS.some((k) => k in parsedRecord);
+            const knownSettingsKeys = Array.from(
+                new Set([...Object.keys(buildDefaultSettings()), 'lastSeenChangelogVersion'])
+            );
+            const hasKnownKey = knownSettingsKeys.some((k) => k in parsedRecord);
             const looksLikeSinglePreset = !hasKnownKey && isPlainObject(parsedRecord.data);
             const looksLikeComfyWorkflow =
                 !hasKnownKey &&
@@ -865,23 +865,10 @@ export class PresetLifecycle {
         const next = structuredClone(this.repo.getRaw());
 
         if (options.general) {
-            next.enabled = baseDefaults.enabled;
-            next.activeProvider = baseDefaults.activeProvider;
-            next.transport = baseDefaults.transport;
-            next.taskTimeoutMs = baseDefaults.taskTimeoutMs;
-            next.cancelOnChatChange = baseDefaults.cancelOnChatChange;
-            next.cancelOnSwipe = baseDefaults.cancelOnSwipe;
-            next.saveToServer = baseDefaults.saveToServer;
-            next.imageQuality = baseDefaults.imageQuality;
-            next.autoGenerate = baseDefaults.autoGenerate;
-            next.cleanPrompt = baseDefaults.cleanPrompt;
-            next.cleanPromptPunctuation = baseDefaults.cleanPromptPunctuation;
-            next.normalizeChinesePunctuation = baseDefaults.normalizeChinesePunctuation;
-            next.thinkingDisplayMode = baseDefaults.thinkingDisplayMode;
-            next.cleanHistoryThinking = baseDefaults.cleanHistoryThinking;
-            next.cleanHistoryMarkup = baseDefaults.cleanHistoryMarkup;
-            next.promptStartTag = baseDefaults.promptStartTag;
-            next.promptEndTag = baseDefaults.promptEndTag;
+            const nextRecord = next as unknown as Record<string, unknown>;
+            for (const key of GENERAL_RESET_SCALAR_KEYS) {
+                nextRecord[key] = baseDefaults[key];
+            }
             next.materialConfig.autoSwitchByCard = baseDefaults.materialConfig.autoSwitchByCard;
         }
 

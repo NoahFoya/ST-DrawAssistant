@@ -8,14 +8,15 @@
  *   并在异步读图期间若正文容器被外部脚本重绘时完成重绑定（含多指令前序插槽补挂）。
  */
 
-import type { Disposable } from '../types';
+import type {
+    Disposable,
+} from '../types';
 import { validateCurrentPresetAssets } from '../../pipeline/asset-sync-coordinator';
 import {
     buildFloorSlotKey,
     floorCoordinator,
-    type ExtractedFloorCommand,
+    type FloorDecorationPlan,
 } from '../../pipeline/floor-coordinator';
-import { promptPipeline } from '../../pipeline/prompt-pipeline';
 import {
     buildRegenerationSubmitSpec,
     type ReplayMode,
@@ -38,11 +39,21 @@ import {
     lockPreviouslyDecoratedSlots,
     mountToSlot,
     purgeMessageFloorDom,
-    type ObservedLatestFloorState,
+    resolveSlotElement,
+    type ObservedFloorState,
 } from './floor-dom-locator';
 import { replaceCommandsWithFloorSlots } from './floor-helpers';
 import { applyDisplaySettingsToContainer, FloorSlotRenderer } from './slot-renderer';
-import type { DrawingSlotEntry, DrawingTask, ProviderType, SlotMountTarget } from '@types';
+import type { ProviderType, SlotMountTarget } from '@types';
+
+interface PendingScheduledDecoration {
+    readonly clearEpoch: number;
+    readonly generation: number;
+    readonly promise: Promise<void>;
+    readonly resolvers: Array<() => void>;
+    readonly canProceed?: () => boolean;
+    readonly beforeDecorate?: () => void;
+}
 
 export class MessageDecorator implements Disposable {
     private readonly observerController = new FloorObserverController();
@@ -51,11 +62,13 @@ export class MessageDecorator implements Disposable {
     private readonly pendingArchiveConfirmations = new Set<number>();
     private readonly inFlightDecorations = new Map<number, Promise<void>>();
     private readonly messageGenerations = new Map<number, number>();
+    private readonly pendingScheduledDecorations = new Map<number, PendingScheduledDecoration>();
 
     private clearEpoch = 0;
     private openActionSeq = 0;
     private isDisposed = false;
     private scanTimer: ReturnType<typeof setTimeout> | null = null;
+    private scheduledFlushTimer: ReturnType<typeof setTimeout> | null = null;
     private unbindEventListener: (() => void) | null = null;
     private intersectionObserver: IntersectionObserver | null = null;
 
@@ -67,6 +80,8 @@ export class MessageDecorator implements Disposable {
             isMessageTokenValid: (messageId, token) => this.isMessageTokenValid(messageId, token),
             runSuppressed: (messageId, fn) => this.observerController.runSuppressed(messageId, fn),
             syncObservedNodesIfTarget: (messageId) => this.syncObservedNodesIfTarget(messageId),
+            resolveOrEnsureSlotElement: (messageId, instructionIndex) =>
+                this.ensureSlotElementInLiveDom(messageId, instructionIndex),
             openImageActionPanel: (messageId, instructionIndex, imageId, displayUrl) =>
                 this.openImageActionPanel(messageId, instructionIndex, imageId, displayUrl),
         });
@@ -108,44 +123,50 @@ export class MessageDecorator implements Disposable {
         );
     }
 
-    private updateLatestFloorObserver(
+    private registerObservedFloor(
         chatId: string,
         messageId: number,
         swipeId: number,
+        mesElement: HTMLElement,
         mesText: HTMLElement,
         shouldWatch: boolean
     ): void {
-        this.observerController.updateLatestFloorObserver({
+        this.observerController.registerObservedFloor({
             chatId,
             messageId,
             swipeId,
+            mesElement,
             mesText,
             shouldWatch,
             getElementGroups: () => this.slotRenderer.getElementGroups(),
             onCheckNeedsRecovery: (observed) => this.needsObserverRecovery(observed),
-            onRecover: (observed) => this.performObserverRecovery(observed),
+            onRecover: (observed) => {
+                void this.performObserverRecovery(observed);
+            },
         });
     }
 
-    private needsObserverRecovery(observedState: ObservedLatestFloorState): boolean {
+    private needsObserverRecovery(observedState: ObservedFloorState): boolean {
         if (this.isDisposed || !settingsStore.getSettings().enabled) {
             return false;
         }
-        const check = floorCoordinator.isObservedLatestFloorStillValid(
+        const check = floorCoordinator.isObservedFloorStillValid(
             observedState.chatId,
             observedState.messageId,
-            observedState.swipeId,
-            false
+            observedState.swipeId
         );
         if (!check.valid || !check.rawMes) {
             return false;
         }
         const liveInfo = getMessageTextContainer(observedState.messageId);
+        const liveMesDom = liveInfo?.messageDom ?? null;
         const liveMesText = liveInfo?.mesText ?? null;
-        const hasMesTextReplaced =
+        const hasContainerReplaced =
+            !observedState.mesElement.isConnected ||
             !observedState.mesText.isConnected ||
+            (liveMesDom !== null && liveMesDom !== observedState.mesElement) ||
             (liveMesText !== null && liveMesText !== observedState.mesText);
-        let hasDetachedPluginNode = hasMesTextReplaced;
+        let hasDetachedPluginNode = hasContainerReplaced;
         if (!hasDetachedPluginNode) {
             for (const node of observedState.expectedNodes) {
                 if (!node.isConnected || !observedState.mesText.contains(node)) {
@@ -160,39 +181,40 @@ export class MessageDecorator implements Disposable {
         return floorCoordinator.hasDecoratableContent(check.rawMes);
     }
 
-    private async performObserverRecovery(observed: ObservedLatestFloorState): Promise<void> {
+    private async performObserverRecovery(observed: ObservedFloorState): Promise<void> {
         if (this.isDisposed || !settingsStore.getSettings().enabled) {
             return;
         }
-        if (this.observerController.getObservedFloor() !== observed) {
+        if (this.observerController.getObservedFloor(observed.messageId) !== observed) {
             return;
         }
 
         const inFlight = this.inFlightDecorations.get(observed.messageId);
         if (inFlight) {
             await inFlight.catch(() => undefined);
-            if (this.isDisposed || this.observerController.getObservedFloor() !== observed) {
+            if (
+                this.isDisposed ||
+                this.observerController.getObservedFloor(observed.messageId) !== observed
+            ) {
                 return;
             }
         }
 
-        const beforeCheck = floorCoordinator.isObservedLatestFloorStillValid(
+        const beforeCheck = floorCoordinator.isObservedFloorStillValid(
             observed.chatId,
             observed.messageId,
-            observed.swipeId,
-            true
+            observed.swipeId
         );
         if (!beforeCheck.valid) {
             return;
         }
 
-        await this.decorateMessage(observed.messageId);
+        await this.scheduleDecorateMessage(observed.messageId);
 
-        const afterCheck = floorCoordinator.isObservedLatestFloorStillValid(
+        const afterCheck = floorCoordinator.isObservedFloorStillValid(
             observed.chatId,
             observed.messageId,
-            observed.swipeId,
-            true
+            observed.swipeId
         );
         if (this.isDisposed || !afterCheck.valid) {
             return;
@@ -439,6 +461,127 @@ export class MessageDecorator implements Disposable {
         return false;
     }
 
+    private cancelScheduledDecoration(messageId?: number): void {
+        if (typeof messageId === 'number') {
+            const entry = this.pendingScheduledDecorations.get(messageId);
+            if (entry) {
+                this.pendingScheduledDecorations.delete(messageId);
+                for (const resolve of entry.resolvers) {
+                    resolve();
+                }
+            }
+            return;
+        }
+
+        if (this.scheduledFlushTimer !== null) {
+            clearTimeout(this.scheduledFlushTimer);
+            this.scheduledFlushTimer = null;
+        }
+        if (this.pendingScheduledDecorations.size > 0) {
+            const allEntries = Array.from(this.pendingScheduledDecorations.values());
+            this.pendingScheduledDecorations.clear();
+            for (const entry of allEntries) {
+                for (const resolve of entry.resolvers) {
+                    resolve();
+                }
+            }
+        }
+    }
+
+    private flushScheduledDecorations(): void {
+        if (this.pendingScheduledDecorations.size === 0) {
+            return;
+        }
+        const entries = Array.from(this.pendingScheduledDecorations.entries());
+        this.pendingScheduledDecorations.clear();
+
+        for (const [messageId, entry] of entries) {
+            const finish = () => {
+                for (const resolve of entry.resolvers) {
+                    resolve();
+                }
+            };
+            const currentGeneration = this.messageGenerations.get(messageId) ?? 0;
+            if (
+                this.isDisposed ||
+                entry.clearEpoch !== this.clearEpoch ||
+                entry.generation !== currentGeneration
+            ) {
+                finish();
+                continue;
+            }
+            if (entry.canProceed && !entry.canProceed()) {
+                finish();
+                continue;
+            }
+            try {
+                entry.beforeDecorate?.();
+            } catch (err) {
+                logger.error(`楼层前置渲染校验异常 [#${messageId}]:`, err);
+            }
+            void this.decorateMessage(messageId)
+                .catch((err) => {
+                    logger.error(`楼层合批渲染异常 [#${messageId}]:`, err);
+                })
+                .finally(finish);
+        }
+    }
+
+    /**
+     * 按 messageId 将楼层装修请求合并至下一事件循环，待宿主同帧同步重绘脚本落地后统一装修。
+     */
+    public scheduleDecorateMessage(
+        messageId: number,
+        options?: {
+            readonly canProceed?: () => boolean;
+            readonly beforeDecorate?: () => void;
+        }
+    ): Promise<void> {
+        if (this.isDisposed || typeof document === 'undefined') {
+            return Promise.resolve();
+        }
+        const clearEpoch = this.clearEpoch;
+        const generation = this.messageGenerations.get(messageId) ?? 0;
+        const existing = this.pendingScheduledDecorations.get(messageId);
+        if (
+            existing &&
+            existing.clearEpoch === clearEpoch &&
+            existing.generation === generation &&
+            !options?.canProceed &&
+            !options?.beforeDecorate
+        ) {
+            return existing.promise;
+        }
+        if (existing) {
+            this.pendingScheduledDecorations.delete(messageId);
+            for (const resolve of existing.resolvers) {
+                resolve();
+            }
+        }
+
+        const resolvers: Array<() => void> = [];
+        const promise = new Promise<void>((resolve) => {
+            resolvers.push(resolve);
+        });
+        this.pendingScheduledDecorations.set(messageId, {
+            clearEpoch,
+            generation,
+            promise,
+            resolvers,
+            canProceed: options?.canProceed,
+            beforeDecorate: options?.beforeDecorate,
+        });
+
+        if (this.scheduledFlushTimer === null) {
+            this.scheduledFlushTimer = setTimeout(() => {
+                this.scheduledFlushTimer = null;
+                this.flushScheduledDecorations();
+            }, 0);
+        }
+
+        return promise;
+    }
+
     /** 扫描并处理指定 ID 的消息楼层（单飞合并重入） */
     public decorateMessage(messageId: number): Promise<void> {
         const inFlight = this.inFlightDecorations.get(messageId);
@@ -461,136 +604,13 @@ export class MessageDecorator implements Disposable {
         return decorationPromise;
     }
 
-    /** 阶段 B：渲染已持久化楼层图片，并在等待读图期间被外部脚本覆写时回挂整层已渲染插槽 */
-    private async reconcileSlotAfterImageRender(options: {
-        messageId: number;
-        chatId: string;
-        swipeId: number;
-        token: { clearEpoch: number; generation: number };
-        cmd: ExtractedFloorCommand;
-        slotElement: HTMLElement;
-        slotKey: string;
-        entry: DrawingSlotEntry;
-        activeTask: DrawingTask | undefined;
-    }): Promise<{
-        slotElement: HTMLElement;
-        hasRenderedImage: boolean;
-        liveTextContainer: HTMLElement;
-        refreshedSlots?: Map<number, HTMLElement>;
-    } | null> {
-        const { messageId, chatId, swipeId, token, cmd, slotKey, entry, activeTask } = options;
-        let slotElement = options.slotElement;
-
-        await this.renderImageToFloor(
-            messageId,
-            entry.imageId,
-            cmd.instructionIndex,
-            entry.imageUrl,
-            chatId,
-            swipeId
-        );
-        if (!this.isMessageTokenValid(messageId, token)) {
-            return null;
-        }
-
-        const liveInfo = getMessageTextContainer(messageId);
-        if (!liveInfo) {
-            return null;
-        }
-
-        const liveTextContainer = liveInfo.mesText;
-        let refreshedSlots: Map<number, HTMLElement> | undefined;
-        if (!slotElement.isConnected || !liveTextContainer.contains(slotElement)) {
-            const liveMes = floorCoordinator.getMessageSnapshot(messageId)?.message.mes;
-            const extracted = typeof liveMes === 'string' ? promptPipeline.extractCommands(liveMes) : [];
-            const commandsForReplace = extracted.length > 0 ? extracted : [cmd];
-            let replacedSlots!: Map<number, HTMLElement>;
-            const suppress = (fn: () => void) => this.observerController.runSuppressed(messageId, fn);
-            suppress(() => {
-                replacedSlots = replaceCommandsWithFloorSlots(liveTextContainer, commandsForReplace);
-            });
-            slotElement = ensureCommandSlotElement(
-                liveTextContainer,
-                replacedSlots,
-                cmd.instructionIndex,
-                suppress
-            );
-            refreshedSlots = replacedSlots;
-            suppress(() => {
-                const existingImgContainer = this.slotRenderer.activeImageContainers.get(slotKey);
-                if (existingImgContainer) {
-                    mountToSlot(slotElement, existingImgContainer, 'visual');
-                }
-
-                // 若同一楼层包含多条指令，正文被外部脚本重建时一并回挂其余指令插槽的图片、骨架屏与按钮
-                const hideButtonOnDone =
-                    settingsStore.getSettings().ui?.floorButton?.hideOnDone ?? false;
-                const latestPlans = floorCoordinator.planMessageDecoration(messageId)?.slotPlans ?? [];
-                const activeTaskByIdx = new Map(
-                    latestPlans.map((p) => [p.instructionIndex, p.activeTask])
-                );
-                for (const [otherIndex, otherSlotEl] of replacedSlots.entries()) {
-                    if (otherIndex === cmd.instructionIndex) {
-                        continue;
-                    }
-                    const otherSlotKey = buildFloorSlotKey(chatId, messageId, swipeId, otherIndex);
-                    const otherTask = activeTaskByIdx.get(otherIndex);
-                    const otherImgContainer =
-                        this.slotRenderer.activeImageContainers.get(otherSlotKey);
-                    if (otherImgContainer) {
-                        mountToSlot(otherSlotEl, otherImgContainer, 'visual');
-                        if (otherTask) {
-                            otherImgContainer
-                                .querySelector('.da-floor-image')
-                                ?.classList.add('da-floor-image--regenerating');
-                        }
-                    } else {
-                        const otherSkeleton = this.slotRenderer.activeSkeletons.get(otherSlotKey);
-                        if (otherSkeleton) {
-                            mountToSlot(otherSlotEl, otherSkeleton, 'visual');
-                        }
-                    }
-
-                    const otherButton = this.slotRenderer.activeButtons.get(otherSlotKey);
-                    if (otherButton) {
-                        const shouldHide = Boolean(
-                            otherImgContainer && hideButtonOnDone && !otherTask
-                        );
-                        otherButton.element.style.display = shouldHide ? 'none' : '';
-                        mountToSlot(otherSlotEl, otherButton.element, 'button');
-                    }
-                }
-            });
-        }
-
-        const hasRenderedImage = this.slotRenderer.activeImageContainers.has(slotKey);
-        if (hasRenderedImage && activeTask) {
-            slotElement
-                .querySelector('.da-floor-image')
-                ?.classList.add('da-floor-image--regenerating');
-        }
-
-        return { slotElement, hasRenderedImage, liveTextContainer, refreshedSlots };
-    }
-
-    private async performDecorateMessage(messageId: number): Promise<void> {
-        if (this.isDisposed || typeof document === 'undefined') {
-            return;
-        }
-        const plan = floorCoordinator.planMessageDecoration(messageId);
-        if (!plan) {
-            return;
-        }
-        const containerInfo = getMessageTextContainer(messageId);
-        if (!containerInfo) {
-            return;
-        }
-
-        const targetContainer = containerInfo.mesText;
-        const token = this.captureMessageToken(messageId);
+    /** 同步楼层正文中的档案胶囊与指令内联插槽（首次渲染与异步重绘恢复共用） */
+    private syncFloorDomSkeleton(
+        targetContainer: HTMLElement,
+        plan: FloorDecorationPlan,
+        suppress: (fn: () => void) => void
+    ): Map<number, HTMLElement> {
         let slotsMap = new Map<number, HTMLElement>();
-
-        const suppress = (fn: () => void) => this.observerController.runSuppressed(messageId, fn);
         suppress(() => {
             renderArchiveCapsules({
                 container: targetContainer,
@@ -612,29 +632,119 @@ export class MessageDecorator implements Disposable {
 
             slotsMap = replaceCommandsWithFloorSlots(targetContainer, plan.commands);
         });
+        return slotsMap;
+    }
+
+    /** 解析实时 DOM 插槽；若正文被外部脚本重绘丢失，按最新计划重构整层骨架并回挂既有视觉/按钮组件 */
+    private ensureSlotElementInLiveDom(
+        messageId: number,
+        instructionIndex: number
+    ): HTMLElement | null {
+        const directSlot = resolveSlotElement(messageId, instructionIndex);
+        if (directSlot) {
+            return directSlot;
+        }
+
+        const liveInfo = getMessageTextContainer(messageId);
+        const freshPlan = floorCoordinator.planMessageDecoration(messageId);
+        if (
+            !liveInfo ||
+            !freshPlan ||
+            !freshPlan.slotPlans.some((p) => p.instructionIndex === instructionIndex)
+        ) {
+            return null;
+        }
+
+        const liveTextContainer = liveInfo.mesText;
+        const suppress = (fn: () => void) => this.observerController.runSuppressed(messageId, fn);
+        const replacedSlots = this.syncFloorDomSkeleton(liveTextContainer, freshPlan, suppress);
+        let targetSlot: HTMLElement | null = null;
+
+        suppress(() => {
+            for (const slotPlan of freshPlan.slotPlans) {
+                const idx = slotPlan.instructionIndex;
+                const slotEl = ensureCommandSlotElement(
+                    liveTextContainer,
+                    replacedSlots,
+                    idx,
+                    suppress
+                );
+                if (idx === instructionIndex) {
+                    targetSlot = slotEl;
+                }
+
+                const existingImgContainer = this.slotRenderer.activeImageContainers.get(
+                    slotPlan.slotKey
+                );
+                if (existingImgContainer) {
+                    mountToSlot(slotEl, existingImgContainer, 'visual');
+                    if (slotPlan.activeTask) {
+                        existingImgContainer
+                            .querySelector('.da-floor-image')
+                            ?.classList.add('da-floor-image--regenerating');
+                    }
+                } else {
+                    const existingSkeleton = this.slotRenderer.activeSkeletons.get(slotPlan.slotKey);
+                    if (existingSkeleton) {
+                        mountToSlot(slotEl, existingSkeleton, 'visual');
+                    }
+                }
+
+                const existingButton = this.slotRenderer.activeButtons.get(slotPlan.slotKey);
+                if (existingButton) {
+                    const shouldHide = Boolean(
+                        existingImgContainer && freshPlan.hideButtonOnDone && !slotPlan.activeTask
+                    );
+                    existingButton.element.style.display = shouldHide ? 'none' : '';
+                    mountToSlot(slotEl, existingButton.element, 'button');
+                }
+            }
+        });
+
+        return targetSlot;
+    }
+
+    private async performDecorateMessage(messageId: number): Promise<void> {
+        if (this.isDisposed || typeof document === 'undefined') {
+            return;
+        }
+        const plan = floorCoordinator.planMessageDecoration(messageId);
+        if (!plan) {
+            return;
+        }
+        const containerInfo = getMessageTextContainer(messageId);
+        if (!containerInfo) {
+            return;
+        }
+
+        const targetContainer = containerInfo.mesText;
+        const token = this.captureMessageToken(messageId);
+        const suppress = (fn: () => void) => this.observerController.runSuppressed(messageId, fn);
+        const slotsMap = this.syncFloorDomSkeleton(targetContainer, plan, suppress);
 
         if (plan.commands.length === 0) {
             if (floorCoordinator.matchesPendingAutoGenerate(plan.chatId, messageId, plan.swipeId)) {
                 floorCoordinator.clearPendingAutoGenerate(messageId);
             }
-            this.updateLatestFloorObserver(
+            this.registerObservedFloor(
                 plan.chatId,
                 messageId,
                 plan.swipeId,
+                containerInfo.messageDom,
                 targetContainer,
-                plan.isLatestAi && plan.archives.length > 0
+                plan.archives.length > 0
             );
             return;
         }
 
         let hasReadySlot = false;
-        let liveTargetContainer = targetContainer;
         for (const slotPlan of plan.slotPlans) {
             const { cmd, target, slotKey, slotEntry, activeTask } = slotPlan;
             const hasSlotEntry = Boolean(slotEntry?.imageId || slotEntry?.imageUrl);
 
+            let liveMesText = getMessageTextContainer(messageId)?.mesText ?? targetContainer;
             let slotElement = ensureCommandSlotElement(
-                liveTargetContainer,
+                liveMesText,
                 slotsMap,
                 cmd.instructionIndex,
                 suppress
@@ -642,25 +752,29 @@ export class MessageDecorator implements Disposable {
 
             let hasRenderedImage = false;
             if (hasSlotEntry) {
-                const reconciled = await this.reconcileSlotAfterImageRender({
+                await this.slotRenderer.renderImage(
                     messageId,
-                    chatId: plan.chatId,
-                    swipeId: plan.swipeId,
-                    token,
-                    cmd,
-                    slotElement,
-                    slotKey,
-                    entry: slotEntry!,
-                    activeTask,
-                });
-                if (!reconciled) {
+                    slotEntry!.imageId,
+                    cmd.instructionIndex,
+                    slotEntry!.imageUrl,
+                    plan.chatId,
+                    plan.swipeId
+                );
+                if (!this.isMessageTokenValid(messageId, token)) {
                     return;
                 }
-                slotElement = reconciled.slotElement;
-                hasRenderedImage = reconciled.hasRenderedImage;
-                liveTargetContainer = reconciled.liveTextContainer;
-                if (reconciled.refreshedSlots) {
-                    slotsMap = reconciled.refreshedSlots;
+                liveMesText = getMessageTextContainer(messageId)?.mesText ?? liveMesText;
+                slotElement = ensureCommandSlotElement(
+                    liveMesText,
+                    slotsMap,
+                    cmd.instructionIndex,
+                    suppress
+                );
+                hasRenderedImage = this.slotRenderer.activeImageContainers.has(slotKey);
+                if (hasRenderedImage && activeTask) {
+                    slotElement
+                        .querySelector('.da-floor-image')
+                        ?.classList.add('da-floor-image--regenerating');
                 }
             } else if (activeTask) {
                 this.renderSkeletonToFloor(
@@ -696,13 +810,16 @@ export class MessageDecorator implements Disposable {
             floorCoordinator.clearPendingAutoGenerate(messageId);
         }
 
-        const finalMesText = getMessageTextContainer(messageId)?.mesText ?? targetContainer;
-        this.updateLatestFloorObserver(
+        const finalInfo = getMessageTextContainer(messageId);
+        const finalMesDom = finalInfo?.messageDom ?? containerInfo.messageDom;
+        const finalMesText = finalInfo?.mesText ?? targetContainer;
+        this.registerObservedFloor(
             plan.chatId,
             messageId,
             plan.swipeId,
+            finalMesDom,
             finalMesText,
-            plan.isLatestAi
+            true
         );
     }
 
@@ -742,7 +859,7 @@ export class MessageDecorator implements Disposable {
         this.slotRenderer.removeSkeleton(messageId, instructionIndex, chatId, swipeId);
     }
 
-    public renderImageToFloor(
+    public async renderImageToFloor(
         messageId: number,
         imageId?: string,
         instructionIndex = 0,
@@ -750,6 +867,15 @@ export class MessageDecorator implements Disposable {
         chatId?: string,
         swipeId?: number
     ): Promise<void> {
+        if (
+            typeof document !== 'undefined' &&
+            !resolveSlotElement(messageId, instructionIndex)
+        ) {
+            const plan = floorCoordinator.planMessageDecoration(messageId);
+            if (plan?.slotPlans.some((p) => p.instructionIndex === instructionIndex)) {
+                await this.decorateMessage(messageId);
+            }
+        }
         return this.slotRenderer.renderImage(
             messageId,
             imageId,
@@ -853,24 +979,54 @@ export class MessageDecorator implements Disposable {
             messageId,
             options?.preserveFloorSlots ? { preserveFloorSlots: true } : undefined
         );
-        await this.decorateMessage(messageId);
+        await this.scheduleDecorateMessage(messageId);
     }
 
-    /** 处理消息正文重新编辑事件 */
+    /** 处理消息正文重新编辑事件（基于协调器内部数据源判定结构变更，不查询已被清空的 DOM） */
     public async handleMessageEdited(messageId: number): Promise<void> {
-        const messageDom = document.querySelector(`#chat .mes[mesid="${messageId}"]`);
-        const oldSlotCount = messageDom ? messageDom.querySelectorAll('.da-floor-slot').length : 0;
-        const { isStructureChanged } = floorCoordinator.evaluateAndHandleMessageEdit(
-            messageId,
-            oldSlotCount
-        );
+        const { isStructureChanged } = floorCoordinator.evaluateAndHandleMessageEdit(messageId);
 
         this.handleMessageDeleted(
             messageId,
             isStructureChanged ? undefined : { preserveFloorSlots: true }
         );
-        await this.decorateMessage(messageId);
-        this.inspectAndShowArchiveModal(messageId);
+        await this.scheduleDecorateMessage(messageId);
+        if (!this.isDisposed) {
+            this.inspectAndShowArchiveModal(messageId);
+        }
+    }
+
+    /** 宿主生成结束或中断回滚后校验末条 AI 楼层，若有效分支缺少渲染容器则补触发装饰 */
+    public restoreLatestAiFloorIfMissingSlots(): void {
+        if (
+            this.isDisposed ||
+            typeof document === 'undefined' ||
+            !settingsStore.getSettings().enabled
+        ) {
+            return;
+        }
+        const candidate = floorCoordinator.findLatestAiFloorDecorationCandidate();
+        if (!candidate) {
+            return;
+        }
+        if (
+            this.inFlightDecorations.has(candidate.messageId) ||
+            this.pendingScheduledDecorations.has(candidate.messageId)
+        ) {
+            return;
+        }
+        const textContainer = getMessageTextContainer(candidate.messageId)?.mesText;
+        if (!textContainer) {
+            return;
+        }
+        const missingCommandSlots =
+            candidate.expectCommandSlots &&
+            textContainer.querySelectorAll('.da-floor-slot').length === 0;
+        const missingArchiveBadges =
+            candidate.expectArchiveBadges && !textContainer.querySelector('.da-floor-archive-badges');
+        if (missingCommandSlots || missingArchiveBadges) {
+            void this.scheduleDecorateMessage(candidate.messageId);
+        }
     }
 
     /** 宿主删除消息后释放并同步其余幸存楼层 DOM */
@@ -926,12 +1082,11 @@ export class MessageDecorator implements Disposable {
         }
 
         this.bumpMessageGeneration(messageId);
+        this.cancelScheduledDecoration(messageId);
         this.inFlightDecorations.delete(messageId);
         floorCoordinator.clearPendingAutoGenerate(messageId);
         this.pendingArchiveConfirmations.delete(messageId);
-        if (this.observerController.getObservedFloor()?.messageId === messageId) {
-            this.observerController.disconnect();
-        }
+        this.observerController.unregisterFloor(messageId);
 
         this.slotRenderer.purgeMessageSlots(messageId);
         purgeMessageFloorDom(
@@ -959,6 +1114,7 @@ export class MessageDecorator implements Disposable {
 
     public clearCurrentButtons(options?: { preserveFloorSlots?: boolean }): void {
         this.clearEpoch += 1;
+        this.cancelScheduledDecoration();
         this.observerController.clearAllState();
         floorCoordinator.clearPendingAutoGenerate();
         this.pendingArchiveConfirmations.clear();
@@ -1141,6 +1297,7 @@ export class MessageDecorator implements Disposable {
     public dispose(): void {
         this.isDisposed = true;
         this.openActionSeq += 1;
+        this.cancelScheduledDecoration();
         if (this.scanTimer !== null) {
             clearTimeout(this.scanTimer);
             this.scanTimer = null;

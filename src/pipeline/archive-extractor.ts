@@ -26,6 +26,7 @@ import {
     splitKeywordTokens,
 } from './material-definitions';
 import {
+    DEFAULT_PROMPT_START_TAG,
     extractPairedTagBlocks,
     stripThinkingAndComments,
 } from '../domain';
@@ -321,7 +322,8 @@ function parseBlockBody(
  */
 export function extractArchivesFromText(
     text: string,
-    config?: Partial<CharacterExtractionConfig>
+    config?: Partial<CharacterExtractionConfig>,
+    options?: { readonly promptStartTag?: string }
 ): ExtractedArchiveItem[] {
     if (!text || typeof text !== 'string') {
         return [];
@@ -341,6 +343,12 @@ export function extractArchivesFromText(
         return [];
     }
 
+    const drawingStopTags = [DEFAULT_PROMPT_START_TAG];
+    const customPromptStart = options?.promptStartTag?.trim();
+    if (customPromptStart && customPromptStart !== DEFAULT_PROMPT_START_TAG) {
+        drawingStopTags.push(customPromptStart);
+    }
+
     const compiledKeys = compileExtractionKeys(cfg);
     const results: ExtractedArchiveItem[] = [];
 
@@ -353,7 +361,10 @@ export function extractArchivesFromText(
         const blocks = extractPairedTagBlocks(sanitizedText, startTag, endTag, {
             skipInlineCode: true,
             skipFencedCode: false,
-            extraStopTags: ['image###', ...(otherStartTag ? [otherStartTag] : [])],
+            extraStopTags: [
+                ...drawingStopTags,
+                ...(otherStartTag ? [otherStartTag] : []),
+            ],
         });
         for (const block of blocks) {
             const parsed = parseBlockBody(

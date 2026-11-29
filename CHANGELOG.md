@@ -4,6 +4,24 @@
 
 ---
 
+## [1.6.2] - 2026-11-30
+
+### 新增特性
+- **出图数量与动态起止标记变量**：新增 `storyImageCount` 全局设置（范围 `1`–`10` 整型，默认 `2`，[markup-parser.ts](./src/domain/prompt/markup-parser.ts) 导出 `resolveStoryImageCount` / `DEFAULT_STORY_IMAGE_COUNT`），接入「插件设置 → 交互与触发」（[general-tab.tsx](./src/ui/views/general-tab.tsx)）与悬浮球快捷面板 `QuickGeneralTab`（[quick-status-tab.tsx](./src/ui/entry/quick-panel/quick-status-tab.tsx)），并在 `PromptsState` 支持预览即时刷新；[prompt-injector.ts](./src/pipeline/prompt-injector.ts) 的 `applyMaterialVariablesToEntryContent()` 统一展开 `{{出图数量}}`、`{{生图开始标记}}` 与 `{{生图结束标记}}`（采用函数替换规避自定义标记含 `$` 字符时的正则分组误解析）。
+- **独立历史档案清理与默认全开历史清洗**：从 `cleanHistoryMarkup` 中拆出独立设置项 `cleanHistoryArchive`（「清理历史档案标签」，[default-settings.json](./config/default-settings.json)），并将 `cleanHistoryThinking`、`cleanHistoryMarkup` 与 `cleanHistoryArchive` 默认值均调整为 `true`。
+
+### 变更与重构
+- **宿主正则前缀统管与可扩展规则表**：重构 [host-regex-service.ts](./src/pipeline/host-regex-service.ts)，以固定前缀 `HOST_REGEX_ID_PREFIX` (`st_da_regex_`) 与 `HOST_REGEX_NAME_PREFIX` (`ST-DrawAssistant · `) 统一识别并先行清除旧版及同名插件正则、保留用户自定义条目，再按 `DEFAULT_HOST_REGEX_RULES`（支持 `registerRule()` 扩展）重建 4 条正则，共享 `collectMarkupStopBoundaryTokens()` 避免绘画指令与档案标记互跨截断；[src/index.ts](./src/index.ts) 启动阶段传入 `{ forceRebuild: true }`，并通过 `shouldSyncHostRegexOnSettingsUpdate()` 按依赖键精确过滤无关设置同步。
+- **UI 文案去修饰与元数据单源化**：[general-tab.tsx](./src/ui/views/general-tab.tsx) 与 [quick-status-tab.tsx](./src/ui/entry/quick-panel/quick-status-tab.tsx) 将标签精简为「思考标签显示」「清理历史思考标签」「清理历史绘画指令」「清理历史档案标签」，折叠栏标题精简为 `绘画思考`；[drawer-entry.ts](./src/ui/entry/drawer-entry.ts) 清除旧品牌称谓并统一复用 `EXTENSION_TITLE`；[settings-modal.ts](./src/ui/modal/settings-modal.ts) 侧边栏服务列表改为直接由 `PROVIDER_SELECT_OPTIONS` 派生；同步更新 [onboarding-guide-modal.tsx](./src/ui/modal/onboarding-guide-modal.tsx)、[preset-lifecycle.ts](./src/store/preset-lifecycle.ts)（基于 `buildDefaultSettings()` 动态派生导入配置键与 `GENERAL_RESET_SCALAR_KEYS` 常规重置清单），并清理 `FloorCoordinator.evaluateAndHandleMessageEdit` 的 `legacyOldSlotCount` 兼容参数及过时注释与测试断言。
+- **提示词四通道预设与术语规范优化**：全面复检并重写 `config/presets/prompt-channels.json` 四套故事插画预设与素材创作/注入预设，以及 `vocab-guidance.json`、`material-formats.json`，清理生硬造词与过度修饰并完善自然语言 `主体词 (来源标识)` / `主体词(来源标识)` 与紧贴宏 `主体词($名称-宏-状态$)` 单次出场规范；全部故事插画预设统一改用 `至少 {{出图数量}} 处` 与 `{{生图开始标记}}...{{生图结束标记}}`；同步更新提示词条目占位符、[onboarding-guide-modal.tsx](./src/ui/modal/onboarding-guide-modal.tsx) 与 `tests/check-terms.mjs` 提示词预设专属校验规则（并将 `material-formats.json` 纳入 `terms-presets` 巡检）。
+- **思考链扩展与标记默认解析统一**：[markup-parser.ts](./src/domain/prompt/markup-parser.ts) 将通用主思考链标签扩展至 `think` / `thinking` / `thought` / `draft` / `reasoning` / `scratchpad`，导出 `DEFAULT_PROMPT_START_TAG` / `DEFAULT_PROMPT_END_TAG` / `resolvePromptTagPair()`，并由 `PromptPipeline`、`PromptInjector`、`HostRegexService`、`ArchiveExtractor` 与 `GeneralTab` 共用同一解析源。
+
+### 问题修复
+- **后处理时序、Markdown DOM 变体与扩展共存加固**：[src/index.ts](./src/index.ts) 将角色/用户消息渲染、翻页与编辑装饰统一并入 `MessageDecorator.scheduleDecorateMessage()` 宏任务队列，并在批前校验消息快照再消耗自动生图票据，避免同轮第三方脚本覆写 `.mes_text` 引发误触发或节点脱落；重构 [floor-dom-locator.ts](./src/ui/floor/floor-dom-locator.ts) 与 [floor-helpers.ts](./src/ui/floor/floor-helpers.ts)，共享排除 `.TH-render`、`.TH-collapse-code-block-button`、`<style>` 等非正文容器，补全 Showdown `2.1.0` 独立 `#` 变体标题（`###` / `####` / `### ###` / `#######`）、`### 后文标题` 拆包、`---`/`===` Setext 标题、`stream_fade_in` 与 `DOMPurify` 剥离标签后的还原匹配。
+- **静默重建与分支回滚装饰恢复**：[message-decorator.ts](./src/ui/floor/message-decorator.ts) 将 `#chat` `MutationObserver` 推广至所有已装修可见楼层以恢复 `redisplayChat` 静默整层替换，并在 `GENERATION_ENDED` / `GENERATION_STOPPED` 后通过 `restoreLatestAiFloorIfMissingSlots()` 与 [floor-coordinator.ts](./src/pipeline/floor-coordinator.ts) 校验末条 AI 消息（避开已有在途渲染），自动补全重 roll 中断回滚后丢失的生图插槽与档案胶囊；[slot-renderer.ts](./src/ui/floor/slot-renderer.ts) 与 `MessageDecorator` 对先触发 `image:ready` 的离屏楼层先建 `.da-floor-slot` 再挂图；`FloorCoordinator` 按会话与分支键维护 `recordedCommandCounts` 校验编辑结构变更；[archive-extractor.ts](./src/pipeline/archive-extractor.ts) 支持接收当前 `promptStartTag` 作为停界标记，防止未闭合档案块吞没自定义生图起始标记。
+
+---
+
 ## [1.6.1] - 2026-11-29
 
 ### 变更与重构

@@ -186,8 +186,10 @@ export interface DrawAssistantSettings {
     thinkingDisplayMode: ThinkingDisplayMode;
     cleanHistoryThinking: boolean;
     cleanHistoryMarkup: boolean;
+    cleanHistoryArchive: boolean;
     promptStartTag: string;
     promptEndTag: string;
+    storyImageCount: number;
     activeThemePresetId: string;
     presets: PresetSettings;
     promptInjection: PromptInjectionConfig;

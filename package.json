@@ -1,6 +1,6 @@
 {
   "name": "st-drawassistant",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "SillyTavern context-aware AI image generation extension with multi-backend support",
   "main": "dist/index.js",
   "scripts": {

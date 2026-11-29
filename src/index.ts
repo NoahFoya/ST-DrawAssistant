@@ -10,7 +10,10 @@ import { HostEventBridge, isHostContextAvailable } from './host';
 import { AssetSyncCoordinator } from './pipeline/asset-sync-coordinator';
 import { floorCoordinator } from './pipeline/floor-coordinator';
 import { generationOrchestrator } from './pipeline/generation-orchestrator';
-import { hostRegexService } from './pipeline/host-regex-service';
+import {
+    hostRegexService,
+    shouldSyncHostRegexOnSettingsUpdate,
+} from './pipeline/host-regex-service';
 import { lexiconIndexService } from './pipeline/lexicon-index-service';
 import { promptInjector } from './pipeline/prompt-injector';
 import { sessionLifecycle } from './pipeline/session-lifecycle';
@@ -123,42 +126,39 @@ async function handleCharacterMessageRendered(
     const initialMessageObj = initialSnapshot?.message;
     const initialSwipeId = initialSnapshot?.swipeId ?? 0;
 
-    // 延后一个事件循环，待宿主与同步后处理脚本完成 DOM 重建后再执行楼层装饰
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-    const settledSnapshot = floorCoordinator.getMessageSnapshot(messageId);
-    if (
-        floorCoordinator.getLifecycleGeneration() !== expectedLifecycleGen ||
-        settledSnapshot?.hostContext.chatId !== initialChatId ||
-        settledSnapshot?.message !== initialMessageObj ||
-        (settledSnapshot?.swipeId ?? 0) !== initialSwipeId
-    ) {
-        return;
-    }
+    const isSnapshotStillCurrent = (): boolean => {
+        const settledSnapshot = floorCoordinator.getMessageSnapshot(messageId);
+        return Boolean(
+            floorCoordinator.getLifecycleGeneration() === expectedLifecycleGen &&
+                settledSnapshot?.hostContext.chatId === initialChatId &&
+                settledSnapshot?.message === initialMessageObj &&
+                (settledSnapshot?.swipeId ?? 0) === initialSwipeId
+        );
+    };
 
     const effectiveChatId = initialChatId || 'default_chat';
-    const canAutoGenerate = floorCoordinator.consumeAutoGenTicket({
-        chatId: effectiveChatId,
-        messageId,
-        swipeId: initialSwipeId,
-        type,
-        messageObj: initialMessageObj,
+    let canAutoGenerate = false;
+
+    // 经统一合批队列延后至下一事件循环，待同轮后处理脚本完成 DOM 重绘后再执行装饰
+    await messageDecorator.scheduleDecorateMessage(messageId, {
+        canProceed: isSnapshotStillCurrent,
+        beforeDecorate: () => {
+            canAutoGenerate = floorCoordinator.consumeAutoGenTicket({
+                chatId: effectiveChatId,
+                messageId,
+                swipeId: initialSwipeId,
+                type,
+                messageObj: initialMessageObj,
+            });
+            if (canAutoGenerate) {
+                messageDecorator.markPendingAutoGenerate(effectiveChatId, messageId, initialSwipeId);
+            } else {
+                messageDecorator.clearPendingAutoGenerate(messageId);
+            }
+        },
     });
-    if (canAutoGenerate) {
-        messageDecorator.markPendingAutoGenerate(effectiveChatId, messageId, initialSwipeId);
-    } else {
-        messageDecorator.clearPendingAutoGenerate(messageId);
-    }
 
-    await messageDecorator.decorateMessage(messageId);
-
-    const afterDecorateSnapshot = floorCoordinator.getMessageSnapshot(messageId);
-    if (
-        floorCoordinator.getLifecycleGeneration() !== expectedLifecycleGen ||
-        afterDecorateSnapshot?.hostContext.chatId !== initialChatId ||
-        afterDecorateSnapshot?.message !== initialMessageObj ||
-        (afterDecorateSnapshot?.swipeId ?? 0) !== initialSwipeId
-    ) {
+    if (!isSnapshotStillCurrent()) {
         messageDecorator.clearPendingAutoGenerate(messageId);
         return;
     }
@@ -280,9 +280,11 @@ export async function initOnce(): Promise<void> {
                 },
                 onGenerationEnded: () => {
                     floorCoordinator.onHostGenerationEnded();
+                    messageDecorator.restoreLatestAiFloorIfMissingSlots();
                 },
                 onGenerationStopped: () => {
                     floorCoordinator.onHostGenerationStopped();
+                    messageDecorator.restoreLatestAiFloorIfMissingSlots();
                 },
                 onBeforeCombinedPrompts: () => {
                     promptInjector.syncToHost();
@@ -290,7 +292,7 @@ export async function initOnce(): Promise<void> {
                 onCharacterMessageRendered: ({ messageId, type }) =>
                     handleCharacterMessageRendered(messageId, type, expectedLifecycleGen),
                 onUserMessageRendered: ({ messageId }) => {
-                    void messageDecorator.decorateMessage(messageId);
+                    void messageDecorator.scheduleDecorateMessage(messageId);
                     void promptInjector.scheduleSyncToHost();
                 },
                 onMessageSent: () => {
@@ -347,7 +349,7 @@ export async function initOnce(): Promise<void> {
 
             // 5. 监听设置更新与总开关切换
             let lastPluginEnabled = settingsStore.getSettings().enabled;
-            unbindSettingsSync = eventBus.on('settings:updated', () => {
+            unbindSettingsSync = eventBus.on('settings:updated', (payload) => {
                 const updatedSettings = settingsStore.getSettings();
                 const nowEnabled = updatedSettings.enabled;
                 if (!nowEnabled || !updatedSettings.autoGenerate) {
@@ -363,12 +365,14 @@ export async function initOnce(): Promise<void> {
                         messageDecorator.clearCurrentButtons({ preserveFloorSlots: true });
                     }
                 }
-                hostRegexService.syncToHost({ reloadChatOnDisplayChange: true });
+                if (shouldSyncHostRegexOnSettingsUpdate(payload)) {
+                    hostRegexService.syncToHost({ reloadChatOnDisplayChange: true });
+                }
                 void promptInjector.scheduleSyncToHost();
             });
 
-            // 6. 首屏初始化同步与后台资产预同步
-            hostRegexService.syncToHost();
+            // 6. 首屏初始化同步与后台资产预同步（启动时按固定前缀先清洗旧正则再重建写入）
+            hostRegexService.syncToHost({ forceRebuild: true });
             messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
             void promptInjector.scheduleSyncToHost();
 

@@ -57,6 +57,10 @@ export interface SlotRendererHooks {
     ) => boolean;
     readonly runSuppressed: (messageId: number, fn: () => void) => void;
     readonly syncObservedNodesIfTarget: (messageId: number) => void;
+    readonly resolveOrEnsureSlotElement?: (
+        messageId: number,
+        instructionIndex: number
+    ) => HTMLElement | null;
     readonly openImageActionPanel: (
         messageId: number,
         instructionIndex: number,
@@ -314,7 +318,7 @@ export class FloorSlotRenderer {
         if (!containerInfo) {
             return;
         }
-        const { messageDom, mesText: textContainer } = containerInfo;
+        const { messageDom } = containerInfo;
 
         let displayUrl = serverImageUrl;
         if (!displayUrl && imageId) {
@@ -427,11 +431,14 @@ export class FloorSlotRenderer {
         if (existingContainer && existingImg) {
             this.hooks.runSuppressed(messageId, () => {
                 const mountTarget =
-                    resolveSlotElement(messageId, instructionIndex, textContainer) ?? textContainer;
-                mountToSlot(mountTarget, existingContainer, 'visual');
-                const existingButton = this.activeButtons.get(containerKey);
-                if (existingButton && existingButton.element.style.display !== 'none') {
-                    mountToSlot(mountTarget, existingButton.element, 'button');
+                    this.hooks.resolveOrEnsureSlotElement?.(messageId, instructionIndex) ??
+                    resolveSlotElement(messageId, instructionIndex);
+                if (mountTarget) {
+                    mountToSlot(mountTarget, existingContainer, 'visual');
+                    const existingButton = this.activeButtons.get(containerKey);
+                    if (existingButton && existingButton.element.style.display !== 'none') {
+                        mountToSlot(mountTarget, existingButton.element, 'button');
+                    }
                 }
                 this.hooks.syncObservedNodesIfTarget(messageId);
             });
@@ -786,9 +793,14 @@ export class FloorSlotRenderer {
         imageContainer.appendChild(imageBox);
         applyDisplaySettingsToContainer(imageContainer, displayCfg);
 
+        let mounted = false;
         this.hooks.runSuppressed(messageId, () => {
             const mountTarget =
-                resolveSlotElement(messageId, instructionIndex, textContainer) ?? textContainer;
+                this.hooks.resolveOrEnsureSlotElement?.(messageId, instructionIndex) ??
+                resolveSlotElement(messageId, instructionIndex);
+            if (!mountTarget) {
+                return;
+            }
             mountToSlot(mountTarget, imageContainer, 'visual');
             this.activeImageContainers.set(containerKey, imageContainer);
             const existingButton = this.activeButtons.get(containerKey);
@@ -796,7 +808,11 @@ export class FloorSlotRenderer {
                 mountToSlot(mountTarget, existingButton.element, 'button');
             }
             this.hooks.syncObservedNodesIfTarget(messageId);
+            mounted = true;
         });
+        if (!mounted) {
+            return;
+        }
 
         if (settings.saveToServer && !serverImageUrl && imageId) {
             const liveCoords = floorCoordinator.resolveSlotCoordinates(messageId);

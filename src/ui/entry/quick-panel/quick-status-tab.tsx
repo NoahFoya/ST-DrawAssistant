@@ -12,11 +12,15 @@ import type {
 } from '@types';
 import {
     IMAGE_STORAGE_QUALITY_OPTIONS,
+    MAX_STORY_IMAGE_COUNT,
+    MIN_STORY_IMAGE_COUNT,
     PROVIDER_SELECT_OPTIONS,
+    resolveStoryImageCount,
 } from '../../../domain';
 import { detectHostRuntime, TRANSPORT_MODE_OPTIONS } from '../../../util/http-client';
 import { TauriRelayNotice } from '../../components';
 import {
+    NumberInputControl,
     SwitchControl,
     SelectControl,
     SegmentedControlView,
@@ -30,6 +34,7 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
     const transport = (s.transport || 'direct') as TransportMode;
     const cancelOnChatChange = s.cancelOnChatChange ?? true;
     const cancelOnSwipe = s.cancelOnSwipe ?? true;
+    const storyImageCount = resolveStoryImageCount(s);
     const autoGenerate = Boolean(s.autoGenerate);
     const hideButtonOnDone = Boolean(s.ui?.floorButton?.hideOnDone);
     const imageActionPanelEnabled = s.ui?.imageActionPanel?.enabled ?? true;
@@ -38,8 +43,9 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
     const cleanPromptPunctuation = s.cleanPromptPunctuation ?? true;
     const normalizeChinesePunctuation = Boolean(s.normalizeChinesePunctuation);
     const thinkingMode: ThinkingDisplayMode = s.thinkingDisplayMode || 'collapse';
-    const cleanHistoryThinking = Boolean(s.cleanHistoryThinking);
-    const cleanHistoryMarkup = Boolean(s.cleanHistoryMarkup);
+    const cleanHistoryThinking = s.cleanHistoryThinking ?? true;
+    const cleanHistoryMarkup = s.cleanHistoryMarkup ?? true;
+    const cleanHistoryArchive = s.cleanHistoryArchive ?? true;
 
     const img = s.ui?.imageDisplay;
     const align = (img?.align || 'center') as 'center' | 'flex-start' | 'flex-end';
@@ -101,6 +107,23 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
             </QuickSection>
 
             <QuickSection title="交互与触发">
+                <QuickFormRow label="出图数量" disabled={!enabled}>
+                    <NumberInputControl
+                        value={storyImageCount}
+                        min={MIN_STORY_IMAGE_COUNT}
+                        max={MAX_STORY_IMAGE_COUNT}
+                        step={1}
+                        precision={0}
+                        unit="处"
+                        disabled={!enabled}
+                        onChange={(val) =>
+                            state.setSetting(
+                                'storyImageCount',
+                                resolveStoryImageCount({ storyImageCount: val })
+                            )
+                        }
+                    />
+                </QuickFormRow>
                 <QuickFormRow label="AI 回复后自动出图" disabled={!enabled}>
                     <SwitchControl
                         value={autoGenerate}
@@ -150,7 +173,7 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
                         onChange={(val) => state.setSetting('normalizeChinesePunctuation', val)}
                     />
                 </QuickFormRow>
-                <QuickFormRow label="绘图与设计思考">
+                <QuickFormRow label="思考标签显示">
                     <SegmentedControlView
                         value={thinkingMode}
                         options={[
@@ -163,16 +186,22 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
                         }
                     />
                 </QuickFormRow>
-                <QuickFormRow label="清理历史绘图与设计思考">
+                <QuickFormRow label="清理历史思考标签">
                     <SwitchControl
                         value={cleanHistoryThinking}
                         onChange={(val) => state.setCleanHistoryThinking(val)}
                     />
                 </QuickFormRow>
-                <QuickFormRow label="清理历史生图与档案标记">
+                <QuickFormRow label="清理历史绘画指令">
                     <SwitchControl
                         value={cleanHistoryMarkup}
                         onChange={(val) => state.setCleanHistoryMarkup(val)}
+                    />
+                </QuickFormRow>
+                <QuickFormRow label="清理历史档案标签">
+                    <SwitchControl
+                        value={cleanHistoryArchive}
+                        onChange={(val) => state.setCleanHistoryArchive(val)}
                     />
                 </QuickFormRow>
             </QuickSection>

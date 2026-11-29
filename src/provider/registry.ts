@@ -52,7 +52,7 @@ export class DefaultProviderRegistry implements ProviderRegistry {
  * 预配置的全局提供方注册中心单例。
  *
  * @remarks
- * 注册四个默认提供方实例（均使用各自的全局单例依赖）。
+ * 注册六个默认提供方实例（均使用各自的全局单例依赖）。
  * 可通过 registerProvider 覆盖已注册实例。
  */
 export const providerRegistry: ProviderRegistry = (() => {

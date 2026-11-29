@@ -3,7 +3,7 @@
  *
  * @remarks
  * 统一规范插件内所有标记匹配与过滤规则，无 DOM、宿主或存储依赖：
- * 1. 过滤顺序与边界统一：支持隔离注释块（HTML / 酒馆模板注释）、代码块（围栏与 `<pre>`/`<code>`）及思考块（主思考链与绘图/设计思考）；
+ * 1. 过滤顺序与边界统一：支持隔离注释块（HTML / 酒馆模板注释）、代码块（围栏与 `<pre>`/`<code>`）及思考块（主思考链与绘画思考标签）；
  * 2. 严格不跨标签捕获：成对标记捕获时禁止跨越同级起始符与已知区块起始符；
  * 3. 遇提前闭合的 XML 标签即止界：捕获过程中若遇到未在当前块内配对打开的闭合 XML 标签（如外层提前结束的 `</think>`、`</scene>`、`</content>`），立即暂停并中止本次捕获，防止吞噬后续正文。
  */
@@ -11,9 +11,16 @@
 import { escapeRegExpLiteral } from './keyword-matcher';
 
 /** 通用大模型主思考链标签名 */
-export const MAIN_THINKING_TAG_NAMES = ['think', 'thinking', 'thought'] as const;
+export const MAIN_THINKING_TAG_NAMES = [
+    'think',
+    'thinking',
+    'thought',
+    'draft',
+    'reasoning',
+    'scratchpad',
+] as const;
 
-/** 插件专用的绘图与设计思考标签名 */
+/** 插件专用的绘画思考标签名 */
 export const DRAW_THINKING_TAG_NAMES = ['imagethink', 'designthink'] as const;
 
 /** 全量思考链标签名 */
@@ -24,6 +31,37 @@ export const ALL_THINKING_TAG_NAMES = [
 
 /** 内置档案标签名 */
 export const BUILTIN_ARCHIVE_TAG_NAMES = ['character', 'outfit'] as const;
+
+/** 默认生图指令起止标记 */
+export const DEFAULT_PROMPT_START_TAG = 'image###';
+export const DEFAULT_PROMPT_END_TAG = '###';
+
+/** 默认每次故事回复的出图数量及允许范围 */
+export const DEFAULT_STORY_IMAGE_COUNT = 2;
+export const MIN_STORY_IMAGE_COUNT = 1;
+export const MAX_STORY_IMAGE_COUNT = 10;
+
+/** 规范解析当前生效的生图指令起止标记（空白或未配置时回退默认标记） */
+export function resolvePromptTagPair(settings?: {
+    readonly promptStartTag?: string;
+    readonly promptEndTag?: string;
+}): { startTag: string; endTag: string } {
+    return {
+        startTag: (settings?.promptStartTag || DEFAULT_PROMPT_START_TAG).trim() || DEFAULT_PROMPT_START_TAG,
+        endTag: (settings?.promptEndTag || DEFAULT_PROMPT_END_TAG).trim() || DEFAULT_PROMPT_END_TAG,
+    };
+}
+
+/** 规范解析当前生效的每次故事回复出图数量（限定 1 至 10 整数，默认 2） */
+export function resolveStoryImageCount(settings?: {
+    readonly storyImageCount?: number;
+}): number {
+    const raw = settings?.storyImageCount;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+        return DEFAULT_STORY_IMAGE_COUNT;
+    }
+    return Math.min(MAX_STORY_IMAGE_COUNT, Math.max(MIN_STORY_IMAGE_COUNT, Math.round(raw)));
+}
 
 /** HTML 空元素标签（无需闭合，不纳入 XML 嵌套栈） */
 const VOID_HTML_TAGS = new Set([

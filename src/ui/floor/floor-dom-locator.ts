@@ -4,12 +4,87 @@
 
 import { matchesFloorSlotScope } from '../../pipeline/floor-coordinator';
 
-export interface ObservedLatestFloorState {
+export interface ObservedFloorState {
     chatId: string;
     messageId: number;
     swipeId: number;
+    mesElement: HTMLElement;
     mesText: HTMLElement;
     expectedNodes: Set<HTMLElement>;
+}
+
+/** 正文中始终排除扫描与替换的通用非文本容器标签（不含 `<pre>`，供档案提取差异化配置） */
+export const IGNORED_COMMON_FLOOR_TAGS = new Set([
+    'DETAILS',
+    'STYLE',
+    'SCRIPT',
+    'NOSCRIPT',
+    'TEMPLATE',
+]);
+
+/** 不可拆分的非纯文本媒体/交互标签 */
+export const NON_TEXT_VISIBLE_TAGS = new Set([
+    'IMG',
+    'SVG',
+    'VIDEO',
+    'AUDIO',
+    'CANVAS',
+    'IFRAME',
+    'OBJECT',
+    'EMBED',
+    'BUTTON',
+    'INPUT',
+    'TEXTAREA',
+]);
+
+/** 不纳入正文文本拼接的插件自身及外部扩展渲染容器类名 */
+export const IGNORED_FLOOR_CONTAINER_CLASSES = [
+    'da-floor-slot',
+    'da-floor-archive-badges',
+    'TH-render',
+    'TH-collapse-code-block-button',
+] as const;
+
+/** 判断单个元素节点是否属于非正文排除容器（共享于指令定位与档案胶囊渲染） */
+export function isIgnoredFloorContentElement(
+    el: Element,
+    options?: { readonly ignorePre?: boolean }
+): boolean {
+    if (options?.ignorePre !== false && el.tagName === 'PRE') {
+        return true;
+    }
+    if (IGNORED_COMMON_FLOOR_TAGS.has(el.tagName) || NON_TEXT_VISIBLE_TAGS.has(el.tagName)) {
+        return true;
+    }
+    for (const cls of IGNORED_FLOOR_CONTAINER_CLASSES) {
+        if (el.classList.contains(cls)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** 判断指定 DOM 节点是否位于插件容器、外部沙箱容器或排除标签内部 */
+export function isInsideIgnoredFloorContent(
+    node: Node,
+    root: HTMLElement,
+    options?: { readonly ignorePre?: boolean; readonly ignoreCode?: boolean }
+): boolean {
+    const ignorePre = options?.ignorePre !== false;
+    const ignoreCode = options?.ignoreCode !== false;
+    let cur: Node | null = node.parentNode;
+    while (cur && cur !== root) {
+        if (cur instanceof Element) {
+            if (
+                isIgnoredFloorContentElement(cur, { ignorePre }) ||
+                (ignoreCode && cur.tagName === 'CODE')
+            ) {
+                return true;
+            }
+        }
+        cur = cur.parentNode;
+    }
+    return false;
 }
 
 /** 构造楼层插件 DOM 节点清理 CSS 选择器 */
@@ -49,31 +124,18 @@ export function getMessageTextContainer(
     return { messageDom, mesText };
 }
 
-/** 动态解析指定楼层与指令序号当前在 DOM 中的活跃插槽元素 */
+/** 动态解析指定楼层与指令序号当前在 DOM 中的 `.da-floor-slot` 插槽元素 */
 export function resolveSlotElement(
     messageId: number,
-    instructionIndex: number,
-    fallbackContainer?: HTMLElement | null
+    instructionIndex: number
 ): HTMLElement | null {
     const containerInfo = getMessageTextContainer(messageId);
     if (!containerInfo) {
-        return typeof document === 'undefined' ? (fallbackContainer ?? null) : null;
+        return null;
     }
-    const { messageDom, mesText } = containerInfo;
-    const liveSlot = messageDom.querySelector(
+    return containerInfo.messageDom.querySelector(
         `.da-floor-slot[data-instruction-index="${instructionIndex}"]`
     ) as HTMLElement | null;
-    if (liveSlot) {
-        return liveSlot;
-    }
-    if (
-        fallbackContainer &&
-        fallbackContainer.isConnected &&
-        messageDom.contains(fallbackContainer)
-    ) {
-        return fallbackContainer;
-    }
-    return mesText;
 }
 
 /** 查找或补偿挂载当前生图指令对应的 `.da-floor-slot` 容器节点 */
@@ -84,7 +146,7 @@ export function ensureCommandSlotElement(
     suppressObserver: (fn: () => void) => void
 ): HTMLElement {
     const directSlot = slotsMap.get(instructionIndex);
-    if (directSlot) {
+    if (directSlot && directSlot.isConnected && targetContainer.contains(directSlot)) {
         return directSlot;
     }
 
@@ -239,13 +301,40 @@ export function lockPreviouslyDecoratedSlots(): {
     };
 }
 
+function parseMessageIdFromElement(el: Element | null): number | undefined {
+    if (!el) return undefined;
+    const raw = el.getAttribute('mesid');
+    if (raw === null) return undefined;
+    const parsed = parseInt(raw, 10);
+    return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+function getMutationMessageId(mutation: MutationRecord, chatRoot: HTMLElement): number | undefined {
+    const target = mutation.target;
+    if (target === chatRoot) {
+        return undefined;
+    }
+    const el = target instanceof Element ? target : target.parentElement;
+    return parseMessageIdFromElement(el?.closest('.mes[mesid]') ?? null);
+}
+
 /**
- * 封装最新 AI 楼层 DOM 脱离自动恢复与正文静默稳定性等待监听器。
+ * 封装基于 `#chat` 原生 DOM 监听的楼层脱离恢复与正文稳定性等待控制器。
+ *
+ * @remarks
+ * 以单一 `#chat` MutationObserver 同时覆盖：
+ * 1. 宿主静默调用 `redisplayChat` 直接替换 `.mes` 容器节点；
+ * 2. 任意已装修楼层中的 `.da-floor-slot` / `.da-floor-archive-badges` 被外部脚本覆写脱离；
+ * 3. 在自身 DOM 操作期间按楼层屏蔽回调并过滤非本楼层的异步变更，避免自我触发循环或漏记他楼层记录。
  */
 export class FloorObserverController {
-    private latestFloorObserver: MutationObserver | null = null;
-    private observedLatestFloor: ObservedLatestFloorState | null = null;
-    private observerRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+    private chatObserver: MutationObserver | null = null;
+    private observedChatRoot: HTMLElement | null = null;
+    private readonly observedFloors = new Map<number, ObservedFloorState>();
+    private recoveryHandlers: {
+        onCheckNeedsRecovery: (observed: ObservedFloorState) => boolean;
+        onRecover: (observed: ObservedFloorState) => void;
+    } | null = null;
     private readonly selfMutatingDepths = new Map<number, number>();
     public readonly stabilityWaitMessages = new Set<number>();
 
@@ -258,28 +347,55 @@ export class FloorObserverController {
         } finally {
             const next = (this.selfMutatingDepths.get(messageId) ?? 1) - 1;
             if (next <= 0) {
-                this.latestFloorObserver?.takeRecords();
+                const pending = this.chatObserver?.takeRecords() ?? [];
                 this.selfMutatingDepths.delete(messageId);
+                if (pending.length > 0 && this.observedChatRoot) {
+                    const chatRoot = this.observedChatRoot;
+                    const nonSuppressed = pending.filter((m) => {
+                        const mutMesId = getMutationMessageId(m, chatRoot);
+                        return mutMesId === undefined || (this.selfMutatingDepths.get(mutMesId) ?? 0) === 0;
+                    });
+                    if (nonSuppressed.length > 0) {
+                        this.handleMutations(nonSuppressed);
+                    }
+                }
             } else {
                 this.selfMutatingDepths.set(messageId, next);
             }
         }
     }
 
-    public getObservedFloor(): ObservedLatestFloorState | null {
-        return this.observedLatestFloor;
+    public getObservedFloor(messageId?: number): ObservedFloorState | null {
+        if (typeof messageId === 'number') {
+            return this.observedFloors.get(messageId) ?? null;
+        }
+        const first = this.observedFloors.values().next();
+        return first.done ? null : first.value;
+    }
+
+    public hasObservedFloor(messageId: number): boolean {
+        return this.observedFloors.has(messageId);
+    }
+
+    public unregisterFloor(messageId: number): void {
+        this.observedFloors.delete(messageId);
+        if (this.observedFloors.size === 0) {
+            this.disconnectChatObserver();
+        }
+    }
+
+    private disconnectChatObserver(): void {
+        if (this.chatObserver) {
+            this.chatObserver.disconnect();
+            this.chatObserver = null;
+        }
+        this.observedChatRoot = null;
     }
 
     public disconnect(): void {
-        if (this.observerRecoveryTimer !== null) {
-            clearTimeout(this.observerRecoveryTimer);
-            this.observerRecoveryTimer = null;
-        }
-        if (this.latestFloorObserver) {
-            this.latestFloorObserver.disconnect();
-            this.latestFloorObserver = null;
-        }
-        this.observedLatestFloor = null;
+        this.disconnectChatObserver();
+        this.observedFloors.clear();
+        this.recoveryHandlers = null;
     }
 
     public clearAllState(): void {
@@ -313,8 +429,8 @@ export class FloorObserverController {
         messageId: number,
         getElementGroups: () => Array<Map<string, HTMLElement>>
     ): void {
-        const observed = this.observedLatestFloor;
-        if (!observed || observed.messageId !== messageId) {
+        const observed = this.observedFloors.get(messageId);
+        if (!observed) {
             return;
         }
         observed.expectedNodes = this.collectExpectedNodes(
@@ -326,20 +442,95 @@ export class FloorObserverController {
         );
     }
 
-    public updateLatestFloorObserver(params: {
+    private ensureChatObserver(): void {
+        if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
+            return;
+        }
+        const chatRoot = document.getElementById('chat');
+        if (!chatRoot) {
+            return;
+        }
+        if (this.chatObserver && this.observedChatRoot === chatRoot) {
+            return;
+        }
+        this.disconnectChatObserver();
+        this.observedChatRoot = chatRoot;
+        this.chatObserver = new MutationObserver((mutations) => {
+            this.handleMutations(mutations);
+        });
+        this.chatObserver.observe(chatRoot, { childList: true, subtree: true });
+    }
+
+    private handleMutations(mutations: MutationRecord[]): void {
+        const handlers = this.recoveryHandlers;
+        const chatRoot = this.observedChatRoot;
+        if (!handlers || !chatRoot || this.observedFloors.size === 0) {
+            return;
+        }
+
+        const candidates = new Set<number>();
+        let sawDirectChatChildChange = false;
+
+        for (const mutation of mutations) {
+            if (isPluginOnlyMutation(mutation)) {
+                continue;
+            }
+            if (mutation.target === chatRoot) {
+                sawDirectChatChildChange = true;
+                for (const node of [...Array.from(mutation.addedNodes), ...Array.from(mutation.removedNodes)]) {
+                    if (node instanceof Element && node.classList.contains('mes')) {
+                        const mesId = parseMessageIdFromElement(node);
+                        if (mesId !== undefined && this.observedFloors.has(mesId)) {
+                            candidates.add(mesId);
+                        }
+                    }
+                }
+                continue;
+            }
+            const mesId = getMutationMessageId(mutation, chatRoot);
+            if (mesId !== undefined && this.observedFloors.has(mesId)) {
+                candidates.add(mesId);
+            }
+        }
+
+        if (sawDirectChatChildChange) {
+            for (const [mesId, state] of this.observedFloors.entries()) {
+                if (!state.mesElement.isConnected) {
+                    candidates.add(mesId);
+                }
+            }
+        }
+
+        for (const mesId of candidates) {
+            if ((this.selfMutatingDepths.get(mesId) ?? 0) > 0) {
+                continue;
+            }
+            const observedState = this.observedFloors.get(mesId);
+            if (!observedState) {
+                continue;
+            }
+            if (handlers.onCheckNeedsRecovery(observedState)) {
+                handlers.onRecover(observedState);
+            }
+        }
+    }
+
+    public registerObservedFloor(params: {
         chatId: string;
         messageId: number;
         swipeId: number;
+        mesElement: HTMLElement;
         mesText: HTMLElement;
         shouldWatch: boolean;
         getElementGroups: () => Array<Map<string, HTMLElement>>;
-        onCheckNeedsRecovery: (observed: ObservedLatestFloorState) => boolean;
-        onRecover: (observed: ObservedLatestFloorState) => Promise<void>;
+        onCheckNeedsRecovery: (observed: ObservedFloorState) => boolean;
+        onRecover: (observed: ObservedFloorState) => void;
     }): void {
         const {
             chatId,
             messageId,
             swipeId,
+            mesElement,
             mesText,
             shouldWatch,
             getElementGroups,
@@ -347,10 +538,10 @@ export class FloorObserverController {
             onRecover,
         } = params;
 
+        this.recoveryHandlers = { onCheckNeedsRecovery, onRecover };
+
         if (!shouldWatch || typeof MutationObserver === 'undefined') {
-            if (this.observedLatestFloor?.messageId === messageId) {
-                this.disconnect();
-            }
+            this.unregisterFloor(messageId);
             return;
         }
 
@@ -362,54 +553,19 @@ export class FloorObserverController {
             getElementGroups()
         );
         if (expectedNodes.size === 0) {
-            if (this.observedLatestFloor?.messageId === messageId) {
-                this.disconnect();
-            }
+            this.unregisterFloor(messageId);
             return;
         }
 
-        if (
-            this.latestFloorObserver &&
-            this.observedLatestFloor &&
-            this.observedLatestFloor.mesText === mesText
-        ) {
-            this.observedLatestFloor.chatId = chatId;
-            this.observedLatestFloor.messageId = messageId;
-            this.observedLatestFloor.swipeId = swipeId;
-            this.observedLatestFloor.expectedNodes = expectedNodes;
-            return;
-        }
-
-        this.disconnect();
-        const observedState: ObservedLatestFloorState = {
+        this.observedFloors.set(messageId, {
             chatId,
             messageId,
             swipeId,
+            mesElement,
             mesText,
             expectedNodes,
-        };
-        this.observedLatestFloor = observedState;
-
-        this.latestFloorObserver = new MutationObserver(() => {
-            if (
-                this.observedLatestFloor !== observedState ||
-                (this.selfMutatingDepths.get(observedState.messageId) ?? 0) > 0
-            ) {
-                return;
-            }
-            if (!onCheckNeedsRecovery(observedState)) {
-                return;
-            }
-            if (this.observerRecoveryTimer !== null) {
-                clearTimeout(this.observerRecoveryTimer);
-            }
-            this.observerRecoveryTimer = setTimeout(() => {
-                this.observerRecoveryTimer = null;
-                void onRecover(observedState);
-            }, 0);
         });
-
-        this.latestFloorObserver.observe(mesText, { childList: true, subtree: true });
+        this.ensureChatObserver();
     }
 
     /** 等待宿主完成流式生成且目标楼层 DOM 在连续 quietMs 内不再发生外部改写 */
