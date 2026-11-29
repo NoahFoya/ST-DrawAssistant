@@ -165,8 +165,6 @@ export interface SavePresetOptions {
 export interface ResolveDrawingPresetOptions {
     /** 显式指定的生图参数预设 ID */
     explicitPresetId?: string;
-    /** 隐式读取配置中的激活预设但未命中时是否抛出异常，默认 false（预处理阶段回退 undefined；实际后端执行传 true） */
-    throwOnMissingActive?: boolean;
 }
 
 /** 插件核心配置结构定义 */
@@ -332,7 +330,7 @@ export class SettingsStore {
     public resolveDrawingPreset<T = Record<string, unknown>>(
         provider: ProviderType,
         options: ResolveDrawingPresetOptions = {}
-    ): { presetId?: string; preset?: T } {
+    ): { presetId?: string; presetName?: string; preset?: T } {
         if (!this.presetRepo) {
             return resolveDrawingPresetFromPorts<T>(
                 {

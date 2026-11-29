@@ -12,8 +12,50 @@ import { render, options, type ComponentChildren } from 'preact';
 import { effect, signal } from '@preact/signals';
 import type { SettingsView, UIComponent } from '../types';
 
-// 禁用异步渲染防抖批处理，确保状态与 Signal 变更后 DOM 在当前调用栈同步完成更新
+let effectFlushDepth = 0;
+
+const prevRequestAnimationFrame = options.requestAnimationFrame;
+options.requestAnimationFrame = (callback: () => void) => {
+    const runWithDepth = () => {
+        effectFlushDepth++;
+        try {
+            callback();
+        } finally {
+            effectFlushDepth--;
+        }
+    };
+
+    if (prevRequestAnimationFrame) {
+        prevRequestAnimationFrame(runWithDepth);
+        return;
+    }
+
+    // 保留 Preact hooks 的 rAF + 35ms 后台页定时回退调度，并记录副作用执行深度
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    let rafId: number | undefined;
+    const trigger = () => {
+        if (fallbackTimer !== undefined) {
+            clearTimeout(fallbackTimer);
+            fallbackTimer = undefined;
+        }
+        if (rafId !== undefined && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(rafId);
+            rafId = undefined;
+        }
+        setTimeout(runWithDepth, 0);
+    };
+    fallbackTimer = setTimeout(trigger, 35);
+    if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(trigger);
+    }
+};
+
+// 常规交互与 Signal 更新保持同步重渲染；在 Preact 执行副作用期间退让至微任务，避免重入 hooks 队列导致重复订阅
 options.debounceRendering = (cb: () => void) => {
+    if (effectFlushDepth > 0) {
+        queueMicrotask(cb);
+        return;
+    }
     cb();
 };
 
@@ -176,4 +218,53 @@ export function createPreactSettingsView<TState = undefined>(
     }
 
     return view as TState extends undefined ? SettingsView : StatefulSettingsView<TState>;
+}
+
+/** 命令式 DOM 容器内安全挂载单个 Preact 控件的挂载句柄 */
+export interface PreactControlSlotHandle {
+    readonly host: HTMLElement;
+    update: () => void;
+    dispose: () => void;
+}
+
+/**
+ * 在既有原生 DOM 容器中挂载轻量 Preact 控件，并统一处理响应式同步与卸载清理。
+ */
+export function mountPreactControlSlot(
+    renderFn: () => ComponentChildren
+): PreactControlSlotHandle {
+    const host = document.createElement('span');
+    host.className = 'da-preact-slot';
+
+    const renderTrigger = signal(0);
+    let isDisposed = false;
+
+    const Root = () => {
+        void renderTrigger.value;
+        return <>{renderFn()}</>;
+    };
+
+    let disposeEffect: (() => void) | null = effect(() => {
+        void renderTrigger.value;
+        render(<Root />, host);
+    });
+
+    return {
+        host,
+        update: () => {
+            if (!isDisposed) {
+                renderTrigger.value++;
+            }
+        },
+        dispose: () => {
+            if (isDisposed) return;
+            isDisposed = true;
+            if (disposeEffect) {
+                disposeEffect();
+                disposeEffect = null;
+            }
+            render(null, host);
+            host.remove();
+        },
+    };
 }

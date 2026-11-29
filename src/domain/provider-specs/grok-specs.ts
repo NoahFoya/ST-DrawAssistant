@@ -5,6 +5,8 @@
 export const GROK_OFFICIAL_SERVICE_ID = 'grok-official';
 export const GROK_CUSTOM_SERVICE_ID = 'custom';
 export const GROK_API_BASE = 'https://api.x.ai/v1';
+export const GROK_DEFAULT_ASPECT_RATIO = 'auto';
+export const GROK_DEFAULT_RESOLUTION = '1k';
 
 export const GROK_ASPECT_RATIOS = [
     '1:1',
@@ -20,6 +22,13 @@ export const GROK_ASPECT_RATIOS = [
 ] as const;
 
 export const GROK_RESOLUTIONS = ['1k', '2k'] as const;
+
+export const GROK_RESOLUTION_OPTIONS: Array<{ label: string; value: string }> = GROK_RESOLUTIONS.map(
+    (res) => ({
+        label: res.toUpperCase(),
+        value: res,
+    })
+);
 
 export const GROK_ASPECT_RATIO_OPTIONS: Array<{ label: string; value: string }> = [
     { label: '自动 (由模型决定)', value: 'auto' },

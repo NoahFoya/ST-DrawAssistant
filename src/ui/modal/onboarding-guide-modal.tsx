@@ -2,15 +2,19 @@
  * 三段式分场景使用引导弹窗 (OnboardingGuideModal)。
  *
  * @remarks
+ * 基于 Preact JSX + Signals 实现：
  * 1. 按功能模块拆分为「插件设置引导」「服务端设置引导（6 个生图服务独立说明）」「提示词设置引导」三大单页板块；
  * 2. 采用渐进分层阅读设计：首页浓缩为「3 步跑通清单」与精炼要点卡，复杂配置与排障细则收进默认折叠区；
  * 3. 首次进入对应页面自动定位并弹出，也可由设置顶栏 ? 图标重开，并支持底部直达对应配置页面；
  * 4. 接入 OverlayStack 集中层级管理，支持 Esc 键、遮罩点击与「我知道了」退出。
  */
 
+import { Fragment, render, type ComponentChildren, type VNode } from 'preact';
+import { batch, computed, effect, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { ProviderType } from '@types';
 import type { Disposable } from '../types';
 import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
+import '../framework/preact-adapter';
 import { renderIcon } from '../components/icons';
 
 export type GuideSectionId = 'plugin' | 'provider' | 'prompts';
@@ -452,7 +456,7 @@ const PROVIDER_GUIDE_MAP: Record<ProviderType, GuidePageContent> = {
                 items: [
                     {
                         lead: '分辨率支持清单',
-                        body: '`2.5 Flash Image` 仅支持默认尺寸会自动隐藏清晰度栏；`3.1 Flash` 支持 `512px / 1K / 2K / 4K`；`3 Pro` 支持 `1K / 2K / 4K`；不支持固定分档时可选「自动」。',
+                        body: '`2.5 Flash Image` 仅支持默认尺寸会自动隐藏清晰度栏；`3.1 Flash` 支持 `512px / 1K / 2K / 4K`；`3 Pro` 支持 `1K / 2K / 4K`；无需锁定具体分档时分辨率可选「自动」（省略该字段交由模型默认决定）。',
                     },
                     {
                         lead: '扩展请求参数 JSON',
@@ -564,7 +568,7 @@ const PROMPTS_GUIDE_CONTENT: GuidePageContent = {
                 },
                 {
                     lead: '关联角色卡与简写宏展开',
-                    body: '在「素材管理 → 启用设置」选中「常驻」或「关键词触发」（可绑定酒馆角色卡随对话自动切换），启用的资料会通过 `{{角色启用列表}}` 与 `{{服装启用列表}}` 发给 AI，AI 只需写 `角色名($角色名-宏-状态$)`，生图前自动展开。开启「解析设置」还可在 AI 输出新设定时弹窗自动录入。',
+                    body: '在「素材管理 → 启用设置」选中「常驻」或「关键词触发」（启用方案可「关联酒馆角色卡」并开启「随角色卡自动切换预设」），启用的资料会通过 `{{角色启用列表}}` 与 `{{服装启用列表}}` 发给 AI；AI 在标签模式写 `$名称-宏-状态$`、自然语言写 `主体词($名称-宏-状态$)`，生图前自动展开。开启「解析设置」还可在 AI 输出新设定时弹窗自动录入。',
                 },
                 {
                     lead: '其他三项可选提示词说明',
@@ -575,35 +579,254 @@ const PROMPTS_GUIDE_CONTENT: GuidePageContent = {
     ],
 };
 
+function renderFormattedText(rawText: string): ComponentChildren {
+    const segments = rawText.split(/(`[^`]+`)/g);
+    return segments.map((seg, idx) => {
+        if (!seg) return null;
+        if (seg.startsWith('`') && seg.endsWith('`') && seg.length > 2) {
+            return (
+                <code key={`code_${idx}`} className="da-onboarding-inline-code">
+                    {seg.slice(1, -1)}
+                </code>
+            );
+        }
+        return <Fragment key={`txt_${idx}`}>{seg}</Fragment>;
+    });
+}
+
+interface OnboardingGuidePanelProps {
+    activeSection: GuideSectionId;
+    activeProvider: ProviderType;
+    content: GuidePageContent;
+    hasNavigateTarget: boolean;
+    onSelectSection: (section: GuideSectionId, provider?: ProviderType) => void;
+    onNavigateTarget: (targetTabId: string) => void;
+    onClose: () => void;
+    registerBodyEl: (el: HTMLElement | null) => void;
+}
+
+function OnboardingGuidePanelView(props: OnboardingGuidePanelProps): VNode {
+    const {
+        activeSection,
+        activeProvider,
+        content,
+        hasNavigateTarget,
+        onSelectSection,
+        onNavigateTarget,
+        onClose,
+        registerBodyEl,
+    } = props;
+
+    return (
+        <div className="da-onboarding-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="da-onboarding-header">
+                <div className="da-onboarding-title-group">
+                    <span className="da-onboarding-kicker">{content.kicker}</span>
+                    <h3 className="da-onboarding-title">{content.title}</h3>
+                    <p className="da-onboarding-subtitle">{content.subtitle}</p>
+                </div>
+                <button
+                    type="button"
+                    className="da-modal-close-btn da-onboarding-close-btn"
+                    aria-label="关闭使用引导"
+                    title="关闭引导 (Esc)"
+                    onClick={onClose}
+                    dangerouslySetInnerHTML={{ __html: renderIcon('close', 15) }}
+                />
+            </div>
+
+            <div className="da-onboarding-sections">
+                {GUIDE_SECTIONS.map((sec) => {
+                    const isActive = sec.id === activeSection;
+                    return (
+                        <button
+                            key={sec.id}
+                            type="button"
+                            className={`da-onboarding-section-pill${isActive ? ' is-active' : ''}`}
+                            data-guide-section={sec.id}
+                            aria-pressed={isActive ? 'true' : 'false'}
+                            onClick={() => onSelectSection(sec.id)}
+                        >
+                            <span className="da-onboarding-section-num">{sec.num}</span>
+                            <span className="da-onboarding-section-label">{sec.label}</span>
+                        </button>
+                    );
+                })}
+            </div>
+
+            <div
+                className={`da-onboarding-provider-bar${activeSection !== 'provider' ? ' is-hidden' : ''}`}
+            >
+                {GUIDE_PROVIDERS.map((prov) => {
+                    const isActive = activeSection === 'provider' && prov.id === activeProvider;
+                    return (
+                        <button
+                            key={prov.id}
+                            type="button"
+                            className={`da-onboarding-provider-pill${isActive ? ' is-active' : ''}`}
+                            data-guide-provider={prov.id}
+                            aria-pressed={isActive ? 'true' : 'false'}
+                            onClick={() => onSelectSection('provider', prov.id)}
+                        >
+                            {prov.label}
+                        </button>
+                    );
+                })}
+            </div>
+
+            <div className="da-onboarding-body" ref={registerBodyEl}>
+                {content.flowNodes && content.flowNodes.length > 0 && (
+                    <div className="da-onboarding-flow">
+                        {content.flowNodes.map((node, idx) => (
+                            <Fragment key={`flow_${node.step}_${idx}`}>
+                                <div className="da-onboarding-flow-node">
+                                    <span className="da-onboarding-flow-step">{node.step}</span>
+                                    <div className="da-onboarding-flow-title">{node.title}</div>
+                                    <div className="da-onboarding-flow-desc">{node.desc}</div>
+                                </div>
+                                {idx < content.flowNodes.length - 1 && (
+                                    <div
+                                        className="da-onboarding-flow-arrow"
+                                        dangerouslySetInnerHTML={{
+                                            __html: renderIcon('chevronRight', 14),
+                                        }}
+                                    />
+                                )}
+                            </Fragment>
+                        ))}
+                    </div>
+                )}
+
+                <div className="da-onboarding-cards">
+                    {content.cards.map((cardSpec, idx) => (
+                        <section
+                            key={`card_${idx}`}
+                            className={
+                                cardSpec.highlight
+                                    ? 'da-onboarding-card da-onboarding-card--highlight'
+                                    : 'da-onboarding-card'
+                            }
+                        >
+                            <div className="da-onboarding-card__header">
+                                <h4 className="da-onboarding-card__title">{cardSpec.title}</h4>
+                                {cardSpec.badge && (
+                                    <span
+                                        className={
+                                            cardSpec.badgeMuted
+                                                ? 'da-onboarding-card__badge da-onboarding-card__badge--muted'
+                                                : 'da-onboarding-card__badge'
+                                        }
+                                    >
+                                        {cardSpec.badge}
+                                    </span>
+                                )}
+                            </div>
+                            {cardSpec.bullets.length > 0 && (
+                                <ul className="da-onboarding-card__list">
+                                    {cardSpec.bullets.map((bullet, bIdx) => (
+                                        <li key={`bullet_${bIdx}`}>
+                                            {bullet.lead && <strong>{`${bullet.lead}：`}</strong>}
+                                            {renderFormattedText(bullet.body)}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+                    ))}
+                </div>
+
+                {content.details &&
+                    content.details.length > 0 &&
+                    content.details.map((detailSpec, dIdx) => (
+                        <details
+                            key={`${activeSection}_${activeProvider}_detail_${dIdx}`}
+                            className="da-onboarding-details"
+                        >
+                            <summary className="da-onboarding-details__summary">
+                                <span className="da-onboarding-details__summary-text">
+                                    {detailSpec.summary}
+                                </span>
+                                {detailSpec.badge && (
+                                    <span className="da-onboarding-card__badge da-onboarding-card__badge--muted">
+                                        {detailSpec.badge}
+                                    </span>
+                                )}
+                            </summary>
+                            <ul className="da-onboarding-card__list da-onboarding-details__list">
+                                {detailSpec.items.map((item, iIdx) => (
+                                    <li key={`detail_item_${iIdx}`}>
+                                        {item.lead && <strong>{`${item.lead}：`}</strong>}
+                                        {renderFormattedText(item.body)}
+                                    </li>
+                                ))}
+                            </ul>
+                        </details>
+                    ))}
+            </div>
+
+            <div className="da-onboarding-footer">
+                <span className="da-onboarding-footer__hint">可随时点击顶栏 ? 图标重看</span>
+                <div className="da-onboarding-footer__actions">
+                    {hasNavigateTarget && (
+                        <button
+                            type="button"
+                            className="da-btn da-btn--secondary da-btn--sm da-onboarding-goto-btn"
+                            onClick={() => onNavigateTarget(content.targetTabId)}
+                        >
+                            {content.targetLabel}
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        className="da-btn da-btn--primary da-btn--sm da-onboarding-confirm-btn"
+                        onClick={onClose}
+                    >
+                        我知道了
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 export class OnboardingGuideModal implements Disposable {
     private isDisposed = false;
-    private activeSection: GuideSectionId;
-    private activeProvider: ProviderType;
+    private readonly activeSectionSignal: Signal<GuideSectionId>;
+    private readonly activeProviderSignal: Signal<ProviderType>;
+    private readonly currentContentSignal: ReadonlySignal<GuidePageContent>;
 
     private backdropEl?: HTMLElement;
+    private bodyEl: HTMLElement | null = null;
+    private disposeEffect?: () => void;
     private unbindBackdrop?: () => void;
-    private kickerEl?: HTMLElement;
-    private titleEl?: HTMLElement;
-    private subtitleEl?: HTMLElement;
-    private providerBarEl?: HTMLElement;
-    private bodyEl?: HTMLElement;
-    private gotoBtnEl?: HTMLButtonElement;
-    private sectionPillEls = new Map<GuideSectionId, HTMLButtonElement>();
-    private providerPillEls = new Map<ProviderType, HTMLButtonElement>();
     private keydownHandler?: (e: KeyboardEvent) => void;
 
+    private readonly registerBodyEl = (el: HTMLElement | null): void => {
+        this.bodyEl = el;
+    };
+
     public constructor(private readonly options: OnboardingGuideModalOptions = {}) {
-        this.activeSection = options.section ?? 'plugin';
-        this.activeProvider = options.provider ?? 'comfyui';
-        this.renderDom();
+        this.activeSectionSignal = signal<GuideSectionId>(options.section ?? 'plugin');
+        this.activeProviderSignal = signal<ProviderType>(options.provider ?? 'comfyui');
+        this.currentContentSignal = computed(() => {
+            const section = this.activeSectionSignal.value;
+            if (section === 'plugin') {
+                return PLUGIN_GUIDE_CONTENT;
+            }
+            if (section === 'prompts') {
+                return PROMPTS_GUIDE_CONTENT;
+            }
+            return PROVIDER_GUIDE_MAP[this.activeProviderSignal.value] ?? PROVIDER_GUIDE_MAP.comfyui;
+        });
+
+        this.mountModal();
     }
 
-    private renderDom(): void {
+    private mountModal(): void {
         if (typeof document === 'undefined') {
             return;
         }
 
-        // 1. 弹窗背景遮罩
         const backdrop = document.createElement('div');
         backdrop.className = 'da-modal-backdrop da-onboarding-backdrop st-da-root';
         backdrop.setAttribute('role', 'dialog');
@@ -611,143 +834,27 @@ export class OnboardingGuideModal implements Disposable {
         backdrop.setAttribute('aria-label', 'ST-DrawAssistant 使用引导');
         this.backdropEl = backdrop;
 
-        // 2. 弹窗主体卡片容器
-        const panel = document.createElement('div');
-        panel.className = 'da-onboarding-panel';
-        panel.addEventListener('click', (e) => {
-            e.stopPropagation();
+        this.disposeEffect = effect(() => {
+            render(
+                <OnboardingGuidePanelView
+                    activeSection={this.activeSectionSignal.value}
+                    activeProvider={this.activeProviderSignal.value}
+                    content={this.currentContentSignal.value}
+                    hasNavigateTarget={Boolean(this.options.onNavigateTarget)}
+                    onSelectSection={(sec, prov) => this.selectSection(sec, prov)}
+                    onNavigateTarget={(targetTabId) => {
+                        const onNavigate = this.options.onNavigateTarget;
+                        this.handleClose();
+                        onNavigate?.(targetTabId);
+                    }}
+                    onClose={() => this.handleClose()}
+                    registerBodyEl={this.registerBodyEl}
+                />,
+                backdrop
+            );
         });
-        backdrop.appendChild(panel);
-
-        // 3. 顶部标题区
-        const header = document.createElement('div');
-        header.className = 'da-onboarding-header';
-
-        const titleGroup = document.createElement('div');
-        titleGroup.className = 'da-onboarding-title-group';
-
-        const kicker = document.createElement('span');
-        kicker.className = 'da-onboarding-kicker';
-        this.kickerEl = kicker;
-
-        const title = document.createElement('h3');
-        title.className = 'da-onboarding-title';
-        this.titleEl = title;
-
-        const subtitle = document.createElement('p');
-        subtitle.className = 'da-onboarding-subtitle';
-        this.subtitleEl = subtitle;
-
-        titleGroup.appendChild(kicker);
-        titleGroup.appendChild(title);
-        titleGroup.appendChild(subtitle);
-        header.appendChild(titleGroup);
-
-        const closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.className = 'da-modal-close-btn da-onboarding-close-btn';
-        closeBtn.setAttribute('aria-label', '关闭使用引导');
-        closeBtn.title = '关闭引导 (Esc)';
-        closeBtn.innerHTML = renderIcon('close', 15);
-        closeBtn.addEventListener('click', () => this.handleClose());
-        header.appendChild(closeBtn);
-        panel.appendChild(header);
-
-        // 4. 顶层三大引导板块导航胶囊
-        const sectionsBar = document.createElement('div');
-        sectionsBar.className = 'da-onboarding-sections';
-        this.sectionPillEls.clear();
-
-        for (const sec of GUIDE_SECTIONS) {
-            const pill = document.createElement('button');
-            pill.type = 'button';
-            pill.className = 'da-onboarding-section-pill';
-            pill.setAttribute('data-guide-section', sec.id);
-
-            const num = document.createElement('span');
-            num.className = 'da-onboarding-section-num';
-            num.textContent = sec.num;
-
-            const label = document.createElement('span');
-            label.className = 'da-onboarding-section-label';
-            label.textContent = sec.label;
-
-            pill.appendChild(num);
-            pill.appendChild(label);
-            pill.addEventListener('click', () => {
-                this.selectSection(sec.id);
-            });
-
-            sectionsBar.appendChild(pill);
-            this.sectionPillEls.set(sec.id, pill);
-        }
-        panel.appendChild(sectionsBar);
-
-        // 5. 服务端设置引导专属 6 服务商二级胶囊栏
-        const providerBar = document.createElement('div');
-        providerBar.className = 'da-onboarding-provider-bar';
-        this.providerBarEl = providerBar;
-        this.providerPillEls.clear();
-
-        for (const prov of GUIDE_PROVIDERS) {
-            const pill = document.createElement('button');
-            pill.type = 'button';
-            pill.className = 'da-onboarding-provider-pill';
-            pill.setAttribute('data-guide-provider', prov.id);
-            pill.textContent = prov.label;
-            pill.addEventListener('click', () => {
-                this.selectSection('provider', prov.id);
-            });
-            providerBar.appendChild(pill);
-            this.providerPillEls.set(prov.id, pill);
-        }
-        panel.appendChild(providerBar);
-
-        // 6. 正文内容滚动容器
-        const body = document.createElement('div');
-        body.className = 'da-onboarding-body';
-        this.bodyEl = body;
-        panel.appendChild(body);
-
-        // 7. 底部确认栏
-        const footer = document.createElement('div');
-        footer.className = 'da-onboarding-footer';
-
-        const hintEl = document.createElement('span');
-        hintEl.className = 'da-onboarding-footer__hint';
-        hintEl.textContent = '可随时点击顶栏 ? 图标重看';
-
-        const actions = document.createElement('div');
-        actions.className = 'da-onboarding-footer__actions';
-
-        if (this.options.onNavigateTarget) {
-            const gotoBtn = document.createElement('button');
-            gotoBtn.type = 'button';
-            gotoBtn.className = 'da-btn da-btn--secondary da-btn--sm da-onboarding-goto-btn';
-            gotoBtn.addEventListener('click', () => {
-                const targetTabId = this.resolveCurrentContent().targetTabId;
-                const onNavigate = this.options.onNavigateTarget;
-                this.handleClose();
-                onNavigate?.(targetTabId);
-            });
-            this.gotoBtnEl = gotoBtn;
-            actions.appendChild(gotoBtn);
-        }
-
-        const confirmBtn = document.createElement('button');
-        confirmBtn.type = 'button';
-        confirmBtn.className = 'da-btn da-btn--primary da-btn--sm da-onboarding-confirm-btn';
-        confirmBtn.textContent = '我知道了';
-        confirmBtn.addEventListener('click', () => this.handleClose());
-
-        actions.appendChild(confirmBtn);
-        footer.appendChild(hintEl);
-        footer.appendChild(actions);
-        panel.appendChild(footer);
-
         document.body.appendChild(backdrop);
 
-        // 8. 绑定浮层栈、遮罩点击与 Esc 关闭
         overlayStack.push(
             'onboarding-guide-modal',
             () => this.handleClose(),
@@ -762,7 +869,7 @@ export class OnboardingGuideModal implements Disposable {
             }
             if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                 const order: readonly GuideSectionId[] = ['plugin', 'provider', 'prompts'];
-                const curIdx = order.indexOf(this.activeSection);
+                const curIdx = order.indexOf(this.activeSectionSignal.peek());
                 const delta = e.key === 'ArrowLeft' ? -1 : 1;
                 const nextIdx = curIdx + delta;
                 if (nextIdx >= 0 && nextIdx < order.length) {
@@ -772,8 +879,6 @@ export class OnboardingGuideModal implements Disposable {
             }
         };
         window.addEventListener('keydown', this.keydownHandler);
-
-        this.renderCurrentContent();
     }
 
     /**
@@ -783,220 +888,31 @@ export class OnboardingGuideModal implements Disposable {
         if (this.isDisposed) {
             return;
         }
-        const nextProvider = provider ?? this.activeProvider;
+        const nextProvider = provider ?? this.activeProviderSignal.peek();
         if (
-            this.activeSection === section &&
-            this.activeProvider === nextProvider &&
+            this.activeSectionSignal.peek() === section &&
+            this.activeProviderSignal.peek() === nextProvider &&
             this.bodyEl?.childElementCount
         ) {
             return;
         }
-        this.activeSection = section;
-        this.activeProvider = nextProvider;
-        this.renderCurrentContent();
+        batch(() => {
+            this.activeSectionSignal.value = section;
+            this.activeProviderSignal.value = nextProvider;
+        });
+        if (this.bodyEl) {
+            this.bodyEl.scrollTop = 0;
+        }
     }
 
     /** 获取当前激活的引导板块 */
     public getActiveSection(): GuideSectionId {
-        return this.activeSection;
+        return this.activeSectionSignal.peek();
     }
 
     /** 获取当前选中的服务端类型 */
     public getActiveProvider(): ProviderType {
-        return this.activeProvider;
-    }
-
-    private resolveCurrentContent(): GuidePageContent {
-        if (this.activeSection === 'plugin') {
-            return PLUGIN_GUIDE_CONTENT;
-        }
-        if (this.activeSection === 'prompts') {
-            return PROMPTS_GUIDE_CONTENT;
-        }
-        return PROVIDER_GUIDE_MAP[this.activeProvider] ?? PROVIDER_GUIDE_MAP.comfyui;
-    }
-
-    private renderCurrentContent(): void {
-        const content = this.resolveCurrentContent();
-        if (!this.bodyEl) {
-            return;
-        }
-
-        if (this.kickerEl) {
-            this.kickerEl.textContent = content.kicker;
-        }
-        if (this.titleEl) {
-            this.titleEl.textContent = content.title;
-        }
-        if (this.subtitleEl) {
-            this.subtitleEl.textContent = content.subtitle;
-        }
-        if (this.gotoBtnEl) {
-            this.gotoBtnEl.textContent = content.targetLabel;
-        }
-
-        for (const [id, pill] of this.sectionPillEls.entries()) {
-            const isActive = id === this.activeSection;
-            pill.classList.toggle('is-active', isActive);
-            pill.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-        }
-
-        if (this.providerBarEl) {
-            this.providerBarEl.classList.toggle('is-hidden', this.activeSection !== 'provider');
-        }
-
-        for (const [id, pill] of this.providerPillEls.entries()) {
-            const isActive = this.activeSection === 'provider' && id === this.activeProvider;
-            pill.classList.toggle('is-active', isActive);
-            pill.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-        }
-
-        this.bodyEl.innerHTML = '';
-
-        // 1. 可选横向工作流示意图（仅插件设置引导展示）
-        if (content.flowNodes && content.flowNodes.length > 0) {
-            const flowWrap = document.createElement('div');
-            flowWrap.className = 'da-onboarding-flow';
-
-            content.flowNodes.forEach((node, idx) => {
-                const nodeEl = document.createElement('div');
-                nodeEl.className = 'da-onboarding-flow-node';
-
-                const stepBadge = document.createElement('span');
-                stepBadge.className = 'da-onboarding-flow-step';
-                stepBadge.textContent = node.step;
-
-                const nodeTitle = document.createElement('div');
-                nodeTitle.className = 'da-onboarding-flow-title';
-                nodeTitle.textContent = node.title;
-
-                const nodeDesc = document.createElement('div');
-                nodeDesc.className = 'da-onboarding-flow-desc';
-                nodeDesc.textContent = node.desc;
-
-                nodeEl.appendChild(stepBadge);
-                nodeEl.appendChild(nodeTitle);
-                nodeEl.appendChild(nodeDesc);
-                flowWrap.appendChild(nodeEl);
-
-                if (idx < content.flowNodes!.length - 1) {
-                    const arrow = document.createElement('div');
-                    arrow.className = 'da-onboarding-flow-arrow';
-                    arrow.innerHTML = renderIcon('chevronRight', 14);
-                    flowWrap.appendChild(arrow);
-                }
-            });
-
-            this.bodyEl.appendChild(flowWrap);
-        }
-
-        // 2. 说明信息卡片组
-        const cardsWrap = document.createElement('div');
-        cardsWrap.className = 'da-onboarding-cards';
-
-        for (const cardSpec of content.cards) {
-            const cardEl = document.createElement('section');
-            cardEl.className = cardSpec.highlight
-                ? 'da-onboarding-card da-onboarding-card--highlight'
-                : 'da-onboarding-card';
-
-            const cardHeader = document.createElement('div');
-            cardHeader.className = 'da-onboarding-card__header';
-
-            const cardTitle = document.createElement('h4');
-            cardTitle.className = 'da-onboarding-card__title';
-            cardTitle.textContent = cardSpec.title;
-            cardHeader.appendChild(cardTitle);
-
-            if (cardSpec.badge) {
-                const badge = document.createElement('span');
-                badge.className = cardSpec.badgeMuted
-                    ? 'da-onboarding-card__badge da-onboarding-card__badge--muted'
-                    : 'da-onboarding-card__badge';
-                badge.textContent = cardSpec.badge;
-                cardHeader.appendChild(badge);
-            }
-
-            cardEl.appendChild(cardHeader);
-
-            if (cardSpec.bullets.length > 0) {
-                const ul = document.createElement('ul');
-                ul.className = 'da-onboarding-card__list';
-                for (const bullet of cardSpec.bullets) {
-                    const li = document.createElement('li');
-                    if (bullet.lead) {
-                        const strong = document.createElement('strong');
-                        strong.textContent = `${bullet.lead}：`;
-                        li.appendChild(strong);
-                    }
-                    this.appendFormattedText(li, bullet.body);
-                    ul.appendChild(li);
-                }
-                cardEl.appendChild(ul);
-            }
-
-            cardsWrap.appendChild(cardEl);
-        }
-
-        this.bodyEl.appendChild(cardsWrap);
-
-        // 3. 默认折叠的细节与排障扩展区块
-        if (content.details && content.details.length > 0) {
-            for (const detailSpec of content.details) {
-                const detailsEl = document.createElement('details');
-                detailsEl.className = 'da-onboarding-details';
-
-                const summaryEl = document.createElement('summary');
-                summaryEl.className = 'da-onboarding-details__summary';
-
-                const summaryLeft = document.createElement('span');
-                summaryLeft.className = 'da-onboarding-details__summary-text';
-                summaryLeft.textContent = detailSpec.summary;
-                summaryEl.appendChild(summaryLeft);
-
-                if (detailSpec.badge) {
-                    const badgeEl = document.createElement('span');
-                    badgeEl.className = 'da-onboarding-card__badge da-onboarding-card__badge--muted';
-                    badgeEl.textContent = detailSpec.badge;
-                    summaryEl.appendChild(badgeEl);
-                }
-
-                detailsEl.appendChild(summaryEl);
-
-                const ul = document.createElement('ul');
-                ul.className = 'da-onboarding-card__list da-onboarding-details__list';
-                for (const item of detailSpec.items) {
-                    const li = document.createElement('li');
-                    if (item.lead) {
-                        const strong = document.createElement('strong');
-                        strong.textContent = `${item.lead}：`;
-                        li.appendChild(strong);
-                    }
-                    this.appendFormattedText(li, item.body);
-                    ul.appendChild(li);
-                }
-                detailsEl.appendChild(ul);
-                this.bodyEl.appendChild(detailsEl);
-            }
-        }
-
-        this.bodyEl.scrollTop = 0;
-    }
-
-    /** 将文本中的反引号行内标记安全渲染为 <code> 节点，避免 innerHTML XSS 风险 */
-    private appendFormattedText(container: HTMLElement, rawText: string): void {
-        const segments = rawText.split(/(`[^`]+`)/g);
-        for (const seg of segments) {
-            if (!seg) continue;
-            if (seg.startsWith('`') && seg.endsWith('`') && seg.length > 2) {
-                const codeEl = document.createElement('code');
-                codeEl.className = 'da-onboarding-inline-code';
-                codeEl.textContent = seg.slice(1, -1);
-                container.appendChild(codeEl);
-            } else {
-                container.appendChild(document.createTextNode(seg));
-            }
-        }
+        return this.activeProviderSignal.peek();
     }
 
     private handleClose(): void {
@@ -1013,6 +929,11 @@ export class OnboardingGuideModal implements Disposable {
 
         overlayStack.remove('onboarding-guide-modal');
 
+        if (this.disposeEffect) {
+            this.disposeEffect();
+            this.disposeEffect = undefined;
+        }
+
         if (this.unbindBackdrop) {
             this.unbindBackdrop();
             this.unbindBackdrop = undefined;
@@ -1023,15 +944,14 @@ export class OnboardingGuideModal implements Disposable {
             this.keydownHandler = undefined;
         }
 
-        if (this.backdropEl && this.backdropEl.parentNode) {
-            this.backdropEl.parentNode.removeChild(this.backdropEl);
+        if (this.backdropEl) {
+            render(null, this.backdropEl);
+            if (this.backdropEl.parentNode) {
+                this.backdropEl.parentNode.removeChild(this.backdropEl);
+            }
+            this.backdropEl = undefined;
         }
-        this.backdropEl = undefined;
-        this.providerBarEl = undefined;
-        this.bodyEl = undefined;
-        this.gotoBtnEl = undefined;
-        this.sectionPillEls.clear();
-        this.providerPillEls.clear();
+        this.bodyEl = null;
     }
 }
 

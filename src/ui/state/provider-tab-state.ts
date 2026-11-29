@@ -37,7 +37,7 @@ import {
     validatePresetPayloadError,
 } from '../../domain';
 import { presetTransferService } from '../../pipeline/preset-transfer-service';
-import type { SelectOption, SelectOptGroup } from '../components/select';
+import type { SelectOption, SelectOptGroup } from '../types';
 import type { AssetFetchResult, ConnectionCardData } from '../composite/connection-card';
 import type { PresetActionType } from '../composite/preset-toolbar';
 import {

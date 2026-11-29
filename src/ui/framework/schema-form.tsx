@@ -10,9 +10,12 @@
  */
 
 import type { ComponentChildren } from 'preact';
-import type { FormFieldControlWidth } from '../types';
-import type { SelectOption, SelectOptGroup } from '../components/select';
-import type { SegmentedControlOption } from '../components/segmented-control';
+import type {
+    FormFieldControlWidth,
+    SegmentedControlOption,
+    SelectOptGroup,
+    SelectOption,
+} from '../types';
 import {
     CardView,
     FormFieldView,

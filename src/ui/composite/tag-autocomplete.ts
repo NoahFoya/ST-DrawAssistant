@@ -114,11 +114,27 @@ export function extractTokenAtCursor(
     const isAsciiWord = ASCII_TAG_CHAR_RE.test(lastChar);
     while (segStart > 0) {
         const ch = safeText[segStart - 1];
-        if (ch === '$' || AUTOCOMPLETE_BREAK_CHAR_RE.test(ch)) {
+        if (ch === '$') {
             break;
         }
-        // 在中文语句后直接连写英文 tag（如 "少女smil"）时，于脚本边界自然断开，避免吞掉前文汉字
-        if (isAsciiWord && !ASCII_TAG_CHAR_RE.test(ch)) {
+        if (AUTOCOMPLETE_BREAK_CHAR_RE.test(ch)) {
+            // 保留 Danbooru 词内撇号 (bird's-eye_view) 与消歧括弧 (word_(sub_tag))，避免破坏英文词库与角色名补全
+            const isInternalApostrophe =
+                ch === "'" &&
+                isAsciiWord &&
+                segStart >= 2 &&
+                /[A-Za-z0-9]/.test(safeText[segStart - 2]);
+            const isDisambigOpenParen =
+                ch === '(' &&
+                isAsciiWord &&
+                segStart >= 3 &&
+                safeText[segStart - 2] === '_' &&
+                /[A-Za-z0-9]/.test(safeText[segStart - 3]);
+            if (!isInternalApostrophe && !isDisambigOpenParen) {
+                break;
+            }
+        } else if (isAsciiWord ? !ASCII_TAG_CHAR_RE.test(ch) : ASCII_TAG_CHAR_RE.test(ch)) {
+            // 中英文混排直接连写时（"少女smil" / "1girl微笑"），在脚本边界双向断开，互不吞字
             break;
         }
         segStart--;

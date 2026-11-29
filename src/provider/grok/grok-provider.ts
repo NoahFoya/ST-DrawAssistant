@@ -31,6 +31,8 @@ import {
 } from '../cloud-provider-utils';
 import {
     GROK_API_BASE,
+    GROK_DEFAULT_ASPECT_RATIO,
+    GROK_DEFAULT_RESOLUTION,
     filterGrokImageModels,
     resolveGrokModelCapabilities,
 } from '../../domain';
@@ -213,14 +215,14 @@ export class GrokProvider extends BaseGenerationProvider {
             ? (typeof params.aspectRatio === 'string' && params.aspectRatio.trim()) ||
               (typeof drawingPreset?.aspectRatio === 'string' &&
                   drawingPreset.aspectRatio.trim()) ||
-              '1:1'
+              GROK_DEFAULT_ASPECT_RATIO
             : undefined;
 
         const resolvedResolution = capabilities.supportsResolution
             ? (typeof params.resolution === 'string' && params.resolution.trim()) ||
               (typeof drawingPreset?.resolution === 'string' &&
                   drawingPreset.resolution.trim()) ||
-              '1k'
+              GROK_DEFAULT_RESOLUTION
             : undefined;
 
         const isEdit = Boolean(request.sourceImage);

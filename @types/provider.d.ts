@@ -126,6 +126,10 @@ export interface GenerationRequest {
     readonly resolvedPromptPresetId?: string;
     /** 本次预处理实际命中的提示词预设名称（含轮询抽取结果） */
     readonly resolvedPromptPresetName?: string;
+    /** 本次任务实际使用的生图参数预设 ID */
+    readonly resolvedDrawingPresetId?: string;
+    /** 本次任务实际使用的生图参数预设名称 */
+    readonly resolvedDrawingPresetName?: string;
     /** 单次调用的可选覆盖参数，常规超参数优先从预设加载 */
     readonly parameters?: GenerationParameters;
 }

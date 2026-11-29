@@ -154,6 +154,10 @@ export interface ImageGenerationMetadata {
     readonly resolvedPromptPresetId?: string;
     /** 本次生成实际使用的提示词预设名称 */
     readonly resolvedPromptPresetName?: string;
+    /** 本次生成实际使用的生图参数预设 ID */
+    readonly resolvedDrawingPresetId?: string;
+    /** 本次生成实际使用的生图参数预设名称 */
+    readonly resolvedDrawingPresetName?: string;
     /** 引擎扩展参数快照 */
     readonly [key: string]: unknown;
 }

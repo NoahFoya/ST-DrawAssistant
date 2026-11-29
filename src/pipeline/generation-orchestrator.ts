@@ -15,7 +15,6 @@ import type {
     GenerationResult,
     ProviderRegistry,
     ProviderType,
-    ResolvedLoraSpec,
     SlotMountTarget,
     StoredImageRecord,
     ImageStorageQuality,
@@ -50,14 +49,6 @@ export interface SubmitTaskOptions {
     sourceChatId?: string;
     /** 用户原始输入或确认后的提示词文本 */
     rawPrompt: string;
-    /** 提示词编译模式：'raw' 执行预设拼接；'final' 终稿直发不二次叠加预设 */
-    promptMode?: 'raw' | 'final';
-    /** 可选显式继承的 LoRA 列表快照 */
-    explicitLoras?: readonly ResolvedLoraSpec[];
-    /** 'final' 模式下可选保留的原始 rawPrompt（用于再次按当前预设重绘溯源） */
-    originRawPrompt?: string;
-    /** 'final' 模式下可选保留的原始 rawNegativePrompt */
-    originRawNegativePrompt?: string;
     /** 选用的服务提供方类型，未指定时采用配置中心当前激活的提供方 */
     providerType?: ProviderType;
     /** 可选输入底图（图生图或局部重绘使用） */
@@ -481,7 +472,6 @@ export class GenerationOrchestrator {
                 : undefined;
         const resolvedDrawing = this._settingsStore.resolveDrawingPreset(providerType, {
             explicitPresetId: explicitDrawingId,
-            throwOnMissingActive: options.promptMode !== 'final',
         });
         const effectiveDrawingPresetId = resolvedDrawing.presetId;
 
@@ -505,10 +495,6 @@ export class GenerationOrchestrator {
 
         const request = this._promptPipeline.buildGenerationRequest({
             rawPrompt: options.rawPrompt,
-            promptMode: options.promptMode,
-            explicitLoras: options.explicitLoras,
-            originRawPrompt: options.originRawPrompt,
-            originRawNegativePrompt: options.originRawNegativePrompt,
             sourceImage: effectiveSourceImage,
             maskImage: effectiveMaskImage,
             parameters: mergedParamsSnapshot,
@@ -532,6 +518,8 @@ export class GenerationOrchestrator {
             parametersSnapshot: mergedParamsSnapshot,
             resolvedPromptPresetId: request.resolvedPromptPresetId,
             resolvedPromptPresetName: request.resolvedPromptPresetName,
+            resolvedDrawingPresetId: request.resolvedDrawingPresetId ?? effectiveDrawingPresetId,
+            resolvedDrawingPresetName: request.resolvedDrawingPresetName ?? resolvedDrawing.presetName,
             sourceImage: effectiveSourceImage,
             maskImage: effectiveMaskImage,
             createdAt: Date.now(),
@@ -788,6 +776,10 @@ export class GenerationOrchestrator {
                     result.metadata?.resolvedPromptPresetId ?? task.resolvedPromptPresetId,
                 resolvedPromptPresetName:
                     result.metadata?.resolvedPromptPresetName ?? task.resolvedPromptPresetName,
+                resolvedDrawingPresetId:
+                    result.metadata?.resolvedDrawingPresetId ?? task.resolvedDrawingPresetId,
+                resolvedDrawingPresetName:
+                    result.metadata?.resolvedDrawingPresetName ?? task.resolvedDrawingPresetName,
             };
 
             const finalBlob = await ensureImageBlobMetadata({

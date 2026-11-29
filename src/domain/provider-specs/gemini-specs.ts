@@ -9,6 +9,7 @@
 export const GEMINI_OFFICIAL_SERVICE_ID = 'gemini-official';
 export const GEMINI_CUSTOM_SERVICE_ID = 'custom';
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+export const GEMINI_DEFAULT_ASPECT_RATIO = 'auto';
 
 export const GEMINI_ASPECT_RATIOS = [
     '1:1',
@@ -40,6 +41,48 @@ export function buildGeminiImageSizeOptions(
         value: size,
     }));
     return [{ label: '自动', value: 'auto' }, ...sizes];
+}
+
+/** 结合模型能力解析 UI 应显示的等效 Gemini 分辨率档位 */
+export function resolveGeminiEffectiveImageSize(
+    imageSize: unknown,
+    capabilities: GeminiModelCapabilities
+): string {
+    const supported = capabilities.supportedImageSizes;
+    const s = String(imageSize || '');
+    if (s.toLowerCase() === 'auto') {
+        return 'auto';
+    }
+    if (capabilities.allowsDefaultEmptyImageSize) {
+        return supported.includes(s) ? s : 'auto';
+    }
+    if (supported.includes(s)) return s;
+    return supported.includes('1K') ? '1K' : (supported[0] ?? '1K');
+}
+
+/** 切换 Gemini 模型后校验当前分辨率档位，越界时重置回合法默认值 */
+export function reconcileGeminiImageSizeForModel(
+    modelId: string | undefined,
+    imageSize: unknown
+): { imageSize: string } | null {
+    const caps = resolveGeminiModelCapabilities(modelId);
+    if (!caps.supportsImageSize) {
+        return null;
+    }
+    const curSize = String(imageSize || '');
+    if (curSize.toLowerCase() === 'auto') {
+        return null;
+    }
+    if (!curSize && caps.allowsDefaultEmptyImageSize) {
+        return null;
+    }
+    if (!caps.supportedImageSizes.includes(curSize)) {
+        const fallbackSize = caps.supportedImageSizes.includes('1K')
+            ? '1K'
+            : (caps.supportedImageSizes[0] ?? '1K');
+        return { imageSize: fallbackSize };
+    }
+    return null;
 }
 
 export interface GeminiModelCapabilities {

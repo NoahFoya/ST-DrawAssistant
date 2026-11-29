@@ -35,6 +35,35 @@ export type ControlChangeCallback<T> = (value: T) => void | boolean;
 /** 表单右侧控件阶梯宽度预设 */
 export type FormFieldControlWidth = 'auto' | 'w-80' | 'w-120' | 'w-240' | 'w-toggle';
 
+/** 下拉框基础选项定义 */
+export interface SelectOption {
+    value: string;
+    label: string;
+    disabled?: boolean;
+}
+
+/** 下拉框分组选项定义 */
+export interface SelectOptGroup {
+    label: string;
+    options: SelectOption[];
+}
+
+/** 分段选择器选项定义 */
+export interface SegmentedControlOption {
+    value: string;
+    label: string;
+    disabled?: boolean;
+}
+
+/** 按钮样式变体 */
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'icon';
+
+/** 按钮尺寸规格 */
+export type ButtonSize = 'sm' | 'md' | 'lg';
+
+/** 徽标语义色彩变体 */
+export type BadgeVariant = 'primary' | 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+
 /**
  * 纯受控基础控件通用操作句柄接口。
  *

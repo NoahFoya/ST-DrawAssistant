@@ -111,6 +111,35 @@ export function computeAssetDiff(
 }
 
 /**
+ * 校验当前激活预设中的资产（主模型、VAE、CLIP、LoRA）是否存在于资产缓存中。
+ */
+export function validateCurrentPresetAssets(
+    providerType: ProviderType
+): { valid: boolean; missing: string[] } {
+    const pCfg = settingsStore.getProviderConfig<ProviderStoredConfig>(providerType);
+    const activeDrawingId = pCfg?.activeDrawingPresetId;
+    const cache = pCfg?.assetCache;
+
+    if (!activeDrawingId) {
+        return { valid: true, missing: [] };
+    }
+
+    const dp = settingsStore.getPreset<DrawingPresetData>('drawing', activeDrawingId, providerType);
+    const promptPresetsForCheck = resolveEffectivePromptPresetsForValidation(
+        settingsStore,
+        providerType,
+        dp?.data
+    );
+
+    return validatePresetAssets({
+        drawingPreset: dp?.data,
+        promptPresets: promptPresetsForCheck,
+        assetCache: cache,
+        providerType,
+    });
+}
+
+/**
  * 资产同步协同器。
  */
 export class AssetSyncCoordinator {

@@ -723,14 +723,6 @@ export function separatePromptByPipe(input: string): { positive: string; negativ
 export interface BuildPromptOptions {
     /** 用户原始输入或楼层提取文本 */
     rawPrompt: string;
-    /** 提示词编译模式：'raw' 执行预设拼接/宏展开/LoRA触发解析；'final' 直发终稿不二次叠加预设 */
-    promptMode?: 'raw' | 'final';
-    /** 可选显式继承的结构化 LoRA 列表（常用于 'final' 模式原参数复现） */
-    explicitLoras?: readonly ResolvedLoraSpec[];
-    /** 可选保留的源原始正向提示词（用于在 'final' 重绘后仍保留 rawPrompt 溯源） */
-    originRawPrompt?: string;
-    /** 可选保留的源原始负向提示词 */
-    originRawNegativePrompt?: string;
     /** 可选的图生图原图数据（Blob 或 Base64 字符串） */
     sourceImage?: Blob | string;
     /** 可选的局部重绘蒙版遮罩数据（Blob 或 Base64 字符串） */
@@ -756,7 +748,7 @@ export class PromptPipeline {
      * 解析原始提示词、展开素材宏、应用预设并装配 GenerationRequest 请求对象：
      * 1. 过滤干扰标签（思考链、代码块）；
      * 2. 分离正负向提示词；
-     * 3. 解析与展开本地素材库宏 ($名称$ 与 $名称-部位$)；
+     * 3. 解析与展开本地素材库宏 ($ID$ 与 $ID-key1-key2$)；
      * 4. 解析关联的提示词与生图参数预设；
      * 5. 应用预设前缀、后缀与通用负向词；
      * 6. 依据后端能力分流组装 LoRA 词条；
@@ -774,49 +766,24 @@ export class PromptPipeline {
         const normalizeChinesePunctuation = Boolean(currentSettings?.normalizeChinesePunctuation);
         const provider = options.providerType;
         const params = options.parameters || {};
-        const isFinalMode = options.promptMode === 'final';
 
         const supportsNegative = provider
             ? providerRegistry.getProvider(provider)?.supportsNegativePrompt !== false
             : true;
 
-        // 1 & 2. 根据提示词模式解析正负向基础文本：
-        // - 'raw' 模式：清洗思考链/代码块后按顶层 `|` 分离正负向并合并参数负向词；
-        // - 'final' 模式：直收弹窗确认后的终稿正文，不再剥离代码块或按 `|` 拆切。
-        let rawPositive = '';
-        let combinedNegative = '';
-        if (isFinalMode) {
-            rawPositive = typeof options.rawPrompt === 'string' ? options.rawPrompt : '';
-            combinedNegative =
-                supportsNegative && typeof params.negativePrompt === 'string'
-                    ? params.negativePrompt.trim()
-                    : '';
-        } else {
-            const sanitizedRaw = sanitizeMessageText(options.rawPrompt);
-            const { positive: parsedPositive, negative: parsedNegative } =
-                separatePromptByPipe(sanitizedRaw);
-            rawPositive = parsedPositive;
-            const rawNegative = supportsNegative ? parsedNegative : '';
-            const paramNegative =
-                supportsNegative && typeof params.negativePrompt === 'string'
-                    ? params.negativePrompt.trim()
-                    : '';
-            combinedNegative = [rawNegative, paramNegative].filter(Boolean).join(', ');
-        }
+        // 1 & 2. 统一按单一 raw 管线清洗思考链/代码块并按顶层 `|` 分离正负向提示词
+        const sanitizedRaw = sanitizeMessageText(options.rawPrompt);
+        const { positive: rawPositive, negative: parsedNegative } =
+            separatePromptByPipe(sanitizedRaw);
+        const rawNegative = supportsNegative ? parsedNegative : '';
+        const paramNegative =
+            supportsNegative && typeof params.negativePrompt === 'string'
+                ? params.negativePrompt.trim()
+                : '';
+        const combinedNegative = [rawNegative, paramNegative].filter(Boolean).join(', ');
 
-        const rawPositiveInput =
-            isFinalMode &&
-            typeof options.originRawPrompt === 'string' &&
-            options.originRawPrompt.trim()
-                ? options.originRawPrompt.trim()
-                : rawPositive.trim();
-        const rawNegativeInput =
-            isFinalMode &&
-            supportsNegative &&
-            typeof options.originRawNegativePrompt === 'string' &&
-            options.originRawNegativePrompt.trim()
-                ? options.originRawNegativePrompt.trim()
-                : combinedNegative.trim();
+        const rawPositiveInput = rawPositive.trim();
+        const rawNegativeInput = combinedNegative.trim();
 
         // 3. 展开本地素材库宏 ($ID$ / $ID-key1-key2$)
         let positive = rawPositive;
@@ -840,15 +807,18 @@ export class PromptPipeline {
         // 保留仅包含当次生图正文与素材宏展开的快照，供关键词触发 LoRA 判定（不纳入预设自身前后缀）
         const macroExpandedPositive = positive;
 
-        // 4. 解析关联的生图参数预设与提示词预设（'final' 模式跳过提示词预设双拼，仅保留必要参数/语法参考）
+        // 4. 解析关联的生图参数预设与提示词预设（显式传入 promptPresetId='' 表示确定不绑预设，不回退默认生图预设）
         let promptPreset: PromptPresetData | undefined;
         let drawingPreset: DrawingPresetData | undefined;
+        let resolvedDrawingPresetId: string | undefined;
+        let resolvedDrawingPresetName: string | undefined;
         let resolvedPromptPresetId: string | undefined;
         let resolvedPromptPresetName: string | undefined;
+        const hasExplicitPromptPreset =
+            Object.prototype.hasOwnProperty.call(params, 'promptPresetId') &&
+            params.promptPresetId !== undefined;
         let promptPresetId =
-            !isFinalMode &&
-            typeof params.promptPresetId === 'string' &&
-            params.promptPresetId.trim()
+            typeof params.promptPresetId === 'string' && params.promptPresetId.trim()
                 ? params.promptPresetId.trim()
                 : undefined;
         if (provider) {
@@ -858,14 +828,15 @@ export class PromptPipeline {
                     : undefined;
             const resolved = this._settingsStore.resolveDrawingPreset<DrawingPresetData>(provider, {
                 explicitPresetId: explicitDrawingId,
-                throwOnMissingActive: !isFinalMode,
             });
             drawingPreset = resolved.preset;
-            if (!isFinalMode && !promptPresetId) {
+            resolvedDrawingPresetId = resolved.presetId;
+            resolvedDrawingPresetName = resolved.presetName;
+            if (!hasExplicitPromptPreset && !promptPresetId) {
                 promptPresetId = drawingPreset?.promptPresetId;
             }
         }
-        if (!isFinalMode && promptPresetId === PROMPT_POLLING_PRESET_ID) {
+        if (promptPresetId === PROMPT_POLLING_PRESET_ID) {
             if (!provider) {
                 throw new Error('使用提示词轮询时必须指定生图后端 (provider)');
             }
@@ -892,7 +863,7 @@ export class PromptPipeline {
             promptPreset = chosen.data;
             resolvedPromptPresetId = chosen.id;
             resolvedPromptPresetName = chosen.name;
-        } else if (!isFinalMode && promptPresetId) {
+        } else if (promptPresetId) {
             const pp = this._settingsStore.getPreset<PromptPresetData>('prompts', promptPresetId, provider);
             if (!pp) {
                 throw new Error(`关联的提示词预设已失效或不存在 (ID: ${promptPresetId})，请重新选择预设`);
@@ -902,11 +873,8 @@ export class PromptPipeline {
             resolvedPromptPresetName = pp.name;
         }
 
-        // 5. 应用提示词预设（'final' 模式下跳过前后缀拼接，优先继承显式传递的 LoRA 快照）
-        let resolvedLoras: ResolvedLoraSpec[] =
-            isFinalMode && Array.isArray(options.explicitLoras) && supportsLoraSyntax(provider)
-                ? [...options.explicitLoras]
-                : [];
+        // 5. 应用提示词预设与关键词触发 LoRA
+        let resolvedLoras: ResolvedLoraSpec[] = [];
         if (promptPreset) {
             const prefix = applyMaterialMacros((promptPreset.positivePrefix || '').trim());
             const suffix = applyMaterialMacros((promptPreset.positiveSuffix || '').trim());
@@ -969,14 +937,14 @@ export class PromptPipeline {
             }
         }
 
-        // 9. 统一规整文本：'raw' 模式按独立开关规整；'final' 模式完整保留终稿措辞顺序，仅做首尾空白裁剪
+        // 9. 按独立开关统一规整文本
         const cleanOptions: CleanPromptOptions = {
             deduplicate: shouldDeduplicate,
             cleanPunctuation: shouldCleanPunctuation,
             normalizeChinesePunctuation,
         };
-        const cleanPositive = isFinalMode ? positive.trim() : cleanPromptText(positive, cleanOptions);
-        const cleanNegative = isFinalMode ? negative.trim() : cleanPromptText(negative, cleanOptions);
+        const cleanPositive = cleanPromptText(positive, cleanOptions);
+        const cleanNegative = cleanPromptText(negative, cleanOptions);
 
         return {
             prompt: cleanPositive,
@@ -988,6 +956,8 @@ export class PromptPipeline {
             maskImage: options.maskImage ?? (params.maskImage as Blob | string | undefined),
             resolvedPromptPresetId,
             resolvedPromptPresetName,
+            resolvedDrawingPresetId,
+            resolvedDrawingPresetName,
             parameters: options.parameters,
         };
     }

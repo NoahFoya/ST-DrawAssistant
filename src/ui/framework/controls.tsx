@@ -8,14 +8,27 @@
 
 import { render, type ComponentChildren } from 'preact';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'preact/hooks';
-import type { FormFieldControlWidth } from '../types';
-import type { SelectOption, SelectOptGroup } from '../components/select';
-import type { SegmentedControlOption } from '../components/segmented-control';
-import type { ButtonVariant, ButtonSize } from '../components/button';
-import type { BadgeVariant } from '../components/badge';
+import type {
+    BadgeVariant,
+    ButtonSize,
+    ButtonVariant,
+    FormFieldControlWidth,
+    SegmentedControlOption,
+    SelectOptGroup,
+    SelectOption,
+} from '../types';
 import { renderIcon } from '../components/icons';
 import { overlayStack } from './overlay-stack';
 import { computeAnchoredPosition, getViewportRect } from '../layout/viewport';
+
+export type {
+    BadgeVariant,
+    ButtonSize,
+    ButtonVariant,
+    SegmentedControlOption,
+    SelectOptGroup,
+    SelectOption,
+};
 
 // 1. 通用卡片容器组件 (CardView)
 
@@ -369,7 +382,7 @@ export function NumberInputControl(props: NumberInputControlProps) {
         }
         setRawInput(null);
         setIsInvalid(false);
-    }, [props.value]);
+    }, [props.value, min, max, precision]);
 
     const applyRawNumberInput = (nextRaw: string, syncRawState: boolean): void => {
         if (syncRawState) {
@@ -673,7 +686,17 @@ export interface SegmentedControlViewProps {
 }
 
 export function SegmentedControlView(props: SegmentedControlViewProps) {
+    const groupRef = useRef<HTMLDivElement | null>(null);
     const currentVal = props.value ?? props.options[0]?.value ?? '';
+    const enabledValues = props.options
+        .filter((opt) => !opt.disabled)
+        .map((opt) => opt.value);
+    const focusableValue = props.disabled
+        ? undefined
+        : enabledValues.includes(currentVal)
+          ? currentVal
+          : enabledValues[0];
+
     const classes = [
         'da-segmented',
         props.size ? `da-segmented--${props.size}` : '',
@@ -684,8 +707,46 @@ export function SegmentedControlView(props: SegmentedControlViewProps) {
         .filter(Boolean)
         .join(' ');
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+        if (props.disabled || enabledValues.length === 0) return;
+
+        const activeIdx = enabledValues.indexOf(currentVal);
+        const curIdx = activeIdx >= 0 ? activeIdx : 0;
+        let targetValue: string | undefined;
+
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            targetValue = enabledValues[(curIdx + 1) % enabledValues.length];
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            targetValue =
+                enabledValues[(curIdx - 1 + enabledValues.length) % enabledValues.length];
+        } else if (e.key === 'Home') {
+            targetValue = enabledValues[0];
+        } else if (e.key === 'End') {
+            targetValue = enabledValues[enabledValues.length - 1];
+        } else {
+            return;
+        }
+
+        e.preventDefault();
+        if (targetValue === undefined) return;
+
+        if (targetValue !== currentVal) {
+            props.onChange?.(targetValue);
+        }
+        const buttons = groupRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+        const targetBtn = buttons
+            ? Array.from(buttons).find((btn) => btn.getAttribute('data-value') === targetValue)
+            : undefined;
+        targetBtn?.focus();
+    };
+
     return (
-        <div className={classes} role="radiogroup">
+        <div
+            ref={groupRef}
+            className={classes}
+            role="radiogroup"
+            onKeyDown={handleKeyDown}
+        >
             {props.options.map((opt) => {
                 const isChecked = opt.value === currentVal;
                 const isItemDisabled = Boolean(props.disabled || opt.disabled);
@@ -704,6 +765,7 @@ export function SegmentedControlView(props: SegmentedControlViewProps) {
                         role="radio"
                         data-value={opt.value}
                         aria-checked={isChecked ? 'true' : 'false'}
+                        tabIndex={opt.value === focusableValue ? 0 : -1}
                         disabled={isItemDisabled}
                         className={itemClasses}
                         onClick={() => {

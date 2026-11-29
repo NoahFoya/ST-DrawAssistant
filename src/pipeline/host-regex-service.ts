@@ -386,7 +386,7 @@ export class HostRegexService {
         if (changed) {
             extSettings.regex = list;
             logger.debug(
-                `[HostRegexService] 已同步酒馆全局正则 (思考显示: ${settings.thinkingDisplayMode || 'show'}, 清理历史思考: ${Boolean(settings.cleanHistoryThinking)}, 清理历史标记: ${Boolean(settings.cleanHistoryMarkup)})`
+                `[HostRegexService] 已同步酒馆全局正则 (思考显示: ${settings.thinkingDisplayMode || 'collapse'}, 清理历史思考: ${Boolean(settings.cleanHistoryThinking)}, 清理历史标记: ${Boolean(settings.cleanHistoryMarkup)})`
             );
             try {
                 hostContext.saveSettingsDebounced?.();

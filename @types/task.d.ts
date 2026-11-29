@@ -57,6 +57,10 @@ export interface DrawingTask {
     readonly resolvedPromptPresetId?: string;
     /** 实际解析命中的提示词预设名称 */
     readonly resolvedPromptPresetName?: string;
+    /** 实际解析命中的生图参数预设 ID */
+    readonly resolvedDrawingPresetId?: string;
+    /** 实际解析命中的生图参数预设名称 */
+    readonly resolvedDrawingPresetName?: string;
     /** 源图像参考输入（图生图 / 局部重绘） */
     sourceImage?: Blob | string;
     /** 蒙版图像输入（局部重绘） */

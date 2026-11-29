@@ -403,7 +403,6 @@ export abstract class BaseGenerationProvider implements GenerationProvider {
 
         return this._settingsStore?.resolveDrawingPreset?.<T>(this.providerType, {
             explicitPresetId: paramPresetId,
-            throwOnMissingActive: true,
         }).preset;
     }
 }

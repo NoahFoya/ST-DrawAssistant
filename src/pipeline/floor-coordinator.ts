@@ -12,23 +12,19 @@
 import type {
     CharacterExtractionConfig,
     ChatMessage,
-    DrawingPresetData,
     DrawingSlotEntry,
     DrawingTask,
-    ProviderStoredConfig,
     ProviderType,
-    ResolvedLoraSpec,
     SillyTavernContext,
     SlotMountTarget,
 } from '@types';
 import { getHostContext } from '../host';
 import { settingsStore } from '../store/settings-store';
-import { validatePresetAssets } from '../util/asset-matcher';
 import { logger } from '../util/logger';
 import { extractArchivesFromText, type ExtractedArchiveItem } from './archive-extractor';
 import { generationOrchestrator, type SubmitTaskOptions } from './generation-orchestrator';
 import { resolveActiveMaterialExtractionConfig } from './material-definitions';
-import { promptPipeline, resolveEffectivePromptPresetsForValidation } from './prompt-pipeline';
+import { promptPipeline } from './prompt-pipeline';
 import { sessionLifecycle } from './session-lifecycle';
 
 export type ExtractedFloorCommand = ReturnType<typeof promptPipeline.extractCommands>[number];
@@ -63,35 +59,6 @@ export function matchesFloorSlotScope(
     }
     const prefix = key.slice(0, lastColon + 1);
     return prefix === `${chatId}${suffix}`;
-}
-
-/**
- * 校验当前激活预设中的资产（主模型、VAE、CLIP、LoRA）是否存在于资产缓存中。
- */
-export function validateCurrentPresetAssets(
-    providerType: ProviderType
-): { valid: boolean; missing: string[] } {
-    const pCfg = settingsStore.getProviderConfig<ProviderStoredConfig>(providerType);
-    const activeDrawingId = pCfg?.activeDrawingPresetId;
-    const cache = pCfg?.assetCache;
-
-    if (!activeDrawingId) {
-        return { valid: true, missing: [] };
-    }
-
-    const dp = settingsStore.getPreset<DrawingPresetData>('drawing', activeDrawingId, providerType);
-    const promptPresetsForCheck = resolveEffectivePromptPresetsForValidation(
-        settingsStore,
-        providerType,
-        dp?.data
-    );
-
-    return validatePresetAssets({
-        drawingPreset: dp?.data,
-        promptPresets: promptPresetsForCheck,
-        assetCache: cache,
-        providerType,
-    });
 }
 
 /** 判断指定楼层是否为当前会话中的最新一条非用户（AI）消息 */
@@ -644,11 +611,7 @@ export class FloorCoordinator {
         rawPrompt: string;
         negativePrompt?: string;
         providerType?: ProviderType;
-        promptMode?: 'raw' | 'final';
-        explicitLoras?: readonly ResolvedLoraSpec[];
         sourceImageId?: string;
-        originRawPrompt?: string;
-        originRawNegativePrompt?: string;
         extraParams?: Record<string, unknown>;
     }): Promise<{ taskId: string; status: string | undefined }> {
         const resolvedProvider =
@@ -666,11 +629,7 @@ export class FloorCoordinator {
         const submitOptions: SubmitTaskOptions = {
             destination: 'floor',
             rawPrompt: options.rawPrompt,
-            promptMode: options.promptMode,
-            explicitLoras: options.explicitLoras,
             sourceImageId: options.sourceImageId,
-            originRawPrompt: options.originRawPrompt,
-            originRawNegativePrompt: options.originRawNegativePrompt,
             sourceImage: rawSourceImage as Blob | string | undefined,
             maskImage: rawMaskImage as Blob | string | undefined,
             providerType: resolvedProvider,
@@ -687,13 +646,6 @@ export class FloorCoordinator {
             logger.error(`[FloorCoordinator] 任务提交失败: ${errMessage}`);
             throw err;
         }
-    }
-
-    /** 校验当前激活预设中引用的模型资产是否在缓存中齐备 */
-    public validateCurrentPresetAssets(
-        providerType: ProviderType
-    ): { valid: boolean; missing: string[] } {
-        return validateCurrentPresetAssets(providerType);
     }
 
     /** 取消指定插槽的在途生图任务 */

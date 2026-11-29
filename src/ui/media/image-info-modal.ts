@@ -14,7 +14,12 @@ import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
 import { Toast } from '../feedback/toast';
 import { providerRegistry } from '../../provider/registry';
 import { imageStorage } from '../../store/image-storage';
-import { copyTextToClipboard, downloadImageAsset } from '../../util/browser-io';
+import {
+    copyTextToClipboard,
+    createBlobObjectUrl,
+    downloadImageAsset,
+    revokeBlobObjectUrl,
+} from '../../util/browser-io';
 import { DEFAULT_LORA_WEIGHTS } from '../../domain/lora/lora-syntax';
 import { logger } from '../../util/logger';
 
@@ -59,6 +64,8 @@ const NON_REUSABLE_META_KEYS = new Set([
     'remotePath',
     'resolvedPromptPresetId',
     'resolvedPromptPresetName',
+    'resolvedDrawingPresetId',
+    'resolvedDrawingPresetName',
 ]);
 
 /** 已归类映射的已知元数据字段 */
@@ -252,7 +259,8 @@ export class ImageInfoModal implements Disposable {
                     if (!this.isOpenState || this.openGeneration !== capturedGen || !blob || blob.size === 0) {
                         return;
                     }
-                    const fallbackUrl = URL.createObjectURL(blob);
+                    const fallbackUrl = createBlobObjectUrl(blob);
+                    if (!fallbackUrl) return;
                     this.allocatedFallbackUrls.push(fallbackUrl);
                     activeImageUrl = fallbackUrl;
                     imgEl.src = fallbackUrl;
@@ -445,6 +453,11 @@ export class ImageInfoModal implements Disposable {
             pushIfPresent(modelEntries, 'LoRA 模型', formattedLoras, { wide: true });
         }
         pushIfPresent(modelEntries, '工作流模板', metadata.workflowId);
+        pushIfPresent(
+            modelEntries,
+            '生图预设',
+            metadata.resolvedDrawingPresetName || metadata.resolvedDrawingPresetId
+        );
         pushIfPresent(
             modelEntries,
             '提示词预设',
@@ -704,11 +717,7 @@ export class ImageInfoModal implements Disposable {
         this.unbindBackdrop = undefined;
         overlayStack.remove('image-info-modal');
         for (const fallbackUrl of this.allocatedFallbackUrls) {
-            try {
-                URL.revokeObjectURL(fallbackUrl);
-            } catch {
-                // 忽略回收异常
-            }
+            revokeBlobObjectUrl(fallbackUrl);
         }
         this.allocatedFallbackUrls = [];
         if (this.backdropEl && this.backdropEl.parentNode) {
