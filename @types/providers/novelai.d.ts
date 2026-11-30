@@ -7,8 +7,8 @@
 
 import type { ProviderAssetCache } from '../provider';
 
-/** NovelAI 服务商标识：官方服务或用户自填地址的第三方接口 */
-export type NovelAIServiceId = 'novelai-official' | 'custom';
+/** NovelAI 服务商标识：官方服务、官方反代或用户自填地址的第三方中转接口 */
+export type NovelAIServiceId = 'novelai-official' | 'novelai-proxy' | 'custom';
 
 /** 单个服务商独立保存的连接信息与模型缓存 */
 interface NovelAIServiceProfile {

@@ -4,6 +4,21 @@
 
 ---
 
+## [1.6.3] - 2026-12-01
+
+### 新增特性
+- **NovelAI 官方反代独立档位与协议隔离**：新增 `NOVELAI_PROXY_SERVICE_ID` (`'novelai-proxy'`，「NovelAI 反代」)，将 [service-profiles.ts](./src/domain/provider-specs/service-profiles.ts) 中的 NovelAI 服务配置拆分为「NovelAI 官方」（`novelai-official`）、「NovelAI 反代」（`novelai-proxy`）与「第三方中转」（`custom`）三档并独立暂存密钥、地址与缓存；[novelai-provider.ts](./src/provider/novelai/novelai-provider.ts) 中 `novelai-official` 与 `novelai-proxy` 严格仅携带 `Authorization: Bearer` 请求头与解包 ZIP（404 连通性探针仅补全 `/ai/generate-image`），仅 `custom` 额外在请求体附带 `token` 并兼容 JSON / 图像直出响应。
+- **NovelAI V4+ `[Base]` / `[Char]` 多角色分块生图**：[novelai-specs.ts](./src/domain/provider-specs/novelai-specs.ts) 新增 `parseNovelAISlotBlocks()`；[prompt-pipeline.ts](./src/pipeline/prompt-pipeline.ts) 输出结构化 `promptSegments`（`prefix` / `body` / `suffix`）并经 [generation-orchestrator.ts](./src/pipeline/generation-orchestrator.ts) 传给 `NovelAIProvider`，V4 / V4.5 / V5 仅将预设前后缀并入 `v4_prompt.caption.base_caption` 并为各 `[Char]` 独立组装 `char_captions` 与 `characterPrompts`，V3 模型自动按顺序展平为单串，并将整理后的 `[Base]` / `[Char]` 分块结构写入 `metadata.prompt`。
+
+### 变更与重构
+- **提示词无损跨段去重与智能换行拼接**：重构 [prompt-pipeline.ts](./src/pipeline/prompt-pipeline.ts) 的 `cleanPrompt` 行为，新增 `collectAsciiDedupeTags()` 与 `filterPresetDuplicateTags()`，仅剔除 `positivePrefix`、`positiveSuffix` 与预设负向词中已在用户原提示词（或前置片段）出现过的纯 ASCII 短标签，完整保留用户原提示词中的多角色重复标签（并在 NovelAI V4+ `[Base]`/`[Char]` 分块模式下仅比对 `[Base]` 防止误删全局提示词）；[markup-parser.ts](./src/domain/prompt/markup-parser.ts) 的 `joinPromptSegment()` 在句末标点衔接多行自然语言时自动以 `\n` 换行拼接，防止画风前缀混入首行角色说明。
+- **四通道预设体系重写与引导文案同步**：重写 [prompt-channels.json](./config/presets/prompt-channels.json) 中的四套故事插画预设（`prompt_story_standard`、`prompt_story_novelai`、`prompt_story_natural`、`prompt_story_natural_zh`）、素材创作（`prompt_character_standard`）与宏指令（`mat_db_macro`），统一英文/中文自然语言第一部分角色说明行写法、补充 NovelAI 多角色 `source#`/`target#`/`mutual#` 指向标记与 `-1::特征::` 抑制示例并同步 [vocab-guidance.json](./config/presets/vocab-guidance.json)；更新 [general-tab.tsx](./src/ui/views/general-tab.tsx)、[novelai-tab.tsx](./src/ui/views/novelai-tab.tsx) 与 [onboarding-guide-modal.tsx](./src/ui/modal/onboarding-guide-modal.tsx) 的开关提示、三档服务说明及宏写入指引，并移除 [prompt-injector.ts](./src/pipeline/prompt-injector.ts) 废弃正则 `PURE_ASCII_TOKEN_RE` 残留。
+
+### 问题修复
+- **元数据弹窗多行提示词显示与预设格式修正**：为 [image-info.css](./styles/features/image-info.css) `.da-inspect-prompt-text` 补充 `white-space: pre-wrap;`，修复 NovelAI `[Base]`/`[Char]` 分块与两段式自然语言多行提示词在生图信息弹窗中换行折叠的问题；清理 `prompt_story_novelai` 示例前多余空行，并更新源码注释、文档与对应单测断言。
+
+---
+
 ## [1.6.2] - 2026-11-30
 
 ### 新增特性

@@ -3,11 +3,12 @@
  *
  * @remarks
  * 负责从原始输入指令中提取正负向提示词、剥离思考链与代码块干扰、
- * 按配置整理连续重复标点/空行并执行纯英文逗号标签去重，构建 GenerationRequest 请求对象。
+ * 按配置整理连续重复标点/空行并执行跨段无损去重（保留原提示词不改动），构建含 promptSegments 的 GenerationRequest 请求对象。
  */
 
 import type {
     GenerationRequest,
+    PromptSegments,
     ProviderType,
     PresetItem,
     PromptPresetData,
@@ -21,7 +22,9 @@ import {
     DEFAULT_PROMPT_END_TAG,
     DEFAULT_PROMPT_START_TAG,
     extractPairedTagBlocks,
+    joinPromptSegment,
     normalizePresetNameKey,
+    parseNovelAISlotBlocks,
     resolveNovelAIModelFamily,
     resolveNovelAIModelName,
     resolvePromptTagPair,
@@ -344,13 +347,23 @@ export function mergeNegativePrompts(
                   normalizeChinesePunctuation,
               }
             : deduplicateOrOptions;
-    const p1 = (presetNegative ?? '').trim();
-    const p2 = (userNegative ?? '').trim();
+    const baseOptions: CleanPromptOptions = {
+        ...cleanOptions,
+        deduplicate: false,
+    };
+    const p1 = cleanPromptText(presetNegative ?? '', baseOptions);
+    const p2 = cleanPromptText(userNegative ?? '', baseOptions);
     if (!p1 && !p2) return '';
-    if (!p1) return cleanPromptText(p2, cleanOptions);
-    if (!p2) return cleanPromptText(p1, cleanOptions);
+    if (!p1) return p2;
+    if (!p2) return p1;
 
-    return cleanPromptText(joinPromptSegment(p1, p2), cleanOptions);
+    // 负向去重仅从预设负向词 (p1) 剔除与用户/原负向词 (p2) 重叠的词元，保留 p2 自身原貌
+    const filteredPresetNeg = cleanOptions.deduplicate
+        ? filterPresetDuplicateTags(p1, collectAsciiDedupeTags(p2))
+        : p1;
+    if (!filteredPresetNeg) return p2;
+
+    return joinPromptSegment(filteredPresetNeg, p2);
 }
 
 /**
@@ -436,27 +449,91 @@ function getAsciiTagDedupeKey(token: string): string | null {
         return null;
     }
 
-    const isLoraTag = /^<(?:lora|wlr):/i.test(token) && token.endsWith('>');
-    if (isLoraTag) {
-        return token.replace(/\\/g, '/').toLowerCase();
+    const trimmed = token.trim();
+    // 保留 NovelAI 多角色区块标头，防止误作为常规标签参与跨段或段内去重
+    if (/^\[(?:base|char)\]$/i.test(trimmed)) {
+        return null;
     }
-    if (token.startsWith('<') && token.endsWith('>')) {
-        return token;
+
+    const isLoraTag = /^<(?:lora|wlr):/i.test(trimmed) && trimmed.endsWith('>');
+    if (isLoraTag) {
+        return trimmed.replace(/\\/g, '/').toLowerCase();
+    }
+    if (trimmed.startsWith('<') && trimmed.endsWith('>')) {
+        return trimmed;
     }
 
     // 保留 NovelAI 复合权重容器（含内部逗号）以及句末带句读符号的自然语言完整分句
-    if (token.includes('::') && token.includes(',')) {
+    if (trimmed.includes('::') && trimmed.includes(',')) {
         return null;
     }
-    if (/[.!?;]$/.test(token) && !/[>)]$/.test(token) && !token.endsWith('::')) {
+    if (/[.!?;]$/.test(trimmed) && !/[>)]$/.test(trimmed) && !trimmed.endsWith('::')) {
         return null;
     }
 
-    const wordCount = token.trim().split(/\s+/).length;
+    const wordCount = trimmed.split(/\s+/).length;
     if (wordCount > 5) {
         return null;
     }
-    return token.toLowerCase();
+    return trimmed.toLowerCase();
+}
+
+/**
+ * 从只读基准文本（原正向或原负向提示词）中提取 ASCII 短标签去重键集合。
+ * 绝不修改基准文本自身，确保多角色隔离标签与用户重复写法完整保留。
+ */
+function collectAsciiDedupeTags(text: string): Set<string> {
+    const tags = new Set<string>();
+    if (!text) {
+        return tags;
+    }
+    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        for (const token of splitTopLevelTags(line, false)) {
+            const key = getAsciiTagDedupeKey(token);
+            if (key !== null) {
+                tags.add(key);
+            }
+        }
+    }
+    return tags;
+}
+
+/**
+ * 仅从提示词预设片段中剔除已存在于只读基准集合的重叠短标签；
+ * 保留预设自身的原有内部写法（如重复强调大括号、复合权重块与自然语言整句）。
+ */
+function filterPresetDuplicateTags(presetText: string, referenceTags: ReadonlySet<string>): string {
+    if (!presetText || referenceTags.size === 0) {
+        return presetText;
+    }
+    const lines = presetText.replace(/\r\n?/g, '\n').split('\n');
+    const keptEntries: Array<{ text: string; hadTrailingComma: boolean }> = [];
+
+    for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const hadTrailingComma = line.endsWith(',');
+        const tokens = splitTopLevelTags(line, false).filter((token) => {
+            if (!token) return false;
+            const key = getAsciiTagDedupeKey(token);
+            return key === null || !referenceTags.has(key);
+        });
+        if (tokens.length === 0) continue;
+        keptEntries.push({
+            text: tokens.join(', '),
+            hadTrailingComma,
+        });
+    }
+
+    return keptEntries
+        .map((entry, idx) =>
+            idx < keptEntries.length - 1 && entry.hadTrailingComma ? `${entry.text},` : entry.text
+        )
+        .join('\n')
+        .trim();
 }
 
 /** 提示词清理与标点整理选项 */
@@ -573,18 +650,9 @@ export function cleanPromptText(
 }
 
 /**
- * 统一提示词片段拼接：若前段以中英文句末/分句标点结尾则直接空格连接，否则补英文逗号后连接。
+ * 统一提示词片段拼接（具体实现位于领域层并在此保持对外导出兼容）。
  */
-export function joinPromptSegment(head: string, tail: string): string {
-    const a = head.trim();
-    const b = tail.trim();
-    if (!a) return b;
-    if (!b) return a;
-    if (/[.,;:!?\n，。、；：！？…—]$/.test(a) || /(?<=[.,!?。！？])['"”’]$/.test(a)) {
-        return `${a} ${b}`;
-    }
-    return `${a}, ${b}`;
-}
+export { joinPromptSegment };
 
 /** 楼层中提取出的生图指令描述 */
 export interface ExtractedDrawingCommand {
@@ -744,14 +812,13 @@ export class PromptPipeline {
     /**
      * 解析原始提示词、展开素材宏、应用预设并装配 GenerationRequest 请求对象：
      * 1. 过滤干扰标签（思考链、代码块）；
-     * 2. 分离正负向提示词；
-     * 3. 解析与展开本地素材库宏 ($ID$ 与 $ID-key1-key2$)；
-     * 4. 解析关联的提示词与生图参数预设；
-     * 5. 应用预设前缀、后缀与通用负向词；
-     * 6. 依据后端能力分流组装 LoRA 词条；
-     * 7. NovelAI 权重括号语法转换；
-     * 8. 剥离不支持后端的残留 LoRA 标签；
-     * 9. 按独立开关规整文本（纯英文逗号标签去重、多余标点与空行清理、中文标点转换）。
+     * 2. 按服务能力分离正负向提示词；
+     * 3. 展开本地素材库宏 ($ID$ / $ID-key1-key2$)；
+     * 4. 解析关联的生图参数预设与提示词预设（含轮询池）；
+     * 5. 提取预设前后缀与负向词，并解析关键词触发 LoRA 列表；
+     * 6. 若为 NovelAI，按模型族转换权重语法；
+     * 7. 对不支持 LoRA 语法的后端剥离残留 `<lora:...>` / `<wlr:...>`；
+     * 8. 先分别整理各片段标点与空行，再执行跨段无损去重（仅剔除预设前后缀与预设负向中已在原提示词出现的 ASCII 短标签；NovelAI V4+ `[Base]`/`[Char]` 分块时前后缀仅比对 `[Base]`，原提示词自身完全保留）并输出独立 `promptSegments`。
      *
      * @param options 处理配置项
      * @returns 装配好的生图请求对象
@@ -768,10 +835,11 @@ export class PromptPipeline {
             ? providerRegistry.getProvider(provider)?.supportsNegativePrompt !== false
             : true;
 
-        // 1 & 2. 统一按单一 raw 管线清洗思考链/代码块并按顶层 `|` 分离正负向提示词
+        // 1 & 2. 统一按单一 raw 管线清洗思考链/代码块；仅在服务支持负向提示词时按顶层 `|` 分离正负向
         const sanitizedRaw = sanitizeMessageText(options.rawPrompt);
-        const { positive: rawPositive, negative: parsedNegative } =
-            separatePromptByPipe(sanitizedRaw);
+        const { positive: rawPositive, negative: parsedNegative } = supportsNegative
+            ? separatePromptByPipe(sanitizedRaw)
+            : { positive: sanitizedRaw.trim(), negative: '' };
         const rawNegative = supportsNegative ? parsedNegative : '';
         const paramNegative =
             supportsNegative && typeof params.negativePrompt === 'string'
@@ -872,14 +940,18 @@ export class PromptPipeline {
 
         // 5. 应用提示词预设与关键词触发 LoRA
         let resolvedLoras: ResolvedLoraSpec[] = [];
-        if (promptPreset) {
-            const prefix = applyMaterialMacros((promptPreset.positivePrefix || '').trim());
-            const suffix = applyMaterialMacros((promptPreset.positiveSuffix || '').trim());
-            const defaultNeg = applyMaterialMacros((promptPreset.negativePrompt || '').trim());
+        let presetPrefix = '';
+        let positiveBody = positive;
+        let presetSuffix = '';
+        let presetDefaultNeg = '';
+        let userNegative = supportsNegative ? negative : '';
 
-            if (prefix) {
-                positive = joinPromptSegment(prefix, positive);
-            }
+        if (promptPreset) {
+            presetPrefix = applyMaterialMacros((promptPreset.positivePrefix || '').trim());
+            presetSuffix = applyMaterialMacros((promptPreset.positiveSuffix || '').trim());
+            presetDefaultNeg = supportsNegative
+                ? applyMaterialMacros((promptPreset.negativePrompt || '').trim())
+                : '';
 
             // 6. 对支持 LoRA 的后端（SD-WebUI / ComfyUI）筛选当次触发的结构化 LoRA 列表，交由各 Provider 按实际工作流/协议转译
             if (Array.isArray(promptPreset.loras) && promptPreset.loras.length > 0 && supportsLoraSyntax(provider)) {
@@ -889,17 +961,6 @@ export class PromptPipeline {
                     macroExpandedPositive
                 );
             }
-
-            if (suffix) {
-                positive = joinPromptSegment(positive, suffix);
-            }
-            if (supportsNegative && defaultNeg) {
-                negative = mergeNegativePrompts(defaultNeg, negative, {
-                    deduplicate: shouldDeduplicate,
-                    cleanPunctuation: shouldCleanPunctuation,
-                    normalizeChinesePunctuation,
-                });
-            }
         }
 
         if (allUnresolvedMacros.length > 0) {
@@ -907,47 +968,120 @@ export class PromptPipeline {
             logger.warn(`未找到角色/服装宏定义：${uniqueUnresolved.map((m) => `$${m}$`).join(', ')}`);
         }
 
-        // 7. 若为 NovelAI，按模型族转换权重语法（V4/V4.5/V5 默认转为原生 weight::tag::；V3 兼容转为 {}/[]）
+        // 7. 若为 NovelAI，按模型族分片段转换权重语法（V4/V4.5/V5 默认转为原生 weight::tag::；V3 兼容转为 {}/[]）
         if (provider === 'novelai') {
             const enableConvertSyntax = (params.convertSyntax ?? drawingPreset?.convertSyntax) !== false;
             if (enableConvertSyntax) {
                 const resolvedModel = resolveNovelAIModelName(params, drawingPreset);
                 const modelFamily = resolveNovelAIModelFamily(resolvedModel);
-                positive = convertNovelAIWeightSyntax(positive, modelFamily);
-                if (negative) {
-                    negative = convertNovelAIWeightSyntax(negative, modelFamily);
-                }
+                if (presetPrefix) presetPrefix = convertNovelAIWeightSyntax(presetPrefix, modelFamily);
+                if (positiveBody) positiveBody = convertNovelAIWeightSyntax(positiveBody, modelFamily);
+                if (presetSuffix) presetSuffix = convertNovelAIWeightSyntax(presetSuffix, modelFamily);
+                if (presetDefaultNeg) presetDefaultNeg = convertNovelAIWeightSyntax(presetDefaultNeg, modelFamily);
+                if (userNegative) userNegative = convertNovelAIWeightSyntax(userNegative, modelFamily);
             }
         }
 
         // 8. 针对不支持 LoRA 的后端（NovelAI、OpenAI、Gemini、Grok），自动剥离残留的手写 <lora:...> 与 <wlr:...> 并显式提醒
         if (provider && !supportsLoraSyntax(provider)) {
-            const sanitized = sanitizeLoraPrompts(positive, negative, {
+            const loraOptions = {
                 allowLora: false,
                 allowWlr: false,
                 sourceLabel: `${provider} 服务`,
                 guidance: '当前绘图服务不支持 LoRA 语法',
-            });
-            positive = sanitized.positivePrompt;
-            if (negative) {
-                negative = sanitized.negativePrompt;
+            };
+            const sanitizedUser = sanitizeLoraPrompts(positiveBody, userNegative, loraOptions);
+            positiveBody = sanitizedUser.positivePrompt;
+            if (userNegative) {
+                userNegative = sanitizedUser.negativePrompt;
+            }
+            const loraTagPattern = /<(?:lora|wlr):/i;
+            if (loraTagPattern.test(presetPrefix)) {
+                presetPrefix = sanitizeLoraPrompts(presetPrefix, undefined, loraOptions).positivePrompt;
+            }
+            if (loraTagPattern.test(presetSuffix)) {
+                presetSuffix = sanitizeLoraPrompts(presetSuffix, undefined, loraOptions).positivePrompt;
+            }
+            if (loraTagPattern.test(presetDefaultNeg)) {
+                presetDefaultNeg = sanitizeLoraPrompts(presetDefaultNeg, undefined, loraOptions).positivePrompt;
             }
         }
 
-        // 9. 按独立开关统一规整文本
-        const cleanOptions: CleanPromptOptions = {
-            deduplicate: shouldDeduplicate,
+        // 9. 先对各独立片段执行标点/空行整理（关闭内部去重，原提示词与预设原有结构均完整保留）
+        const baseCleanOptions: CleanPromptOptions = {
+            deduplicate: false,
             cleanPunctuation: shouldCleanPunctuation,
             normalizeChinesePunctuation,
         };
-        const cleanPositive = cleanPromptText(positive, cleanOptions);
-        const cleanNegative = cleanPromptText(negative, cleanOptions);
+        let cleanPrefix = presetPrefix ? cleanPromptText(presetPrefix, baseCleanOptions) : '';
+        const cleanBody = positiveBody ? cleanPromptText(positiveBody, baseCleanOptions) : '';
+        let cleanSuffix = presetSuffix ? cleanPromptText(presetSuffix, baseCleanOptions) : '';
+        let cleanDefaultNeg = presetDefaultNeg ? cleanPromptText(presetDefaultNeg, baseCleanOptions) : '';
+        const cleanUserNeg = userNegative ? cleanPromptText(userNegative, baseCleanOptions) : '';
+
+        // 10. 跨段去重：仅剔除预设前后缀与预设负向中已在原提示词出现过的 ASCII 短标签，原提示词自身完全只读不改
+        if (shouldDeduplicate) {
+            // NovelAI V4+ 多角色模式下，预设前后缀仅与 [Base] 并入 base_caption，避免误删全局氛围或质量标签
+            let positiveRefText = cleanBody;
+            if (provider === 'novelai') {
+                const novelaiFamily = resolveNovelAIModelFamily(
+                    resolveNovelAIModelName(params, drawingPreset)
+                );
+                if (novelaiFamily !== 'v3') {
+                    const slotBlocks = parseNovelAISlotBlocks(cleanBody);
+                    if (slotBlocks.hasMarkers) {
+                        positiveRefText = slotBlocks.baseCaption;
+                    }
+                }
+            }
+            const bodyTags = collectAsciiDedupeTags(positiveRefText);
+            if (cleanPrefix) {
+                cleanPrefix = filterPresetDuplicateTags(cleanPrefix, bodyTags);
+            }
+            if (cleanSuffix) {
+                const suffixRefs = new Set(bodyTags);
+                for (const tag of collectAsciiDedupeTags(cleanPrefix)) {
+                    suffixRefs.add(tag);
+                }
+                cleanSuffix = filterPresetDuplicateTags(cleanSuffix, suffixRefs);
+            }
+            if (cleanDefaultNeg && cleanUserNeg) {
+                cleanDefaultNeg = filterPresetDuplicateTags(
+                    cleanDefaultNeg,
+                    collectAsciiDedupeTags(cleanUserNeg)
+                );
+            }
+        }
+
+        let cleanPositive = cleanBody;
+        if (cleanPrefix) {
+            cleanPositive = joinPromptSegment(cleanPrefix, cleanPositive);
+        }
+        if (cleanSuffix) {
+            cleanPositive = joinPromptSegment(cleanPositive, cleanSuffix);
+        }
+
+        const cleanNegative = supportsNegative
+            ? cleanDefaultNeg && cleanUserNeg
+                ? joinPromptSegment(cleanDefaultNeg, cleanUserNeg)
+                : cleanDefaultNeg || cleanUserNeg
+            : '';
+
+        const promptSegments: PromptSegments | undefined =
+            cleanPrefix || cleanBody || cleanSuffix
+                ? {
+                      ...(cleanPrefix ? { prefix: cleanPrefix } : {}),
+                      body: cleanBody,
+                      ...(cleanSuffix ? { suffix: cleanSuffix } : {}),
+                  }
+                : undefined;
 
         return {
             prompt: cleanPositive,
             negativePrompt: cleanNegative || undefined,
             rawPrompt: rawPositiveInput,
             rawNegativePrompt: rawNegativeInput || undefined,
+            promptSegments,
             loras: resolvedLoras.length > 0 ? resolvedLoras : undefined,
             sourceImage: options.sourceImage ?? (params.sourceImage as Blob | string | undefined),
             maskImage: options.maskImage ?? (params.maskImage as Blob | string | undefined),

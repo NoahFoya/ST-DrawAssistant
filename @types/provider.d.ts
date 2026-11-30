@@ -107,6 +107,16 @@ export interface ResolvedLoraSpec {
  * 尺寸、步数、采样器、模型及工作流模板等常规超参数由各 Provider 每次生成时从配置中心加载其激活的参数预设；
  * parameters 仅用于指令中极少数的单次覆盖项（如指定种子、局部重绘等），无需传递常规超参数字典。
  */
+/** 供 NovelAI V4+ 等支持独立角色区块的提供方区分前置风格、正文与后置修饰 */
+export interface PromptSegments {
+    /** 已完成宏展开、去重与清洗的前置预设文本 */
+    readonly prefix?: string;
+    /** 已完成宏展开、权重转换与标点清洗的原始正文（可能含 [Base]/[Char] 区块标记） */
+    readonly body: string;
+    /** 已完成宏展开、去重与清洗的后置预设文本 */
+    readonly suffix?: string;
+}
+
 export interface GenerationRequest {
     /** 正向提示词文本（已完成宏展开、预设拼接与语法转换） */
     readonly prompt: string;
@@ -116,6 +126,8 @@ export interface GenerationRequest {
     readonly rawPrompt?: string;
     /** 预设合并与语法转换前的原始负向提示词 */
     readonly rawNegativePrompt?: string;
+    /** 已分段的预处理结果（用于保留前缀/正文/后缀边界，使支持角色独立区块的后端可仅将预设并入主体画面） */
+    readonly promptSegments?: PromptSegments;
     /** 当次命中触发条件的有效 LoRA 结构化列表（由各支持的提供方按各自协议落地） */
     readonly loras?: readonly ResolvedLoraSpec[];
     /** 局部重绘时的底图数据（Blob 二进制流或 Base64 字符串） */

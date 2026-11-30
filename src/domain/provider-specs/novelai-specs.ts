@@ -8,7 +8,10 @@ export const NOVELAI_IMAGE_HOST = 'https://image.novelai.net';
 /** NovelAI 官方服务商标识 */
 export const NOVELAI_OFFICIAL_SERVICE_ID = 'novelai-official';
 
-/** 第三方服务商标识 */
+/** NovelAI 官方反代服务商标识 */
+export const NOVELAI_PROXY_SERVICE_ID = 'novelai-proxy';
+
+/** 第三方中转服务商标识 */
 export const NOVELAI_CUSTOM_SERVICE_ID = 'custom';
 
 /**
@@ -110,4 +113,85 @@ export function resolveNovelAIModelFamily(modelId: string): NovelAIModelFamily {
     if (/(?:^|[-_ v])3(?:[._]5)?(?:$|[-_ ])/.test(id)) return 'v3';
     if (/(?:^|[-_ v])5(?:[._]5)?(?:$|[-_ ])/.test(id)) return 'v5';
     return 'v4';
+}
+
+/** 解析 NovelAI V4+ `[Base]` / `[Char]` 多角色分块后的结构化结果 */
+export interface NovelAISlotBlocks {
+    /** 是否在正文文本中检测到 `[Base]` 或 `[Char]` 区块标记 */
+    readonly hasMarkers: boolean;
+    /** 全局场景与人数等主画面文本（无标记时等于完整 trim 后正文） */
+    readonly baseCaption: string;
+    /** 按声明顺序提取的各独立角色提示词列表（跳过空块） */
+    readonly charCaptions: readonly string[];
+}
+
+const NOVELAI_BLOCK_HEADER_RE = /^\[(base|char)\]\s*:?\s*(.*)$/i;
+
+/**
+ * 解析文本中的 `[Base]` / `[Char]` 区块声明。
+ *
+ * @remarks
+ * - 未出现任何 `[Base]` 或 `[Char]` 行头时返回 `hasMarkers: false`，由上层沿用单串扁平提交通道；
+ * - 同一区块内的多行非空内容按逗号拼接（清理行尾多余逗号），每个 `[Char]` 独立成项，保持各自人物隔离。
+ */
+export function parseNovelAISlotBlocks(text: string): NovelAISlotBlocks {
+    const normalized = (text || '').replace(/\r\n?/g, '\n').trim();
+    if (!normalized) {
+        return { hasMarkers: false, baseCaption: '', charCaptions: [] };
+    }
+
+    const lines = normalized.split('\n');
+    let hasMarkers = false;
+    let currentTarget: 'base' | 'char' = 'base';
+    const baseLines: string[] = [];
+    const charGroups: string[][] = [];
+    let currentCharLines: string[] | null = null;
+
+    const pushLine = (lineContent: string): void => {
+        const cleaned = lineContent.trim().replace(/^,+\s*/, '').replace(/\s*,+$/, '');
+        if (!cleaned) return;
+        if (currentTarget === 'char' && currentCharLines) {
+            currentCharLines.push(cleaned);
+        } else {
+            baseLines.push(cleaned);
+        }
+    };
+
+    for (const rawLine of lines) {
+        const trimmed = rawLine.trim();
+        if (!trimmed) continue;
+        const headerMatch = NOVELAI_BLOCK_HEADER_RE.exec(trimmed);
+        if (headerMatch) {
+            hasMarkers = true;
+            const kind = headerMatch[1].toLowerCase();
+            if (kind === 'base') {
+                currentTarget = 'base';
+                currentCharLines = null;
+            } else {
+                currentTarget = 'char';
+                currentCharLines = [];
+                charGroups.push(currentCharLines);
+            }
+            if (headerMatch[2]) {
+                pushLine(headerMatch[2]);
+            }
+            continue;
+        }
+        pushLine(trimmed);
+    }
+
+    if (!hasMarkers) {
+        return { hasMarkers: false, baseCaption: normalized, charCaptions: [] };
+    }
+
+    const baseCaption = baseLines.join(', ').trim();
+    const charCaptions = charGroups
+        .map((group) => group.join(', ').trim())
+        .filter((caption) => caption.length > 0);
+
+    return {
+        hasMarkers: true,
+        baseCaption,
+        charCaptions,
+    };
 }

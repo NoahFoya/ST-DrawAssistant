@@ -513,6 +513,7 @@ export class GenerationOrchestrator {
             negativePrompt: request.negativePrompt,
             rawPrompt: request.rawPrompt,
             rawNegativePrompt: request.rawNegativePrompt,
+            promptSegments: request.promptSegments,
             loras: request.loras,
             providerType,
             parametersSnapshot: mergedParamsSnapshot,
@@ -725,6 +726,7 @@ export class GenerationOrchestrator {
             const request: GenerationRequest = {
                 prompt: task.prompt,
                 negativePrompt: task.negativePrompt,
+                promptSegments: task.promptSegments,
                 loras: task.loras,
                 sourceImage: task.sourceImage,
                 maskImage: task.maskImage,
