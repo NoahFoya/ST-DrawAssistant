@@ -563,6 +563,11 @@
     min-width: 0;
 }
 
+.da-friend-link-editor__field::before,
+.da-friend-link-editor__field::after {
+    content: none !important;
+}
+
 .da-friend-link-editor__field--full {
     grid-column: 1 / -1;
 }

@@ -110,6 +110,8 @@ export class ProviderTabState implements Disposable {
     /** 提示词/工作流资产池与内嵌草稿信号（转发自 ProviderAssetPresetsManager） */
     public readonly promptPresets: Signal<PresetItem<PromptPresetData>[]>;
     public readonly workflowPresets: Signal<PresetItem<WorkflowPresetData>[]>;
+    public readonly editingPromptPresetId: Signal<string>;
+    public readonly editingWorkflowPresetId: Signal<string>;
     public readonly promptCardPresets: ReadonlySignal<PromptCardPresetItem[]>;
     public readonly workflowCardPresets: ReadonlySignal<WorkflowCardPresetItem[]>;
     public readonly promptDraft: Signal<PromptCardData>;
@@ -126,6 +128,7 @@ export class ProviderTabState implements Disposable {
     public readonly inpaintPresetOptions: ReadonlySignal<SelectOption[]>;
 
     private unlistenSettings: (() => void) | null = null;
+    private lastSyncedDrawingPresetId: string | null = null;
     private isDisposed = false;
 
     public constructor(options: ProviderTabStateOptions) {
@@ -178,7 +181,17 @@ export class ProviderTabState implements Disposable {
                     activeDrawingPresetId: id,
                 });
             },
-            onPresetApplied: options.onPresetApplied,
+            onPresetApplied: (preset, draft) => {
+                options.onPresetApplied?.(preset, draft);
+                const nextPresetId = preset?.id || '';
+                if (this.assetPresets && this.lastSyncedDrawingPresetId !== nextPresetId) {
+                    this.lastSyncedDrawingPresetId = nextPresetId;
+                    this.assetPresets.syncEditingSelectionFromBindings(
+                        draft.promptPresetId || '',
+                        draft.txt2imgWorkflowId || ''
+                    );
+                }
+            },
             onDraftChanged: options.onDraftChanged,
             validateRequired: options.validateRequired,
             canPerformAction: options.canPerformAction,
@@ -189,18 +202,19 @@ export class ProviderTabState implements Disposable {
 
         this.assetPresets = new ProviderAssetPresetsManager({
             provider: this.provider,
-            getSelectedPromptPresetId: () =>
-                this.presetController.draftConfig.value.promptPresetId || '',
-            getSelectedWorkflowPresetId: () =>
-                this.presetController.draftConfig.value.txt2imgWorkflowId || '',
-            updateDrawingDraftField: (field, value) =>
-                this.presetController.updateDraft(field, value),
+            getBoundPromptPresetId: () =>
+                this.presetController.draftConfig.peek().promptPresetId || '',
+            getBoundWorkflowPresetId: () =>
+                this.presetController.draftConfig.peek().txt2imgWorkflowId || '',
             onAssetDeleted: (category, deletedId, remaining) =>
                 this.reconcileDeletedAssetBinding(category, deletedId, remaining),
         });
+        this.lastSyncedDrawingPresetId = this.presetController.activePresetId.peek() || '';
 
         this.promptPresets = this.assetPresets.promptPresets;
         this.workflowPresets = this.assetPresets.workflowPresets;
+        this.editingPromptPresetId = this.assetPresets.editingPromptPresetId;
+        this.editingWorkflowPresetId = this.assetPresets.editingWorkflowPresetId;
         this.promptCardPresets = this.assetPresets.promptCardPresets;
         this.workflowCardPresets = this.assetPresets.workflowCardPresets;
         this.promptDraft = this.assetPresets.promptDraft;
@@ -334,6 +348,16 @@ export class ProviderTabState implements Disposable {
     /** 刷新当前提供商专属提示词与全局工作流预设池信号 */
     public refreshAssetPools(): void {
         this.assetPresets.refreshAssetPools();
+    }
+
+    /** 将底部提示词预设卡片聚焦至指定预设 ID（不影响顶部生图配置当前绑定） */
+    public focusPromptPreset(id: string): boolean {
+        return this.assetPresets.focusPromptPreset(id);
+    }
+
+    /** 将底部工作流预设卡片聚焦至指定工作流 ID（不影响顶部生图配置当前绑定） */
+    public focusWorkflowPreset(id: string): boolean {
+        return this.assetPresets.focusWorkflowPreset(id);
     }
 
     /** 响应内嵌 PromptPresetCard 的操作动作 */

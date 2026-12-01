@@ -272,12 +272,18 @@ html.da-has-active-modal body {
     transition: background-color 0.15s ease;
 }
 
+.da-reset-factory-option::before,
+.da-reset-factory-option::after {
+    content: none !important;
+}
+
 .da-reset-factory-option:hover {
     background-color: var(--da-bg-hover, rgba(255, 255, 255, 0.05));
 }
 
+.st-da-root input[type="checkbox"].da-reset-factory-option__checkbox,
 .da-reset-factory-option__checkbox {
-    margin-top: 3px;
+    margin-top: 2px;
     cursor: pointer;
 }
 
@@ -474,6 +480,9 @@ html.da-has-active-modal body {
 }
 
 .da-floating-menu-item__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
     font-size: 14px;
     line-height: 1;

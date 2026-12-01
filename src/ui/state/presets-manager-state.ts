@@ -23,6 +23,7 @@ import type {
 import {
     AppValidationError,
     buildPresetBundlePayload,
+    buildPresetCollectionPayload,
     formatBatchImportSummary,
     normalizePresetNameKey,
     parsePresetBatchJson,
@@ -31,6 +32,8 @@ import {
     sanitizeImportedObject,
     stripJsonExtension,
     validatePresetPayloadError,
+    type ParsedPresetCandidate,
+    type PresetBundlePayload,
 } from '../../domain';
 import {
     settingsStore,
@@ -411,7 +414,6 @@ export class PresetsManagerState implements Disposable {
 
     public readonly filteredEntries: ReadonlySignal<UnifiedPresetEntry[]>;
     public readonly showProviderFilter: ReadonlySignal<boolean>;
-    public readonly canDirectExportCurrentBucket: ReadonlySignal<boolean>;
 
     private readonly onNavigateToTarget?: (
         target: PresetEditTarget,
@@ -447,8 +449,12 @@ export class PresetsManagerState implements Disposable {
                 if (cat !== 'all' && entry.category !== cat) {
                     return false;
                 }
-                if (showProv && prov !== 'all' && entry.provider !== prov) {
-                    return false;
+                if (showProv && prov !== 'all') {
+                    const matchesComfyWorkflow =
+                        cat === 'all' && prov === 'comfyui' && entry.category === 'workflows';
+                    if (entry.provider !== prov && !matchesComfyWorkflow) {
+                        return false;
+                    }
                 }
                 if (query) {
                     const haystack = [
@@ -466,17 +472,6 @@ export class PresetsManagerState implements Disposable {
                 }
                 return true;
             });
-        });
-
-        this.canDirectExportCurrentBucket = computed(() => {
-            const cat = this.selectedCategory.value;
-            if (cat === 'all') return false;
-            const desc = DESCRIPTOR_BY_CATEGORY.get(cat);
-            if (!desc) return false;
-            if (desc.supportsProvider && this.selectedProvider.value === 'all') {
-                return false;
-            }
-            return true;
         });
 
         this.unlistenSettings = eventBus.on('settings:updated', () => {
@@ -689,9 +684,21 @@ export class PresetsManagerState implements Disposable {
     }
 
     public navigateToEdit(entry: UnifiedPresetEntry): void {
-        if (entry.category !== 'prompts' && entry.category !== 'workflows') {
-            this.activatePreset(entry, { silent: true });
+        if (entry.category === 'prompts') {
+            this.onNavigateToTarget?.(
+                { tabId: entry.provider || 'comfyui', subTab: `prompt:${entry.id}` },
+                entry
+            );
+            return;
         }
+        if (entry.category === 'workflows') {
+            this.onNavigateToTarget?.(
+                { tabId: 'comfyui', subTab: `workflow:${entry.id}` },
+                entry
+            );
+            return;
+        }
+        this.activatePreset(entry, { silent: true });
         this.onNavigateToTarget?.(entry.target, entry);
     }
 
@@ -860,7 +867,10 @@ export class PresetsManagerState implements Disposable {
         const prefix = entry.provider
             ? `${entry.category}_${entry.provider}_`
             : `${entry.category}_`;
-        exportSinglePresetToFile(exportable, exportable.data, prefix);
+        exportSinglePresetToFile(exportable, exportable.data, prefix, {
+            category: entry.category,
+            ...(entry.provider ? { provider: entry.provider } : {}),
+        });
         Toast.show(`已导出预设: ${entry.name}`, { level: 'success' });
     }
 
@@ -892,8 +902,9 @@ export class PresetsManagerState implements Disposable {
 
         this.isBusy.value = true;
         try {
-            let exportedBundles = 0;
-            let exportedItems = 0;
+            const bundles: PresetBundlePayload<Record<string, unknown>>[] = [];
+            let singleBucketFilename = '';
+
             for (const group of groups.values()) {
                 const payloadItems: PresetItem<Record<string, unknown>>[] = [];
                 for (const entry of group.entries) {
@@ -903,24 +914,24 @@ export class PresetsManagerState implements Disposable {
                 }
                 if (payloadItems.length === 0) continue;
 
-                const bundle = buildPresetBundlePayload(
-                    group.category,
-                    payloadItems,
-                    group.provider
+                bundles.push(
+                    buildPresetBundlePayload(group.category, payloadItems, group.provider)
                 );
-                const filename = group.provider
+                singleBucketFilename = group.provider
                     ? `st_da_bundle_${group.category}_${group.provider}_${payloadItems.length}.json`
                     : `st_da_bundle_${group.category}_${payloadItems.length}.json`;
-                downloadJsonFile(filename, bundle);
-                exportedBundles += 1;
-                exportedItems += payloadItems.length;
             }
 
-            if (exportedBundles > 0) {
+            if (bundles.length === 1) {
+                const count = bundles[0].presets.length;
+                downloadJsonFile(singleBucketFilename, bundles[0]);
+                Toast.show(`已导出预设合集（共 ${count} 项）`, { level: 'success' });
+            } else if (bundles.length > 1) {
+                const totalItems = bundles.reduce((sum, b) => sum + b.presets.length, 0);
+                const collection = buildPresetCollectionPayload(bundles);
+                downloadJsonFile(`st_da_presets_collection_${totalItems}.json`, collection);
                 Toast.show(
-                    exportedBundles === 1
-                        ? `已导出预设合集（共 ${exportedItems} 项）`
-                        : `已按分类导出 ${exportedBundles} 份预设合集（共 ${exportedItems} 项）`,
+                    `已导出跨分类预设合集包（涵盖 ${bundles.length} 个分类分组，共 ${totalItems} 项）`,
                     { level: 'success' }
                 );
             }
@@ -986,6 +997,196 @@ export class PresetsManagerState implements Disposable {
         return deletedCount;
     }
 
+    private async commitBucketCandidates(params: {
+        targetCategory: PresetCategory;
+        targetProvider?: ProviderType;
+        candidates: ReadonlyArray<ParsedPresetCandidate>;
+        fallbackBaseName: string;
+        existingNamesCache: Map<string, Set<string>>;
+        touchedCategories: Set<PresetCategory>;
+    }): Promise<{ importedCount: number; failedCount: number; firstError?: string }> {
+        const {
+            targetCategory,
+            targetProvider,
+            candidates,
+            fallbackBaseName,
+            existingNamesCache,
+            touchedCategories,
+        } = params;
+        const desc = DESCRIPTOR_BY_CATEGORY.get(targetCategory);
+        if (!desc) {
+            throw new AppValidationError(`不支持的预设分类: ${targetCategory}`);
+        }
+
+        const cacheKey = `${targetCategory}:${targetProvider || ''}`;
+        let nameSet = existingNamesCache.get(cacheKey);
+        if (!nameSet) {
+            const list = settingsStore.getPresets<Record<string, unknown>>(
+                targetCategory,
+                targetProvider
+            );
+            nameSet = new Set(list.map((p) => normalizePresetNameKey(p.name)));
+            existingNamesCache.set(cacheKey, nameSet);
+        }
+
+        const idPrefix = targetProvider ? `${targetProvider}_${desc.idPrefix}` : desc.idPrefix;
+        const usedIds = new Set(
+            settingsStore
+                .getPresets<Record<string, unknown>>(targetCategory, targetProvider)
+                .map((p) => p.id)
+        );
+
+        let importedCount = 0;
+        let failedCount = 0;
+        let firstError: string | undefined;
+
+        for (const candidate of candidates) {
+            const sanitizedData = sanitizeImportedObject(candidate.data);
+            const validationErr = validatePresetPayloadError(targetCategory, sanitizedData);
+            if (validationErr) {
+                failedCount += 1;
+                firstError ??= validationErr.userMessage;
+                continue;
+            }
+
+            const rawName =
+                candidate.name ||
+                (typeof sanitizedData.name === 'string' && sanitizedData.name.trim()) ||
+                fallbackBaseName ||
+                desc.defaultFallbackName;
+            const finalName = resolveBatchUniquePresetName(
+                rawName,
+                nameSet,
+                desc.defaultFallbackName
+            );
+            const newId = generateUniquePresetId(usedIds, idPrefix);
+            usedIds.add(newId);
+
+            let finalData: Record<string, unknown> = sanitizedData;
+            let importedAvatarId = '';
+
+            if (targetCategory === 'characters' || targetCategory === 'outfits') {
+                const embedded =
+                    typeof sanitizedData[EMBEDDED_AVATAR_FIELD] === 'string'
+                        ? (sanitizedData[EMBEDDED_AVATAR_FIELD] as string)
+                        : '';
+                if (embedded.startsWith('data:image/')) {
+                    importedAvatarId =
+                        (await materialImageStorage.importAvatarFromDataUrl(embedded)) ?? '';
+                    if (this.disposed) {
+                        if (importedAvatarId) {
+                            void materialImageStorage.deleteAvatar(importedAvatarId);
+                        }
+                        return { importedCount, failedCount, firstError };
+                    }
+                }
+                if (targetCategory === 'characters') {
+                    const baseChar = normalizeCharacterData({
+                        ...sanitizedData,
+                        name: finalName,
+                        avatarId: importedAvatarId,
+                    });
+                    const existingOutfits = settingsStore.getPresets<OutfitPresetData>('outfits');
+                    const charData: CharacterPresetData = {
+                        ...baseChar,
+                        boundOutfitIds: resolveOutfitIdsFromRefs(
+                            baseChar.boundOutfitIds,
+                            existingOutfits
+                        ),
+                    };
+                    finalData = charData as unknown as Record<string, unknown>;
+                } else {
+                    const outfitData: OutfitPresetData = normalizeOutfitData({
+                        ...sanitizedData,
+                        name: finalName,
+                        avatarId: importedAvatarId,
+                    });
+                    finalData = outfitData as unknown as Record<string, unknown>;
+                }
+            }
+
+            try {
+                settingsStore.savePreset(
+                    targetCategory,
+                    {
+                        id: newId,
+                        name: finalName,
+                        ...(candidate.description
+                            ? { description: candidate.description }
+                            : typeof finalData.description === 'string' &&
+                                finalData.description.trim()
+                              ? { description: finalData.description.trim() }
+                              : {}),
+                        data: finalData,
+                        updatedAt: Date.now(),
+                    },
+                    targetProvider,
+                    { autoActivateMaterial: false }
+                );
+                touchedCategories.add(targetCategory);
+                importedCount += 1;
+            } catch (saveErr: unknown) {
+                if (importedAvatarId) {
+                    void materialImageStorage.deleteAvatar(importedAvatarId);
+                }
+                failedCount += 1;
+                firstError ??= saveErr instanceof Error ? saveErr.message : String(saveErr);
+            }
+        }
+
+        return { importedCount, failedCount, firstError };
+    }
+
+    private resolveBucketTarget(params: {
+        fileName: string;
+        category?: unknown;
+        provider?: unknown;
+        strictTagOnly: boolean;
+    }): { targetCategory: PresetCategory; targetProvider?: ProviderType } {
+        let targetCategory: PresetCategory | null =
+            typeof params.category === 'string' && VALID_CATEGORIES.has(params.category)
+                ? (params.category as PresetCategory)
+                : null;
+        let targetProvider: ProviderType | undefined =
+            typeof params.provider === 'string' && VALID_PROVIDERS.has(params.provider)
+                ? (params.provider as ProviderType)
+                : undefined;
+
+        if (!targetCategory) {
+            if (params.strictTagOnly) {
+                throw new AppValidationError(`${params.fileName} 合集分组缺少有效分类标识`);
+            }
+            const filterCat = this.selectedCategory.value;
+            if (filterCat === 'all') {
+                throw new AppValidationError(
+                    `${params.fileName} 未携带分类标记：请先在上方筛选栏选定具体分类后再导入单预设/数组文件`
+                );
+            }
+            targetCategory = filterCat;
+        }
+
+        const desc = DESCRIPTOR_BY_CATEGORY.get(targetCategory);
+        if (!desc) {
+            throw new AppValidationError(`不支持的预设分类: ${targetCategory}`);
+        }
+        if (desc.supportsProvider && !targetProvider) {
+            if (params.strictTagOnly) {
+                throw new AppValidationError(
+                    `${params.fileName} 中「${desc.label}」分组缺少有效生图服务标识`
+                );
+            }
+            const filterProv = this.selectedProvider.value;
+            if (filterProv === 'all') {
+                throw new AppValidationError(
+                    `${params.fileName} 属于「${desc.label}」但未指定生图服务：请在上方筛选栏选定具体服务后再导入`
+                );
+            }
+            targetProvider = filterProv;
+        }
+
+        return { targetCategory, targetProvider };
+    }
+
     public async importPresetFiles(files: readonly File[]): Promise<void> {
         if (this.disposed || files.length === 0) return;
 
@@ -995,17 +1196,6 @@ export class PresetsManagerState implements Disposable {
         let firstError: string | undefined;
         const touchedCategories = new Set<PresetCategory>();
         const existingNamesCache = new Map<string, Set<string>>();
-
-        const getExistingNameSet = (category: PresetCategory, provider?: ProviderType): Set<string> => {
-            const key = `${category}:${provider || ''}`;
-            let set = existingNamesCache.get(key);
-            if (!set) {
-                const list = settingsStore.getPresets<Record<string, unknown>>(category, provider);
-                set = new Set(list.map((p) => normalizePresetNameKey(p.name)));
-                existingNamesCache.set(key, set);
-            }
-            return set;
-        };
 
         try {
             for (const file of files) {
@@ -1023,47 +1213,81 @@ export class PresetsManagerState implements Disposable {
                         );
                     }
 
-                    const bundleMeta =
+                    const fallbackBaseName = stripJsonExtension(file.name);
+
+                    if (
                         isPlainObject(parsedJson) &&
-                        parsedJson.kind === 'st-da-preset-bundle' &&
-                        typeof parsedJson.category === 'string' &&
-                        VALID_CATEGORIES.has(parsedJson.category)
-                            ? {
-                                  category: parsedJson.category as PresetCategory,
-                                  provider:
-                                      typeof parsedJson.provider === 'string' &&
-                                      VALID_PROVIDERS.has(parsedJson.provider)
-                                          ? (parsedJson.provider as ProviderType)
-                                          : undefined,
-                              }
-                            : null;
-
-                    let targetCategory: PresetCategory | null = bundleMeta?.category ?? null;
-                    let targetProvider: ProviderType | undefined = bundleMeta?.provider;
-
-                    if (!targetCategory) {
-                        const filterCat = this.selectedCategory.value;
-                        if (filterCat === 'all') {
-                            throw new AppValidationError(
-                                `${file.name} 未携带分类标记：请先在上方筛选栏选定具体分类后再导入单预设/数组文件`
-                            );
+                        parsedJson.kind === 'st-da-preset-collection'
+                    ) {
+                        const rawBundles = Array.isArray(parsedJson.bundles)
+                            ? parsedJson.bundles
+                            : [];
+                        if (rawBundles.length === 0) {
+                            throw new AppValidationError(`${file.name} 跨分类合集包为空`);
                         }
-                        targetCategory = filterCat;
+
+                        for (const subBundle of rawBundles) {
+                            if (!isPlainObject(subBundle)) {
+                                failedCount += 1;
+                                firstError ??= `${file.name} 包含无效合集分组`;
+                                continue;
+                            }
+                            try {
+                                const { targetCategory, targetProvider } =
+                                    this.resolveBucketTarget({
+                                        fileName: file.name,
+                                        category: subBundle.category,
+                                        provider: subBundle.provider,
+                                        strictTagOnly: true,
+                                    });
+                                const { candidates, skippedErrors } = parsePresetBatchJson(
+                                    JSON.stringify(subBundle),
+                                    file.name
+                                );
+                                if (skippedErrors.length > 0) {
+                                    failedCount += skippedErrors.length;
+                                    firstError ??= skippedErrors[0].userMessage;
+                                }
+                                const stats = await this.commitBucketCandidates({
+                                    targetCategory,
+                                    targetProvider,
+                                    candidates,
+                                    fallbackBaseName,
+                                    existingNamesCache,
+                                    touchedCategories,
+                                });
+                                importedCount += stats.importedCount;
+                                failedCount += stats.failedCount;
+                                firstError ??= stats.firstError;
+                                if (this.disposed) return;
+                            } catch (subErr: unknown) {
+                                failedCount += 1;
+                                firstError ??=
+                                    subErr instanceof AppValidationError
+                                        ? subErr.userMessage
+                                        : subErr instanceof Error
+                                          ? subErr.message
+                                          : String(subErr);
+                            }
+                        }
+                        continue;
                     }
 
-                    const desc = DESCRIPTOR_BY_CATEGORY.get(targetCategory);
-                    if (!desc) {
-                        throw new AppValidationError(`不支持的预设分类: ${targetCategory}`);
-                    }
-                    if (desc.supportsProvider && !targetProvider) {
-                        const filterProv = this.selectedProvider.value;
-                        if (filterProv === 'all') {
-                            throw new AppValidationError(
-                                `${file.name} 属于「${desc.label}」但未指定生图服务：请在上方筛选栏选定具体服务后再导入`
-                            );
-                        }
-                        targetProvider = filterProv;
-                    }
+                    const isExplicitBundle =
+                        isPlainObject(parsedJson) && parsedJson.kind === 'st-da-preset-bundle';
+                    const taggedMeta = isPlainObject(parsedJson)
+                        ? {
+                              category: parsedJson.category,
+                              provider: parsedJson.provider,
+                          }
+                        : {};
+
+                    const { targetCategory, targetProvider } = this.resolveBucketTarget({
+                        fileName: file.name,
+                        category: taggedMeta.category,
+                        provider: taggedMeta.provider,
+                        strictTagOnly: isExplicitBundle,
+                    });
 
                     const { candidates, skippedErrors } = parsePresetBatchJson(rawText, file.name);
                     if (skippedErrors.length > 0) {
@@ -1074,114 +1298,18 @@ export class PresetsManagerState implements Disposable {
                         throw new AppValidationError(`${file.name} 未包含有效预设`);
                     }
 
-                    const nameSet = getExistingNameSet(targetCategory, targetProvider);
-                    const idPrefix = targetProvider
-                        ? `${targetProvider}_${desc.idPrefix}`
-                        : desc.idPrefix;
-                    const usedIds = new Set(
-                        settingsStore
-                            .getPresets<Record<string, unknown>>(targetCategory, targetProvider)
-                            .map((p) => p.id)
-                    );
-
-                    for (const candidate of candidates) {
-                        const sanitizedData = sanitizeImportedObject(candidate.data);
-                        const validationErr = validatePresetPayloadError(
-                            targetCategory,
-                            sanitizedData
-                        );
-                        if (validationErr) {
-                            failedCount += 1;
-                            firstError ??= validationErr.userMessage;
-                            continue;
-                        }
-
-                        const rawName =
-                            candidate.name ||
-                            (typeof sanitizedData.name === 'string' && sanitizedData.name.trim()) ||
-                            stripJsonExtension(file.name) ||
-                            desc.defaultFallbackName;
-                        const finalName = resolveBatchUniquePresetName(
-                            rawName,
-                            nameSet,
-                            desc.defaultFallbackName
-                        );
-                        const newId = generateUniquePresetId(usedIds, idPrefix);
-                        usedIds.add(newId);
-
-                        let finalData: Record<string, unknown> = sanitizedData;
-                        let importedAvatarId = '';
-
-                        if (targetCategory === 'characters' || targetCategory === 'outfits') {
-                            const embedded =
-                                typeof sanitizedData[EMBEDDED_AVATAR_FIELD] === 'string'
-                                    ? (sanitizedData[EMBEDDED_AVATAR_FIELD] as string)
-                                    : '';
-                            if (embedded.startsWith('data:image/')) {
-                                importedAvatarId =
-                                    (await materialImageStorage.importAvatarFromDataUrl(embedded)) ??
-                                    '';
-                                if (this.disposed) {
-                                    if (importedAvatarId) {
-                                        void materialImageStorage.deleteAvatar(importedAvatarId);
-                                    }
-                                    return;
-                                }
-                            }
-                            if (targetCategory === 'characters') {
-                                const baseChar = normalizeCharacterData({
-                                    ...sanitizedData,
-                                    name: finalName,
-                                    avatarId: importedAvatarId,
-                                });
-                                const existingOutfits =
-                                    settingsStore.getPresets<OutfitPresetData>('outfits');
-                                const charData: CharacterPresetData = {
-                                    ...baseChar,
-                                    boundOutfitIds: resolveOutfitIdsFromRefs(
-                                        baseChar.boundOutfitIds,
-                                        existingOutfits
-                                    ),
-                                };
-                                finalData = charData as unknown as Record<string, unknown>;
-                            } else {
-                                const outfitData: OutfitPresetData = normalizeOutfitData({
-                                    ...sanitizedData,
-                                    name: finalName,
-                                    avatarId: importedAvatarId,
-                                });
-                                finalData = outfitData as unknown as Record<string, unknown>;
-                            }
-                        }
-
-                        try {
-                            settingsStore.savePreset(
-                                targetCategory,
-                                {
-                                    id: newId,
-                                    name: finalName,
-                                    ...(candidate.description
-                                        ? { description: candidate.description }
-                                        : typeof finalData.description === 'string' &&
-                                            finalData.description.trim()
-                                          ? { description: finalData.description.trim() }
-                                          : {}),
-                                    data: finalData,
-                                    updatedAt: Date.now(),
-                                },
-                                targetProvider
-                            );
-                            touchedCategories.add(targetCategory);
-                            importedCount += 1;
-                        } catch (saveErr: unknown) {
-                            if (importedAvatarId) {
-                                void materialImageStorage.deleteAvatar(importedAvatarId);
-                            }
-                            failedCount += 1;
-                            firstError ??=
-                                saveErr instanceof Error ? saveErr.message : String(saveErr);
-                        }
-                    }
+                    const stats = await this.commitBucketCandidates({
+                        targetCategory,
+                        targetProvider,
+                        candidates,
+                        fallbackBaseName,
+                        existingNamesCache,
+                        touchedCategories,
+                    });
+                    importedCount += stats.importedCount;
+                    failedCount += stats.failedCount;
+                    firstError ??= stats.firstError;
+                    if (this.disposed) return;
                 } catch (fileErr: unknown) {
                     failedCount += 1;
                     logger.warn(`[PresetsManagerState] 导入文件失败 (${file.name}):`, fileErr);

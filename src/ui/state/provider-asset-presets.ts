@@ -19,6 +19,7 @@ import type {
     ProviderType,
     WorkflowPresetData,
 } from '@types';
+import { PROMPT_POLLING_PRESET_ID } from '../../config/constants';
 import {
     AppValidationError,
     parsePresetBatchJson,
@@ -51,17 +52,29 @@ import {
 
 export interface ProviderAssetPresetsHost {
     readonly provider: ProviderType;
-    readonly getSelectedPromptPresetId: () => string;
-    readonly getSelectedWorkflowPresetId: () => string;
-    readonly updateDrawingDraftField: (
-        field: 'promptPresetId' | 'txt2imgWorkflowId',
-        value: string
-    ) => void;
+    readonly getBoundPromptPresetId: () => string;
+    readonly getBoundWorkflowPresetId: () => string;
     readonly onAssetDeleted: (
         category: 'prompts' | 'workflows',
         deletedId: string,
         remaining: PresetItem<unknown>[]
     ) => void;
+}
+
+function resolveInitialEditingId(
+    presets: ReadonlyArray<{ id: string }>,
+    candidateId: string,
+    ignorePollingPlaceholder = false
+): string {
+    const trimmed = (candidateId || '').trim();
+    if (
+        trimmed &&
+        (!ignorePollingPlaceholder || trimmed !== PROMPT_POLLING_PRESET_ID) &&
+        presets.some((p) => p.id === trimmed)
+    ) {
+        return trimmed;
+    }
+    return presets[0]?.id || '';
 }
 
 export class ProviderAssetPresetsManager {
@@ -70,6 +83,10 @@ export class ProviderAssetPresetsManager {
 
     public readonly promptPresets: Signal<PresetItem<PromptPresetData>[]>;
     public readonly workflowPresets: Signal<PresetItem<WorkflowPresetData>[]>;
+
+    /** 底部编辑区各自独立持有的选中预设 ID（与顶部生图配置绑定的预设解耦） */
+    public readonly editingPromptPresetId: Signal<string>;
+    public readonly editingWorkflowPresetId: Signal<string>;
 
     public readonly promptCardPresets: ReadonlySignal<PromptCardPresetItem[]>;
     public readonly workflowCardPresets: ReadonlySignal<WorkflowCardPresetItem[]>;
@@ -95,6 +112,12 @@ export class ProviderAssetPresetsManager {
         );
         this.workflowPresets = signal<PresetItem<WorkflowPresetData>[]>(
             settingsStore.getPresets<WorkflowPresetData>('workflows')
+        );
+        this.editingPromptPresetId = signal<string>(
+            resolveInitialEditingId(this.promptPresets.peek(), host.getBoundPromptPresetId(), true)
+        );
+        this.editingWorkflowPresetId = signal<string>(
+            resolveInitialEditingId(this.workflowPresets.peek(), host.getBoundWorkflowPresetId())
         );
 
         this.promptCardPresets = computed(() =>
@@ -143,7 +166,7 @@ export class ProviderAssetPresetsManager {
 
         this.disposePromptSyncEffect = effect(() => {
             const presets = this.promptCardPresets.value;
-            const requestedId = this.host.getSelectedPromptPresetId();
+            const requestedId = this.editingPromptPresetId.value;
             let targetId = requestedId;
             let found = presets.find((p) => p.id === targetId);
             if (!found && presets.length > 0) {
@@ -166,7 +189,7 @@ export class ProviderAssetPresetsManager {
 
         this.disposeWorkflowSyncEffect = effect(() => {
             const presets = this.workflowCardPresets.value;
-            const requestedId = this.host.getSelectedWorkflowPresetId();
+            const requestedId = this.editingWorkflowPresetId.value;
             let targetId = requestedId;
             let found = presets.find((w) => w.id === targetId);
             if (!found && presets.length > 0) {
@@ -212,13 +235,96 @@ export class ProviderAssetPresetsManager {
             this.host.provider
         );
         this.workflowPresets.value = settingsStore.getPresets<WorkflowPresetData>('workflows');
+        this.ensureValidEditingSelections();
+    }
+
+    /** 校验底部编辑区当前选中的预设 ID 在池中是否依然有效（如被外部删除或清空后重建时自动修复） */
+    public ensureValidEditingSelections(): void {
+        const prompts = this.promptPresets.peek();
+        const curPrompt = this.editingPromptPresetId.peek();
+        if (!curPrompt || !prompts.some((p) => p.id === curPrompt)) {
+            this.editingPromptPresetId.value = resolveInitialEditingId(
+                prompts,
+                this.host.getBoundPromptPresetId(),
+                true
+            );
+        }
+
+        const workflows = this.workflowPresets.peek();
+        const curWf = this.editingWorkflowPresetId.peek();
+        if (!curWf || !workflows.some((w) => w.id === curWf)) {
+            this.editingWorkflowPresetId.value = resolveInitialEditingId(
+                workflows,
+                this.host.getBoundWorkflowPresetId()
+            );
+        }
+    }
+
+    /** 当顶部生图参数预设发生切换时，仅同步无未保存草稿的底部编辑区，避免污染生图绑定 */
+    public syncEditingSelectionFromBindings(
+        boundPromptId: string,
+        boundWorkflowId: string
+    ): void {
+        const prompts = this.promptPresets.peek();
+        if (!this.isPromptDirty.peek()) {
+            const trimmedPrompt = (boundPromptId || '').trim();
+            if (
+                trimmedPrompt &&
+                trimmedPrompt !== PROMPT_POLLING_PRESET_ID &&
+                prompts.some((p) => p.id === trimmedPrompt)
+            ) {
+                this.editingPromptPresetId.value = trimmedPrompt;
+            } else if (
+                !this.editingPromptPresetId.peek() ||
+                !prompts.some((p) => p.id === this.editingPromptPresetId.peek())
+            ) {
+                this.editingPromptPresetId.value = prompts[0]?.id || '';
+            }
+        }
+
+        const workflows = this.workflowPresets.peek();
+        if (!this.isWorkflowDirty.peek()) {
+            const trimmedWf = (boundWorkflowId || '').trim();
+            if (trimmedWf && workflows.some((w) => w.id === trimmedWf)) {
+                this.editingWorkflowPresetId.value = trimmedWf;
+            } else if (
+                !this.editingWorkflowPresetId.peek() ||
+                !workflows.some((w) => w.id === this.editingWorkflowPresetId.peek())
+            ) {
+                this.editingWorkflowPresetId.value = workflows[0]?.id || '';
+            }
+        }
+    }
+
+    /** 将底部提示词卡片聚焦到指定预设 ID（供预设管理总览「前往编辑」跳转定位） */
+    public focusPromptPreset(id: string): boolean {
+        const trimmed = (id || '').trim();
+        if (!trimmed || trimmed === PROMPT_POLLING_PRESET_ID) return false;
+        this.refreshAssetPools();
+        if (!this.promptPresets.peek().some((p) => p.id === trimmed)) {
+            return false;
+        }
+        this.editingPromptPresetId.value = trimmed;
+        return true;
+    }
+
+    /** 将底部工作流卡片聚焦到指定工作流 ID（供预设管理总览「前往编辑」跳转定位） */
+    public focusWorkflowPreset(id: string): boolean {
+        const trimmed = (id || '').trim();
+        if (!trimmed) return false;
+        this.refreshAssetPools();
+        if (!this.workflowPresets.peek().some((w) => w.id === trimmed)) {
+            return false;
+        }
+        this.editingWorkflowPresetId.value = trimmed;
+        return true;
     }
 
     private async runAssetPresetAction<TData>(
         cfg: {
             category: 'prompts' | 'workflows';
             providerScope?: string;
-            draftField: 'promptPresetId' | 'txt2imgWorkflowId';
+            editingIdSignal: Signal<string>;
             idPrefix: string;
             label: string;
             filePrefix: string;
@@ -230,10 +336,10 @@ export class ProviderAssetPresetsManager {
         action: PresetActionType,
         id: string
     ): Promise<boolean> {
-        const { category, providerScope, draftField, idPrefix, label, filePrefix } = cfg;
+        const { category, providerScope, editingIdSignal, idPrefix, label, filePrefix } = cfg;
 
         if (action === 'select') {
-            this.host.updateDrawingDraftField(draftField, id);
+            editingIdSignal.value = id;
         } else if (action === 'save') {
             const cur = settingsStore.getPreset<TData>(category, id, providerScope);
             if (!cur) return false;
@@ -273,7 +379,7 @@ export class ProviderAssetPresetsManager {
                 updatedAt: Date.now(),
             };
             settingsStore.savePreset(category, item, providerScope);
-            this.host.updateDrawingDraftField(draftField, newId);
+            editingIdSignal.value = newId;
             Toast.show(`已创建${label}: ${item.name}`, { level: 'success' });
         } else if (action === 'rename') {
             const cur = settingsStore.getPreset<TData>(category, id, providerScope);
@@ -301,7 +407,10 @@ export class ProviderAssetPresetsManager {
             if (!cur) return false;
             const exportData = cfg.buildExportData ? cfg.buildExportData(cur.data) : cur.data;
             if (exportData === null) return false;
-            exportSinglePresetToFile(cur, exportData, filePrefix);
+            exportSinglePresetToFile(cur, exportData, filePrefix, {
+                category,
+                ...(providerScope ? { provider: providerScope as ProviderType } : {}),
+            });
         } else if (action === 'exportAll') {
             const list = settingsStore.getPresets<TData>(category, providerScope);
             const exported = exportPresetBundleToFile({
@@ -328,6 +437,9 @@ export class ProviderAssetPresetsManager {
             });
             if (!res.deleted) return false;
 
+            if (editingIdSignal.peek() === id) {
+                editingIdSignal.value = res.remaining[0]?.id || '';
+            }
             this.host.onAssetDeleted(category, id, res.remaining);
             Toast.show(`${label}已删除`, { level: 'info' });
         } else if (action === 'reset') {
@@ -375,7 +487,7 @@ export class ProviderAssetPresetsManager {
             {
                 category: 'prompts',
                 providerScope: this.host.provider,
-                draftField: 'promptPresetId',
+                editingIdSignal: this.editingPromptPresetId,
                 idPrefix: 'prompt_',
                 label: '提示词预设',
                 filePrefix: 'prompt_preset_',
@@ -436,10 +548,10 @@ export class ProviderAssetPresetsManager {
             },
             mapCommitData: (data) => sanitizeImportedObject(data),
             onAfterCommit: (lastImportedId) => {
-                if (lastImportedId) {
-                    this.host.updateDrawingDraftField('promptPresetId', lastImportedId);
-                }
                 this.refreshAssetPools();
+                if (lastImportedId) {
+                    this.editingPromptPresetId.value = lastImportedId;
+                }
             },
             formatSingleSuccessToast: (name) => `已成功导入提示词预设: ${name}`,
         });
@@ -460,7 +572,7 @@ export class ProviderAssetPresetsManager {
         const ok = await this.runAssetPresetAction<WorkflowPresetData>(
             {
                 category: 'workflows',
-                draftField: 'txt2imgWorkflowId',
+                editingIdSignal: this.editingWorkflowPresetId,
                 idPrefix: 'workflow_',
                 label: '工作流预设',
                 filePrefix: 'workflow_preset_',
@@ -595,10 +707,10 @@ export class ProviderAssetPresetsManager {
             },
             mapCommitData: (data) => sanitizeImportedObject(data),
             onAfterCommit: (lastImportedId) => {
-                if (lastImportedId) {
-                    this.host.updateDrawingDraftField('txt2imgWorkflowId', lastImportedId);
-                }
                 this.refreshAssetPools();
+                if (lastImportedId) {
+                    this.editingWorkflowPresetId.value = lastImportedId;
+                }
             },
             formatSingleSuccessToast: (name) => `已成功导入工作流预设: ${name}`,
         });

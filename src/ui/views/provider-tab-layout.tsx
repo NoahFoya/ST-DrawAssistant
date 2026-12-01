@@ -14,6 +14,7 @@ import { ConnectionCard, type ProviderPreset } from '../composite/connection-car
 import { PromptPresetCard } from '../composite/prompt-preset-card';
 import { WorkflowCard } from '../composite/workflow-card';
 import { createPreactSettingsView, type StatefulSettingsView } from '../framework';
+import { scrollChildIntoContainerView } from '../layout/viewport';
 import { openBlueprintModal } from '../modal/blueprint-modal';
 import type { ProviderTabState, CustomBodyJsonController } from '../state';
 
@@ -34,7 +35,7 @@ export function createProviderTabView(
     options: ProviderTabViewOptions
 ): StatefulSettingsView<ProviderTabState> & SettingsView {
     const { vm, customBodyJson } = options;
-    return createPreactSettingsView<ProviderTabState>({
+    const view = createPreactSettingsView<ProviderTabState>({
         id: options.id,
         title: options.title,
         className: options.className,
@@ -61,7 +62,36 @@ export function createProviderTabView(
             vm.discardUnsavedChanges();
             customBodyJson?.syncFromDraft();
         },
+        onNavigateSubTab: (subTab) => {
+            let selector: string | null = null;
+            if (subTab.startsWith('prompt:')) {
+                if (vm.focusPromptPreset(subTab.slice('prompt:'.length))) {
+                    selector = '.da-prompt-preset-card';
+                }
+            } else if (subTab.startsWith('workflow:')) {
+                if (vm.focusWorkflowPreset(subTab.slice('workflow:'.length))) {
+                    selector = '.da-workflow-card';
+                }
+            }
+            if (!selector || typeof window === 'undefined') {
+                return;
+            }
+            const scrollToTarget = () => {
+                const targetEl = view.element.querySelector(selector!) as HTMLElement | null;
+                if (!targetEl) return;
+                const scrollContainer =
+                    (view.element.closest('.da-modal-content') as HTMLElement | null) ??
+                    view.element.parentElement;
+                scrollChildIntoContainerView(scrollContainer, targetEl, 'smooth', 16);
+            };
+            if (typeof window.requestAnimationFrame === 'function') {
+                window.requestAnimationFrame(() => scrollToTarget());
+            } else {
+                scrollToTarget();
+            }
+        },
     });
+    return view;
 }
 
 export interface ProviderTabLayoutProps {
@@ -99,12 +129,11 @@ export interface ProviderTabLayoutProps {
 
 export function ProviderTabLayout(props: ProviderTabLayoutProps): VNode {
     const { vm } = props;
-    const draft = vm.presetController.draftConfig.value;
     const promptPresets = vm.promptCardPresets.value;
-    const activePromptId = draft.promptPresetId || '';
+    const activePromptId = vm.editingPromptPresetId.value;
 
     const workflowPresets = vm.workflowCardPresets.value;
-    const activeWorkflowId = draft.txt2imgWorkflowId || '';
+    const activeWorkflowId = vm.editingWorkflowPresetId.value;
 
     return (
         <>

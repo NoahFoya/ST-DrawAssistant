@@ -8,8 +8,9 @@
  */
 
 import type { VNode } from 'preact';
-import { useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PresetCategory, ProviderType } from '@types';
+import { ICONS } from '../components/icons';
 import { StaticPresetManagerCard } from '../composite';
 import {
     BadgeView,
@@ -21,6 +22,8 @@ import {
     TextInputControl,
     type StatefulSettingsView,
 } from '../framework';
+import { openFloatingSurface } from '../layout/floating-sheet';
+import type { Disposable } from '../types';
 import {
     PRESET_CATEGORY_FILTER_OPTIONS,
     PRESET_PROVIDER_FILTER_OPTIONS,
@@ -45,15 +48,13 @@ function PresetOverviewRow(props: {
     entry: UnifiedPresetEntry;
     checked: boolean;
     disabled: boolean;
+    menuOpen: boolean;
     onToggleCheck: () => void;
     onActivate: () => void;
     onNavigateEdit: () => void;
-    onRename: () => void;
-    onDuplicate: () => void;
-    onExport: () => void;
-    onDelete: () => void;
+    onOpenMore: (anchorEl: HTMLButtonElement) => void;
 }): VNode {
-    const { entry, checked, disabled } = props;
+    const { entry, checked, disabled, menuOpen } = props;
     const dateText = formatTimestamp(entry.updatedAt);
 
     return (
@@ -63,7 +64,7 @@ function PresetOverviewRow(props: {
             <label className="da-presets-row__check" title="勾选以批量导出或删除">
                 <input
                     type="checkbox"
-                    className="da-presets-checkbox"
+                    className="da-checkbox da-presets-checkbox"
                     checked={checked}
                     disabled={disabled}
                     aria-label={`选择预设 ${entry.name}`}
@@ -119,33 +120,19 @@ function PresetOverviewRow(props: {
                     disabled={disabled}
                     onClick={props.onNavigateEdit}
                 />
-                <ButtonControl
-                    label="重命名"
-                    variant="ghost"
-                    size="sm"
+                <button
+                    type="button"
+                    className={`da-btn da-btn--ghost da-btn--sm da-btn--icon da-presets-more-btn${menuOpen ? ' is-open' : ''}`}
+                    title="更多操作（重命名 / 复制 / 导出 / 删除）"
+                    aria-label={`更多操作: ${entry.name}`}
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen ? 'true' : 'false'}
                     disabled={disabled}
-                    onClick={props.onRename}
-                />
-                <ButtonControl
-                    label="复制"
-                    variant="ghost"
-                    size="sm"
-                    disabled={disabled}
-                    onClick={props.onDuplicate}
-                />
-                <ButtonControl
-                    label="导出"
-                    variant="ghost"
-                    size="sm"
-                    disabled={disabled}
-                    onClick={props.onExport}
-                />
-                <ButtonControl
-                    label="删除"
-                    variant="danger"
-                    size="sm"
-                    disabled={disabled}
-                    onClick={props.onDelete}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        props.onOpenMore(e.currentTarget as HTMLButtonElement);
+                    }}
+                    dangerouslySetInnerHTML={{ __html: ICONS.more }}
                 />
             </div>
         </div>
@@ -155,6 +142,26 @@ function PresetOverviewRow(props: {
 export function PresetsTab(props: { state: PresetsManagerState }): VNode {
     const { state } = props;
     const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const activeMenuRef = useRef<{ key: string; handle: Disposable } | null>(null);
+    const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
+
+    const closeRowMenu = () => {
+        if (activeMenuRef.current) {
+            const current = activeMenuRef.current;
+            activeMenuRef.current = null;
+            current.handle.dispose();
+        }
+        setOpenMenuKey(null);
+    };
+
+    useEffect(() => {
+        return () => {
+            if (activeMenuRef.current) {
+                activeMenuRef.current.handle.dispose();
+                activeMenuRef.current = null;
+            }
+        };
+    }, []);
 
     const currentSubTab = state.subTab.value;
     const totalCount = state.allEntries.value.length;
@@ -164,6 +171,68 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
     const isBusy = state.isBusy.value;
     const allFilteredChecked =
         filtered.length > 0 && filtered.every((entry) => selectedSet.has(entry.key));
+
+    const handleOpenRowMenu = (entry: UnifiedPresetEntry, anchorEl: HTMLButtonElement) => {
+        if (activeMenuRef.current?.key === entry.key) {
+            closeRowMenu();
+            return;
+        }
+        closeRowMenu();
+        setOpenMenuKey(entry.key);
+
+        let handle!: Disposable;
+        handle = openFloatingSurface({
+            stackId: 'presets-row-menu',
+            title: entry.name,
+            anchorRect: anchorEl.getBoundingClientRect(),
+            align: 'end',
+            desktopWidth: 168,
+            estimatedHeight: 190,
+            entries: [
+                {
+                    id: 'rename',
+                    label: '重命名',
+                    iconHtml: ICONS.edit,
+                    onSelect: () => {
+                        void state.renamePreset(entry);
+                    },
+                },
+                {
+                    id: 'duplicate',
+                    label: '复制预设',
+                    iconHtml: ICONS.copy,
+                    onSelect: () => {
+                        void state.duplicatePreset(entry);
+                    },
+                },
+                {
+                    id: 'export',
+                    label: '导出 JSON',
+                    iconHtml: ICONS.fileExport,
+                    onSelect: () => {
+                        void state.exportSinglePreset(entry);
+                    },
+                },
+                { type: 'divider' },
+                {
+                    id: 'delete',
+                    label: '删除预设',
+                    iconHtml: ICONS.trash,
+                    danger: true,
+                    onSelect: () => {
+                        void state.deleteSinglePreset(entry);
+                    },
+                },
+            ],
+            onClose: () => {
+                if (activeMenuRef.current?.handle === handle) {
+                    activeMenuRef.current = null;
+                    setOpenMenuKey(null);
+                }
+            },
+        });
+        activeMenuRef.current = { key: entry.key, handle };
+    };
 
     return (
         <div className="da-presets-view-container">
@@ -176,6 +245,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                         { label: '内置预设库', value: 'static' },
                     ]}
                     onChange={(val) => {
+                        closeRowMenu();
                         state.setSubTab(val as PresetsManagerSubTab);
                     }}
                 />
@@ -187,6 +257,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                 </div>
             ) : (
                 <CardView
+                    className="da-card--padded"
                     title="本地预设总览"
                     subtitle="集中查看、搜索、切换、复制、删除与批量导入导出插件全部 13 类预设"
                     actions={
@@ -275,7 +346,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                                 variant="secondary"
                                 size="sm"
                                 disabled={isBusy}
-                                tooltip="支持多选单个预设、数组或 st-da-preset-bundle 合集文件；导入无分类标记的单预设文件时请先在上方选定目标分类"
+                                tooltip="支持多选单个预设、数组、st-da-preset-bundle 或跨分类 st-da-preset-collection 合集包；导入无分类标记文件时请先在上方选定目标分类"
                                 onClick={() => fileInputRef.current?.click()}
                             />
                             <ButtonControl
@@ -323,13 +394,16 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                                     entry={entry}
                                     checked={selectedSet.has(entry.key)}
                                     disabled={isBusy}
+                                    menuOpen={openMenuKey === entry.key}
                                     onToggleCheck={() => state.toggleSelection(entry.key)}
                                     onActivate={() => state.activatePreset(entry)}
-                                    onNavigateEdit={() => state.navigateToEdit(entry)}
-                                    onRename={() => void state.renamePreset(entry)}
-                                    onDuplicate={() => void state.duplicatePreset(entry)}
-                                    onExport={() => void state.exportSinglePreset(entry)}
-                                    onDelete={() => void state.deleteSinglePreset(entry)}
+                                    onNavigateEdit={() => {
+                                        closeRowMenu();
+                                        state.navigateToEdit(entry);
+                                    }}
+                                    onOpenMore={(anchorEl) =>
+                                        handleOpenRowMenu(entry, anchorEl)
+                                    }
                                 />
                             ))
                         )}

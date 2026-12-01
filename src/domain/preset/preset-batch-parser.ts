@@ -31,6 +31,14 @@ export interface PresetBundlePayload<TData = unknown> {
     }>;
 }
 
+/** 跨分类多分组批量导出预设合集文件标准结构 */
+export interface PresetCollectionPayload<TData = unknown> {
+    readonly kind: 'st-da-preset-collection';
+    readonly version: 1;
+    readonly exportedAt: number;
+    readonly bundles: Array<PresetBundlePayload<TData>>;
+}
+
 /** 从导入文本中解析出的单条预设候选 */
 export interface ParsedPresetCandidate {
     readonly name: string;
@@ -81,6 +89,12 @@ export function parsePresetBatchJson(
     } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         throw new AppValidationError('预设文件非有效 JSON 格式', msg);
+    }
+
+    if (isPlainRecord(parsed) && parsed.kind === 'st-da-preset-collection') {
+        throw new AppValidationError(
+            '此文件为跨分类预设合集包，请前往「预设管理 → 本地预设总览」执行批量导入'
+        );
     }
 
     const fileBaseName = stripJsonExtension(fileName) || '导入预设';
@@ -142,6 +156,26 @@ export function buildPresetBundlePayload<TData>(
             ...(p.description !== undefined ? { description: p.description } : {}),
             data: structuredClone(p.data),
             updatedAt: p.updatedAt,
+        })),
+    };
+}
+
+/**
+ * 构建用于跨分类批量导出的单文件预设集合 JSON 数据对象。
+ */
+export function buildPresetCollectionPayload<TData>(
+    bundles: ReadonlyArray<PresetBundlePayload<TData>>
+): PresetCollectionPayload<TData> {
+    return {
+        kind: 'st-da-preset-collection',
+        version: 1,
+        exportedAt: Date.now(),
+        bundles: bundles.map((bundle) => ({
+            ...bundle,
+            presets: bundle.presets.map((p) => ({
+                ...p,
+                data: structuredClone(p.data),
+            })),
         })),
     };
 }

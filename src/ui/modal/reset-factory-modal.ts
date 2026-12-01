@@ -332,7 +332,7 @@ export function openResetFactoryModal(options: ResetFactoryModalOptions = {}): D
 
             const cb = document.createElement('input');
             cb.type = 'checkbox';
-            cb.className = 'da-reset-factory-option__checkbox';
+            cb.className = 'da-checkbox da-reset-factory-option__checkbox';
             cb.checked = stateMap.get(opt.key) ?? false;
             cb.onchange = () => {
                 stateMap.set(opt.key, cb.checked);

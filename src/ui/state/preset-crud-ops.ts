@@ -140,12 +140,22 @@ export async function promptRenamePreset(options: {
 export function exportSinglePresetToFile<TData>(
     preset: PresetItem<TData>,
     data: TData,
-    filenamePrefix: string
+    filenamePrefix: string,
+    meta?: { readonly category: PresetCategory; readonly provider?: ProviderType }
 ): void {
-    const exportPayload: PresetItem<TData> = {
+    const exportPayload: PresetItem<TData> & {
+        category?: PresetCategory;
+        provider?: ProviderType;
+    } = {
         ...preset,
         data,
         updatedAt: Date.now(),
+        ...(meta
+            ? {
+                  category: meta.category,
+                  ...(meta.provider ? { provider: meta.provider } : {}),
+              }
+            : {}),
     };
     const safeName = (preset.name || preset.id).replace(/\s+/g, '_');
     downloadJsonFile(`${filenamePrefix}${safeName}.json`, exportPayload);
