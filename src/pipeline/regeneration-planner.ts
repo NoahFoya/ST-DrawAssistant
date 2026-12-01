@@ -20,6 +20,7 @@ import type {
     StoredImageRecord,
     WorkflowPresetData,
 } from '@types';
+import { resolveNovelAIModelCapabilities } from '../domain';
 import { providerRegistry } from '../provider/registry';
 import { settingsStore, type SettingsStore } from '../store/settings-store';
 import type { SubmitTaskOptions } from './generation-orchestrator';
@@ -512,6 +513,8 @@ function buildOriginalParameterOverrides(
     } else {
         if (typeof meta.baseModel === 'string' && meta.baseModel.trim()) {
             params.baseModel = meta.baseModel.trim();
+            // 显式置空 customModel 覆盖当前预设自定义模型，确保复现原图模型而不被后续预设劫持
+            params.customModel = '';
         }
         if (providerType === 'sdwebui') {
             if (typeof meta.vaeName === 'string' && meta.vaeName.trim()) {
@@ -520,22 +523,47 @@ function buildOriginalParameterOverrides(
             if (typeof meta.clipSkip === 'number' && Number.isFinite(meta.clipSkip)) {
                 params.clipSkip = meta.clipSkip;
             }
-            if (meta.enableHires !== undefined) {
-                params.enableHires = Boolean(meta.enableHires);
-                if (meta.hiresUpscaler) params.hiresUpscaler = String(meta.hiresUpscaler);
-                if (typeof meta.hiresScale === 'number') params.hiresScale = meta.hiresScale;
-                if (typeof meta.hiresSteps === 'number') params.hiresSteps = meta.hiresSteps;
-                if (typeof meta.hiresDenoise === 'number') params.hiresDenoise = meta.hiresDenoise;
+            if (!inpaint) {
+                if (meta.enableHires !== undefined) {
+                    params.enableHires = Boolean(meta.enableHires);
+                    if (meta.hiresUpscaler) params.hiresUpscaler = String(meta.hiresUpscaler);
+                    if (typeof meta.hiresScale === 'number') params.hiresScale = meta.hiresScale;
+                    if (typeof meta.hiresSteps === 'number') params.hiresSteps = meta.hiresSteps;
+                    if (typeof meta.hiresDenoise === 'number') params.hiresDenoise = meta.hiresDenoise;
+                } else {
+                    params.enableHires = false;
+                }
             }
         } else if (providerType === 'novelai') {
+            const naiCaps =
+                typeof meta.baseModel === 'string' && meta.baseModel.trim()
+                    ? resolveNovelAIModelCapabilities(meta.baseModel.trim(), meta.v5Effort ?? 'high')
+                    : undefined;
             if (typeof meta.cfgRescale === 'number' && Number.isFinite(meta.cfgRescale)) {
                 params.cfgRescale = meta.cfgRescale;
+            } else if (naiCaps?.supportsCfgRescale) {
+                params.cfgRescale = 0;
             }
             if (typeof meta.smeaMode === 'string' && meta.smeaMode.trim()) {
                 params.smeaMode = meta.smeaMode.trim();
             }
             if (meta.decrisper !== undefined) {
                 params.decrisper = Boolean(meta.decrisper);
+            } else if (naiCaps?.supportsDecrisper) {
+                params.decrisper = false;
+            }
+            if (meta.variety !== undefined) {
+                params.variety = Boolean(meta.variety);
+            } else if (naiCaps?.supportsVariety) {
+                params.variety = false;
+            }
+            if (meta.v5Effort === 'high' || meta.v5Effort === 'medium') {
+                params.v5Effort = meta.v5Effort;
+            }
+            if (meta.straightAlpha !== undefined) {
+                params.straightAlpha = Boolean(meta.straightAlpha);
+            } else if (naiCaps?.supportsStraightAlpha) {
+                params.straightAlpha = false;
             }
         } else {
             if (typeof meta.aspectRatio === 'string' && meta.aspectRatio.trim()) {

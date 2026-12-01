@@ -21,10 +21,12 @@ import type {
 import {
     BaseGenerationProvider,
     type BaseProviderOptions,
-    type InFlightAssetSlot,
 } from '../base-provider';
 import {
+    CloudModelListCache,
+    handleCloudModelFetchError,
     hashKeyFingerprint,
+    normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
     resolveCloudModelId,
     toCloudGenerationError,
@@ -42,7 +44,6 @@ import {
     HttpError,
     imageInputToBase64,
 } from '../../util/http-client';
-import { logger } from '../../util/logger';
 
 const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash-image';
 
@@ -80,24 +81,14 @@ export class GeminiProvider extends BaseGenerationProvider {
     public override readonly supportsNegativePrompt = false;
     public override readonly supportsHealthPolling = false;
 
-    private static readonly ASSET_CACHE_TTL_MS = 60_000;
-
-    private _modelsCache: { data: string[]; timestamp: number; cacheKey: string } | null = null;
-    private _inFlightModels?: InFlightAssetSlot<string[]>;
-    private _assetCacheGen = 0;
+    private readonly _modelCache = new CloudModelListCache();
 
     public constructor(options: BaseProviderOptions = {}) {
         super(options);
     }
 
     public override clearAssetCache(): void {
-        this._assetCacheGen += 1;
-        this._modelsCache = null;
-        if (this._inFlightModels) {
-            const slot = this._inFlightModels;
-            this._inFlightModels = undefined;
-            slot.controller.abort(new DOMException('Asset cache cleared', 'AbortError'));
-        }
+        this._modelCache.clear();
     }
 
     private _getConfig(): GeminiProviderConfig | undefined {
@@ -114,11 +105,11 @@ export class GeminiProvider extends BaseGenerationProvider {
      * 若未包含版本路由（如 /v1beta、/v1），默认追加 /v1beta。
      */
     public getApiBaseUrl(): string {
-        const base = this.getServerUrl().replace(/\/models(?:\/.*)?$/i, '');
-        if (/\/v[0-9]+(?:[a-z]*)?$/i.test(base)) {
-            return base;
-        }
-        return `${base}/v1beta`;
+        return normalizeVersionedApiBaseUrl(
+            this.getServerUrl(),
+            /\/models(?:\/.*)?$/i,
+            'v1beta'
+        );
     }
 
     private _buildHeaders(apiKey?: string): Record<string, string> {
@@ -161,23 +152,17 @@ export class GeminiProvider extends BaseGenerationProvider {
         const transport = this.getTransport();
         const keyFingerprint = hashKeyFingerprint(config?.apiKey);
         const cacheKey = `${apiBase}::${transport}::${keyFingerprint}`;
-        const now = Date.now();
-
-        if (
-            !forceRefresh &&
-            this._modelsCache &&
-            this._modelsCache.cacheKey === cacheKey &&
-            now - this._modelsCache.timestamp < GeminiProvider.ASSET_CACHE_TTL_MS
-        ) {
-            return this._modelsCache.data;
+        const cached = this._modelCache.getFresh(cacheKey, forceRefresh);
+        if (cached) {
+            return cached;
         }
 
-        const reqGen = this._assetCacheGen;
+        const reqGen = this._modelCache.currentGeneration;
         const baseModelsUrl = `${apiBase}/models`;
         return this.shareInFlightAsset(
-            () => this._inFlightModels,
+            () => this._modelCache.inFlight,
             (slot) => {
-                this._inFlightModels = slot;
+                this._modelCache.inFlight = slot;
             },
             cacheKey,
             forceRefresh,
@@ -222,24 +207,16 @@ export class GeminiProvider extends BaseGenerationProvider {
 
                     const filtered = filterGeminiImageModels(allModels);
                     const latestKey = `${this.getApiBaseUrl()}::${this.getTransport()}::${hashKeyFingerprint(this._getConfig()?.apiKey)}`;
-                    if (reqGen === this._assetCacheGen && latestKey === cacheKey) {
-                        this._modelsCache = { data: filtered, timestamp: Date.now(), cacheKey };
-                    }
+                    this._modelCache.commit(reqGen, cacheKey, latestKey, filtered);
                     return filtered;
                 } catch (err: unknown) {
-                    if (
-                        internalSignal.aborted ||
-                        (err instanceof DOMException && err.name === 'AbortError')
-                    ) {
-                        throw err;
-                    }
-                    this.rethrowTransportDiagnostic(err);
-                    if (err instanceof HttpError && (err.status === 404 || err.status === 405 || err.status === 501)) {
-                        logger.debug(`[GeminiProvider] 服务端未实现 /models 接口 (HTTP ${err.status})，跳过模型枚举`);
-                    } else {
-                        logger.warn(`[GeminiProvider] 拉取模型列表 (${baseModelsUrl}) 失败:`, err);
-                    }
-                    return [];
+                    return handleCloudModelFetchError(
+                        err,
+                        internalSignal,
+                        (e) => this.rethrowTransportDiagnostic(e),
+                        '[GeminiProvider]',
+                        baseModelsUrl
+                    );
                 }
             },
             signal
@@ -452,6 +429,22 @@ export class GeminiProvider extends BaseGenerationProvider {
         let blob = base64ToBlob(inlineB64, inlineMime);
         blob = await ensureValidImageBlob(blob, 'Gemini 原生服务');
 
+        const finalImageCfg = (
+            (requestBody['generationConfig'] as Record<string, unknown> | undefined)?.[
+                'imageConfig'
+            ] as Record<string, unknown> | undefined
+        );
+        const finalAspectRatio =
+            typeof finalImageCfg?.['aspectRatio'] === 'string' &&
+            finalImageCfg['aspectRatio'].trim()
+                ? finalImageCfg['aspectRatio'].trim()
+                : resolvedAspectRatio;
+        const finalImageSize =
+            typeof finalImageCfg?.['imageSize'] === 'string' &&
+            finalImageCfg['imageSize'].trim()
+                ? finalImageCfg['imageSize'].trim()
+                : metadataImageSize;
+
         const durationMs = Date.now() - startTime;
         const metadata: ImageGenerationMetadata = {
             prompt: request.prompt,
@@ -460,8 +453,8 @@ export class GeminiProvider extends BaseGenerationProvider {
             mode: request.sourceImage ? 'inpaint' : 'txt2img',
             durationMs,
             baseModel: resolvedModel,
-            aspectRatio: resolvedAspectRatio,
-            imageSize: metadataImageSize,
+            aspectRatio: finalAspectRatio,
+            imageSize: finalImageSize,
         };
 
         return { blob, metadata };

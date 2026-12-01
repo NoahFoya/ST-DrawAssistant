@@ -39,8 +39,6 @@ export interface BaseProviderOptions {
     httpClient?: HttpClient;
     /** 运行期配置与预设抽象端口（替代具体 SettingsStore 耦合） */
     runtimePort?: ProviderRuntimePort;
-    /** 兼容旧调用方注入的配置读取对象 */
-    settingsStore?: ProviderRuntimePort;
     /** 协议清洗警告通知回调（未传时优先委托 runtimePort.onWarning，否则走统一警告总线） */
     onWarning?: (
         message: string,
@@ -76,9 +74,6 @@ export abstract class BaseGenerationProvider implements GenerationProvider {
         if ('runtimePort' in options) {
             this._hasExplicitRuntime = true;
             this._explicitRuntime = options.runtimePort;
-        } else if ('settingsStore' in options) {
-            this._hasExplicitRuntime = true;
-            this._explicitRuntime = options.settingsStore;
         } else {
             this._hasExplicitRuntime = false;
             this._explicitRuntime = undefined;
@@ -179,7 +174,7 @@ export abstract class BaseGenerationProvider implements GenerationProvider {
      *
      * @remarks
      * 委托全局 HttpClient 执行底层网络请求：
-     * - 通道决策：未显式指定时，实时从 SettingsStore 获取当前激活通道 (`getTransport()`)；
+     * - 通道决策：未显式指定时，实时从运行期配置端口获取当前激活通道 (`getTransport()`)；
      * - 直连模式 (`direct`)：由浏览器直接向本地或远程服务端发起 fetch，本地回环地址豁免 Mixed Content；
      * - 酒馆代理 (`relay`)：通过 SillyTavern `/proxy/:url(*)` 中转（保真编码 `%`/`?`/`#` 并附带宿主 CSRF 头）；若处于不支持 `/proxy/` 的 TauriTavern 宿主环境则显式报错；
      * - 瞬态重试：对 408/429/502/503/504 执行退避重试；传输诊断或代理缺失故障直接阻断不重试。
@@ -391,7 +386,7 @@ export abstract class BaseGenerationProvider implements GenerationProvider {
      *
      * @remarks
      * 优先使用请求参数快照 `params.drawingPresetId`；缺省时回退读取当前激活预设，
-     * 并委托 {@link SettingsStore.resolveDrawingPreset} 统一校验。
+     * 并委托 {@link ProviderRuntimePort.resolveDrawingPreset} 统一校验。
      */
     protected resolveDrawingPreset<T extends DrawingPresetData = DrawingPresetData>(
         params?: Record<string, unknown>

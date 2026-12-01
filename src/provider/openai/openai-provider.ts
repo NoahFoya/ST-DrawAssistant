@@ -20,16 +20,19 @@ import type {
 import {
     BaseGenerationProvider,
     type BaseProviderOptions,
-    type InFlightAssetSlot,
 } from '../base-provider';
 import {
     base64ToBlob,
     ensureValidImageBlob,
     HttpError,
 } from '../../util/http-client';
-import { logger } from '../../util/logger';
 import {
+    buildBearerJsonHeaders,
+    CloudModelListCache,
+    fetchSecondaryImageBlob,
+    handleCloudModelFetchError,
     hashKeyFingerprint,
+    normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
     resolveCloudModelId,
     toCloudGenerationError,
@@ -96,12 +99,7 @@ export class OpenAIProvider extends BaseGenerationProvider {
     public override readonly supportsNegativePrompt = false;
     public override readonly supportsHealthPolling = false;
 
-    /** 资产短时内存缓存过期时间 (60 秒) */
-    private static readonly ASSET_CACHE_TTL_MS = 60_000;
-
-    private _modelsCache: { data: string[]; timestamp: number; cacheKey: string } | null = null;
-    private _inFlightModels?: InFlightAssetSlot<string[]>;
-    private _assetCacheGen = 0;
+    private readonly _modelCache = new CloudModelListCache();
 
     public constructor(options: BaseProviderOptions = {}) {
         super(options);
@@ -111,13 +109,7 @@ export class OpenAIProvider extends BaseGenerationProvider {
      * 清空当前提供方内存中的资产缓存并中止在途资产拉取请求。
      */
     public clearAssetCache(): void {
-        this._assetCacheGen += 1;
-        this._modelsCache = null;
-        if (this._inFlightModels) {
-            const slot = this._inFlightModels;
-            this._inFlightModels = undefined;
-            slot.controller.abort(new DOMException('Asset cache cleared', 'AbortError'));
-        }
+        this._modelCache.clear();
     }
 
     private _getConfig(): OpenAIProviderConfig | undefined {
@@ -149,21 +141,15 @@ export class OpenAIProvider extends BaseGenerationProvider {
      * 确保下游各接口拼接时不会发生双重 "/v1/v1" 导致 404 故障。
      */
     public getV1BaseUrl(): string {
-        const base = this.getServerUrl().replace(/\/images\/generations$/i, '');
-        if (/\/v[0-9]+(?:[a-z]*)?$/i.test(base)) {
-            return base;
-        }
-        return `${base}/v1`;
+        return normalizeVersionedApiBaseUrl(
+            this.getServerUrl(),
+            /\/images\/generations$/i,
+            'v1'
+        );
     }
 
     private _buildHeaders(apiKey?: string): Record<string, string> {
-        const headers: Record<string, string> = {
-            'Content-Type': 'application/json',
-        };
-        if (apiKey) {
-            headers['Authorization'] = `Bearer ${apiKey}`;
-        }
-        return headers;
+        return buildBearerJsonHeaders(apiKey);
     }
 
     /**
@@ -216,23 +202,17 @@ export class OpenAIProvider extends BaseGenerationProvider {
         const transport = this.getTransport();
         const keyFingerprint = hashKeyFingerprint(config?.apiKey);
         const cacheKey = `${v1Base}::${transport}::${keyFingerprint}`;
-        const now = Date.now();
-
-        if (
-            !forceRefresh &&
-            this._modelsCache &&
-            this._modelsCache.cacheKey === cacheKey &&
-            now - this._modelsCache.timestamp < OpenAIProvider.ASSET_CACHE_TTL_MS
-        ) {
-            return this._modelsCache.data;
+        const cached = this._modelCache.getFresh(cacheKey, forceRefresh);
+        if (cached) {
+            return cached;
         }
 
-        const reqGen = this._assetCacheGen;
+        const reqGen = this._modelCache.currentGeneration;
         const url = `${v1Base}/models`;
         return this.shareInFlightAsset(
-            () => this._inFlightModels,
+            () => this._modelCache.inFlight,
             (slot) => {
-                this._inFlightModels = slot;
+                this._modelCache.inFlight = slot;
             },
             cacheKey,
             forceRefresh,
@@ -257,21 +237,16 @@ export class OpenAIProvider extends BaseGenerationProvider {
                         : (data as { data?: Array<{ id?: string }> }).data ?? [];
                     const filtered = filterImageModels(rawModels);
                     const latestKey = `${this.getV1BaseUrl()}::${this.getTransport()}::${hashKeyFingerprint(this._getConfig()?.apiKey)}`;
-                    if (reqGen === this._assetCacheGen && latestKey === cacheKey) {
-                        this._modelsCache = { data: filtered, timestamp: Date.now(), cacheKey };
-                    }
+                    this._modelCache.commit(reqGen, cacheKey, latestKey, filtered);
                     return filtered;
                 } catch (err: unknown) {
-                    if (internalSignal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-                        throw err;
-                    }
-                    this.rethrowTransportDiagnostic(err);
-                    if (err instanceof HttpError && (err.status === 404 || err.status === 405 || err.status === 501)) {
-                        logger.debug(`[OpenAIProvider] 服务端未实现 /models 接口 (HTTP ${err.status})，跳过模型枚举`);
-                    } else {
-                        logger.warn(`[OpenAIProvider] 拉取模型列表 (${url}) 失败:`, err);
-                    }
-                    return [];
+                    return handleCloudModelFetchError(
+                        err,
+                        internalSignal,
+                        (e) => this.rethrowTransportDiagnostic(e),
+                        '[OpenAIProvider]',
+                        url
+                    );
                 }
             },
             signal
@@ -448,20 +423,16 @@ export class OpenAIProvider extends BaseGenerationProvider {
         if (typeof firstImage.b64_json === 'string' && firstImage.b64_json.trim()) {
             blob = base64ToBlob(firstImage.b64_json, 'image/png');
         } else if (firstImage.url) {
-            let imgResponse: Response;
-            try {
-                imgResponse = await this.fetchWithTransport(
-                    firstImage.url,
-                    { method: 'GET', timeoutMs: maxTimeoutMs, signal, retries: 0 },
-                    transport
-                );
-            } catch (err: unknown) {
-                if (err instanceof HttpError) {
-                    throw this.formatProviderHttpError(err, '图像 URL 下载失败');
-                }
-                throw err;
-            }
-            blob = await imgResponse.blob();
+            blob = await fetchSecondaryImageBlob({
+                imageUrl: firstImage.url,
+                startTime,
+                maxTimeoutMs,
+                serviceLabel: 'OpenAI 兼容服务',
+                transport,
+                signal,
+                fetchWithTransport: (u, init, t) => this.fetchWithTransport(u, init, t),
+                onHttpError: (err) => this.formatProviderHttpError(err, '图像 URL 下载失败'),
+            });
         } else {
             throw new Error('OpenAI 兼容服务响应中不含有效图像字段（b64_json 或 url）');
         }

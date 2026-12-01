@@ -1,8 +1,8 @@
 /**
  * 生图任务调度器 (GenerationOrchestrator)。
  *
- * 负责任务的入队、串行调度、状态流转与结果持久化：
- * 1. 串行队列：按先进先出顺序单并发排队调度；
+ * 负责任务的入队、队列并发调度、状态流转与结果持久化：
+ * 1. 并发排队控制：按先进先出顺序依配置上限调度执行；
  * 2. 状态流转：管理 pending、generating、completed、failed、cancelled 状态；
  * 3. 结果保存：生成完成后保存图片到本地存储，并在同会话下回写楼层并通知前端渲染。
  */
@@ -875,7 +875,11 @@ export class GenerationOrchestrator {
                 return;
             }
 
-            if (isTimedOut) {
+            const isInnerTimeout =
+                (err instanceof DOMException && err.name === 'TimeoutError') ||
+                (controller.signal.reason instanceof DOMException &&
+                    controller.signal.reason.name === 'TimeoutError');
+            if (isTimedOut || isInnerTimeout) {
                 const timeoutSec = Math.round(timeoutMs / 1000);
                 this.finalizeFailure(taskId, `生图服务响应超时 (${timeoutSec}s)`, err);
                 return;

@@ -32,6 +32,7 @@ import {
     splitKeywordTokens,
     splitCommaKeywordTokens,
 } from '../domain/prompt/keyword-matcher';
+import { findPairedAngleIndices } from '../domain/prompt/markup-parser';
 import defaultMaterialExtractionsJson from '../../config/presets/material-extractions.json';
 import defaultMaterialFormatsJson from '../../config/presets/material-formats.json';
 
@@ -624,6 +625,7 @@ export function resolveOutfitIdsFromRefs(
 
 /** 按顶层逗号切分标签段，完整保留 `()` / `[]` / `{}` / `<>`、数字千分位 `,` 及 NovelAI `w::...::` 内部逗号 */
 export function splitTopLevelTags(line: string, normalizeChinesePunctuation = true): string[] {
+    const pairedAngles = findPairedAngleIndices(line);
     const parts: string[] = [];
     let current = '';
     let paren = 0;
@@ -646,9 +648,9 @@ export function splitTopLevelTags(line: string, normalizeChinesePunctuation = tr
             continue;
         }
 
-        // 检测 NovelAI 数值权重定界符 `1.2::tag1, tag2::`（同时兼容 `1.4::a::1.2::b::` 与连续重设 `0.3::a, -2::b::`）
+        // 检测 NovelAI 数值权重定界符 `1.2::tag1, tag2::`（同时兼容 `1.4::a::1.2::b::`、`}}1.4::a::` 与连续重设 `0.3::a, -2::b::`）
         if (ch === ':' && line[i + 1] === ':') {
-            const isWeightOpener = /(?:^|[,\s]|::)[-+]?\d+(?:\.\d+)?$/.test(current);
+            const isWeightOpener = /(?:^|[,\s}\])]|::)[-+]?\d+(?:\.\d+)?$/.test(current);
             if (isWeightOpener) {
                 inWeightColon = true;
             } else if (inWeightColon) {
@@ -665,8 +667,8 @@ export function splitTopLevelTags(line: string, normalizeChinesePunctuation = tr
         else if (ch === ']') square = Math.max(0, square - 1);
         else if (ch === '{') curly++;
         else if (ch === '}') curly = Math.max(0, curly - 1);
-        else if (ch === '<') angle++;
-        else if (ch === '>') angle = Math.max(0, angle - 1);
+        else if (ch === '<' && pairedAngles.has(i)) angle++;
+        else if (ch === '>' && pairedAngles.has(i)) angle = Math.max(0, angle - 1);
 
         const isThousandSeparator =
             ch === ',' && /\d/.test(line[i - 1] || '') && /\d/.test(line[i + 1] || '');

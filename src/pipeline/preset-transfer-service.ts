@@ -54,7 +54,7 @@ export interface BatchPresetImportResult {
     readonly lastImportedId: string;
     readonly lastImportedName: string;
     readonly summaryMessage: string;
-    readonly toastLevel: 'success' | 'warning' | 'error';
+    readonly toastLevel: 'success' | 'info' | 'warning' | 'error';
 }
 
 export class PresetTransferService {
@@ -80,7 +80,7 @@ export class PresetTransferService {
                 lastImportedId: '',
                 lastImportedName: '',
                 summaryMessage: '',
-                toastLevel: 'info' as 'error',
+                toastLevel: 'info',
             };
         }
 
