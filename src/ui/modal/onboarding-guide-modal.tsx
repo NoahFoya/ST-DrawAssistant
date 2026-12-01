@@ -322,27 +322,31 @@ const PROVIDER_GUIDE_MAP: Record<ProviderType, GuidePageContent> = {
             {
                 title: '权重语法与画风说明',
                 highlight: true,
-                badge: 'V4+ 适配',
+                badge: '原样保留',
                 bullets: [
                     {
-                        lead: '括号权重会自动转换',
-                        body: '开启「权重语法自动转换」后，常规 `(tag:1.2)` 会自动转换成 V4 / V4.5 / V5 原生的 `1.2::tag::`（选用 V3 时自动兼容为 `{}` / `[]`）。',
+                        lead: '原生权重语法直接传递',
+                        body: '插件会直接保留提示词预设与正文中的权重语法：V4 / V4.5 / V5 推荐使用原生 `1.2::tag::` / `-1::tag::`，V3 经典模型推荐使用 `{tag}` / `[tag]`（每层约 1.05 倍率），不再对括号或画师串做强制改写。',
                     },
                     {
-                        lead: '国内直连超时怎么办',
-                        body: '标准节点版酒馆可在「插件设置」切「酒馆代理」；若使用不支持代理的 TauriTavern 外壳，请将顶部「服务商」切为「NovelAI 反代」或「第三方中转」并填入允许跨域的服务地址。',
+                        lead: '国内直连与账户额度查询',
+                        body: '标准节点版酒馆可在「插件设置」切「酒馆代理」并查询账户额度；若使用不支持代理的 TauriTavern 外壳，请将顶部「服务商」切为「NovelAI 反代」或「第三方中转」并填入允许跨域的服务地址。',
                     },
                 ],
             },
         ],
         details: [
             {
-                summary: '展开细节：V3 模型与 V4 / V4.5 / V5 专属参数差异',
+                summary: '展开细节：V3 / V4-V4.5 / V5 三代模型专属参数差异',
                 badge: '型号区别',
                 items: [
                     {
-                        lead: 'SMEA 与焦黑抑制仅 V3 适用',
-                        body: '只有选用 V3 系列模型时才需要下方的 `SMEA 采样增强`（高分可选 `SMEA + DYN`）与 `焦黑抑制 (Decrisper)`；V4 / V4.5 / V5 已内置优化，切换至新版模型时界面会自动禁用这两项以防误开。',
+                        lead: 'V3 与 V4 / V4.5：多样性增强 (Variety+) 与经典增强',
+                        body: 'V3 额外提供 `SMEA 采样增强`、`焦黑抑制 (Decrisper)` 与 `ddim_v3` 采样器；V3 / V4 / V4.5 均支持 `多样性增强 (Variety+)`，可改善复杂画师串与多角色场景下的构图僵硬感。',
+                    },
+                    {
+                        lead: 'V5：推理档位 (Effort)、透明背景与默认调度',
+                        body: 'V5 Full 支持切换 `High`（标准高质量）与 `Medium`（省流快速 14 步）；调度器默认建议选择「不指定」，并支持开启 `透明背景 (Straight Alpha)` 直接输出透明通道图像。',
                     },
                     {
                         lead: '关于 Full 与 Curated 模型',

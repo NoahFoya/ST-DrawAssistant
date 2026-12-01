@@ -3,16 +3,20 @@
  *
  * @remarks
  * 基于 Preact JSX、ProviderTabLayout、SchemaCard 与 ProviderTabState 构建：
- * 1. 顶部服务连接与状态检测卡片 (ConnectionCardView，支持 NovelAI 官方 / NovelAI 反代 / 第三方中转三档切换与 Bearer Token)；
+ * 1. 顶部服务连接与状态检测卡片 (ConnectionCardView，支持 NovelAI 官方 / NovelAI 反代 / 第三方中转三档切换、Bearer Token 与账户订阅额度查询)；
  * 2. 生图参数预设主控卡片 (CardView + PresetToolbarView)：包含模型与画质参数 (SchemaFieldsView)、轮询候选池入口行 (PromptPollingPanelView)、画幅尺寸 (DimensionPickerView)、采样与调度控制 (SamplerCardView) 与 CFG Rescale；
- * 3. V3 模型采样增强选项卡片 (SchemaCard，仅 V3 系列模型时渲染 SMEA 与 Decrisper 选项)；
+ * 3. 模型世代专属参数卡片 (SchemaCard)：严格按 V3 (SMEA / Decrisper / Variety+)、V4-V4.5 (Variety+) 与 V5 (Effort / 透明背景) 隔离展示适用项；
  * 4. 底部提示词预设卡片 (PromptPresetCardView，showLoraInPromptManager: false)。
  */
 
 import type { VNode } from 'preact';
+import { useMemo } from 'preact/hooks';
+import { effect, signal, type Signal } from '@preact/signals';
 import type { DrawingPresetData } from '@types';
 import {
+    ButtonControl,
     CardView,
+    FormFieldView,
     SchemaCard,
     SchemaFieldsView,
     SchemaFieldRenderer,
@@ -23,7 +27,9 @@ import { DimensionPicker, SamplerCard, PresetToolbar } from '../composite';
 import {
     NOVELAI_RANGE_CONFIG,
     NOVELAI_OFFICIAL_SERVICE_ID,
+    NOVELAI_CUSTOM_SERVICE_ID,
     NOVELAI_IMAGE_HOST,
+    NOVELAI_V5_EFFORT_OPTIONS,
     OFFICIAL_NOVELAI_MODELS,
     NOVELAI_SAMPLER_OPTIONS,
     NOVELAI_SCHEDULER_OPTIONS,
@@ -31,6 +37,8 @@ import {
     formatNovelAIModelLabel,
     getProviderServiceProfileRules,
     getProviderServiceProfiles,
+    reconcileNovelAIDraftForModel,
+    resolveNovelAIModelCapabilities,
     resolveNovelAIModelFamily,
 } from '../../domain';
 import type { ProviderPreset } from '../composite/connection-card';
@@ -38,6 +46,10 @@ import { ProviderTabState } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 
 const NOVELAI_PROVIDER_PRESETS: ProviderPreset[] = [...getProviderServiceProfiles('novelai')];
+
+function resolveNovelAIModelFromDraft(draft: DrawingPresetData): string {
+    return (draft.customModel && String(draft.customModel).trim()) || draft.baseModel || 'nai-diffusion-4-5-full';
+}
 
 const CFG_RESCALE_FIELD: FieldSchema<DrawingPresetData> = {
     key: 'cfgRescale',
@@ -49,23 +61,126 @@ const CFG_RESCALE_FIELD: FieldSchema<DrawingPresetData> = {
     defaultValue: 0.0,
     precision: 2,
     tooltip:
-        'CFG 动态重缩放 (Rescale)。高引导系数下用于平衡色彩，有效防止画面过饱和、高光过曝或边缘发焦（推荐 0.0~0.4）。',
+        'CFG 动态重缩放 (Rescale)。高引导系数下用于平衡色彩，有效防止画面过饱和、高光过曝或边缘发焦（推荐 0.0~0.4；V5 Medium 档位下自动禁用）。',
+    disabledWhen: (m) => {
+        const modelId = resolveNovelAIModelFromDraft(m);
+        const effort = m.v5Effort === 'medium' ? 'medium' : 'high';
+        return !resolveNovelAIModelCapabilities(modelId, effort).supportsCfgRescale;
+    },
     transform: {
         toView: (v) => Number(v ?? 0.0),
         fromView: (v) => Number(v),
     },
 };
 
+interface NovelAIQuotaViewState {
+    readonly tone: 'neutral' | 'ok' | 'warn' | 'error';
+    readonly text: string;
+}
+
+const DEFAULT_QUOTA_TEXT = '尚未查询（点击右侧按钮校验密钥并读取 Anlas 与订阅等级）';
+
+interface NovelAIQuotaController {
+    readonly quotaState: Signal<NovelAIQuotaViewState>;
+    readonly quotaLoading: Signal<boolean>;
+    readonly queryQuota: () => Promise<void>;
+    readonly dispose: () => void;
+}
+
+function createNovelAIQuotaController(vm: ProviderTabState): NovelAIQuotaController {
+    const quotaState = signal<NovelAIQuotaViewState>({
+        tone: 'neutral',
+        text: DEFAULT_QUOTA_TEXT,
+    });
+    const quotaLoading = signal(false);
+    let abortController: AbortController | null = null;
+    let isDisposed = false;
+    let prevConnKey = '';
+
+    const stopWatch = effect(() => {
+        const conn = vm.connectionData.value;
+        const serviceId = conn.activePresetId || NOVELAI_OFFICIAL_SERVICE_ID;
+        const connKey = `${serviceId}\0${conn.serverUrl || ''}\0${conn.apiKey || ''}`;
+        if (!prevConnKey) {
+            prevConnKey = connKey;
+            return;
+        }
+        if (prevConnKey === connKey) {
+            return;
+        }
+        prevConnKey = connKey;
+        abortController?.abort();
+        abortController = null;
+        quotaLoading.value = false;
+        quotaState.value = { tone: 'neutral', text: DEFAULT_QUOTA_TEXT };
+    });
+
+    const queryQuota = async (): Promise<void> => {
+        if (isDisposed) return;
+        const conn = vm.connectionData.value;
+        if (!conn.apiKey?.trim()) {
+            quotaState.value = { tone: 'warn', text: '请先填写 API Key' };
+            return;
+        }
+
+        abortController?.abort();
+        const controller = new AbortController();
+        abortController = controller;
+        quotaLoading.value = true;
+        try {
+            const sub = await vm.querySubscription(controller.signal);
+            if (isDisposed || abortController !== controller || controller.signal.aborted) {
+                return;
+            }
+            if (sub.ok) {
+                quotaState.value = { tone: 'ok', text: sub.summary };
+            } else if (sub.isAuthError) {
+                quotaState.value = { tone: 'error', text: sub.summary };
+            } else {
+                quotaState.value = { tone: 'warn', text: sub.summary };
+            }
+        } catch (err: unknown) {
+            if (controller.signal.aborted || isDisposed) return;
+            quotaState.value = {
+                tone: 'error',
+                text: err instanceof Error ? err.message : '订阅额度查询失败',
+            };
+        } finally {
+            if (!isDisposed && abortController === controller) {
+                abortController = null;
+                quotaLoading.value = false;
+            }
+        }
+    };
+
+    const dispose = (): void => {
+        isDisposed = true;
+        abortController?.abort();
+        abortController = null;
+        stopWatch();
+    };
+
+    return { quotaState, quotaLoading, queryQuota, dispose };
+}
+
 export function NovelAITab(props: {
     vm: ProviderTabState;
+    quotaController: NovelAIQuotaController;
     modelFields: FieldSchema<DrawingPresetData>[];
-    advancedFields: FieldSchema<DrawingPresetData>[];
+    v3Fields: FieldSchema<DrawingPresetData>[];
+    v4Fields: FieldSchema<DrawingPresetData>[];
+    v5Fields: FieldSchema<DrawingPresetData>[];
 }): VNode {
-    const { vm, modelFields, advancedFields } = props;
+    const { vm, quotaController, modelFields, v3Fields, v4Fields, v5Fields } = props;
     const { presetController } = vm;
     const draft = presetController.draftConfig.value;
     const dirtyFields = presetController.dirtyFields.value;
     const invalidFields = presetController.invalidFields.value;
+    const connData = vm.connectionData.value;
+    const serviceId = connData.activePresetId || NOVELAI_OFFICIAL_SERVICE_ID;
+    const showQuotaRow = serviceId !== NOVELAI_CUSTOM_SERVICE_ID;
+    const quotaView = quotaController.quotaState.value;
+    const quotaBusy = quotaController.quotaLoading.value;
 
     const isDimsDirty = dirtyFields.has('width') || dirtyFields.has('height');
     const isSamplerDirty =
@@ -75,11 +190,63 @@ export function NovelAITab(props: {
         dirtyFields.has('cfgScale') ||
         dirtyFields.has('seed');
 
-    const effectiveModel =
-        (draft.customModel && String(draft.customModel).trim()) ||
-        draft.baseModel ||
-        'nai-diffusion-4-5-full';
-    const isV3Model = resolveNovelAIModelFamily(effectiveModel) === 'v3';
+    const effectiveModel = resolveNovelAIModelFromDraft(draft);
+    const v5Effort = draft.v5Effort === 'medium' ? 'medium' : 'high';
+    const capabilities = resolveNovelAIModelCapabilities(effectiveModel, v5Effort);
+    const isV3Ddim =
+        capabilities.family === 'v3' && (draft.samplerName || capabilities.defaultSampler) === 'ddim_v3';
+
+    const samplerOptions = useMemo(
+        () => [...capabilities.samplers],
+        [capabilities.family]
+    );
+    const schedulerOptions = useMemo(
+        () => [...capabilities.schedulers],
+        [capabilities.family]
+    );
+    const effectiveSamplerValue = capabilities.samplers.some(
+        (s) => s.value === draft.samplerName
+    )
+        ? (draft.samplerName as string)
+        : capabilities.defaultSampler;
+    const effectiveSchedulerValue = capabilities.schedulers.some(
+        (s) => s.value === draft.scheduler
+    )
+        ? (draft.scheduler as string)
+        : capabilities.defaultScheduler;
+
+    const familySchemaDraft: DrawingPresetData =
+        capabilities.locksStepsTo !== undefined && draft.v5Effort !== 'medium'
+            ? { ...draft, v5Effort: 'medium' }
+            : draft;
+
+    const quotaRowNode = showQuotaRow ? (
+        <FormFieldView
+            label="账户额度"
+            tooltip="向官方 https://api.novelai.net/user/subscription 或 NovelAI 反代 /user/subscription 查询当前订阅等级、Anlas 与能量余额。官网直连受浏览端跨域限制时可切换「酒馆代理」或使用支持跨域的反代。"
+        >
+            <div className="da-nai-quota-row">
+                <span className={`da-nai-quota-row__text is-${quotaView.tone}`}>
+                    {quotaView.text}
+                </span>
+                <ButtonControl
+                    label="查询额度"
+                    variant="secondary"
+                    size="sm"
+                    loading={quotaBusy}
+                    className="da-nai-quota-row__btn"
+                    onClick={() => void quotaController.queryQuota()}
+                />
+            </div>
+        </FormFieldView>
+    ) : undefined;
+
+    const familySchemaCard =
+        capabilities.family === 'v3'
+            ? { id: 'novelai-v3-advanced', title: 'V3 专属参数', fields: v3Fields }
+            : capabilities.family === 'v5'
+              ? { id: 'novelai-v5-advanced', title: 'V5 专属参数', fields: v5Fields }
+              : { id: 'novelai-v4-advanced', title: 'V4 / V4.5 专属参数', fields: v4Fields };
 
     return (
         <ProviderTabLayout
@@ -92,6 +259,7 @@ export function NovelAITab(props: {
             urlPlaceholder="例如 https://example.com/novelai"
             showWorkflowManager={false}
             showLoraInPromptManager={false}
+            connectionExtra={quotaRowNode}
         >
             <CardView title="生图配置">
                 <PresetToolbar
@@ -111,7 +279,15 @@ export function NovelAITab(props: {
                     model={draft}
                     dirtyFields={dirtyFields}
                     invalidFields={invalidFields}
-                    onFieldChange={(key, val) => presetController.updateDraft(key, val)}
+                    onFieldChange={(key, val) => {
+                        if (key === 'baseModel' || key === 'customModel') {
+                            presetController.patchDraft(
+                                reconcileNovelAIDraftForModel(draft, { [key]: String(val || '') })
+                            );
+                            return;
+                        }
+                        presetController.updateDraft(key, val);
+                    }}
                 />
 
                 <PromptPollingPanelView vm={vm} />
@@ -141,12 +317,34 @@ export function NovelAITab(props: {
                     embedded={true}
                     showScheduler={true}
                     rangeConfig={NOVELAI_RANGE_CONFIG}
-                    samplers={vm.samplerOptions.value}
-                    schedulers={vm.schedulerOptions.value}
+                    samplers={samplerOptions}
+                    schedulers={schedulerOptions}
+                    disabledSampler={Boolean(capabilities.locksSamplerTo)}
+                    lockedSamplerName={capabilities.locksSamplerTo}
+                    disabledScheduler={isV3Ddim}
+                    disabledSteps={capabilities.locksStepsTo !== undefined}
+                    lockedSteps={capabilities.locksStepsTo}
+                    samplerTooltip={
+                        capabilities.locksSamplerTo
+                            ? '当前 V5 Medium 快速档位在服务端固定使用 k_euler_ancestral（切换回 High 档位可恢复自由选择）'
+                            : undefined
+                    }
+                    schedulerTooltip={
+                        isV3Ddim
+                            ? 'V3 DDIM 采样器不使用独立调度器'
+                            : capabilities.family === 'v5'
+                              ? 'V5 噪点调度表：默认建议选「不指定」，由模型使用原生调度策略'
+                              : undefined
+                    }
+                    stepsTooltip={
+                        capabilities.locksStepsTo !== undefined
+                            ? '当前 V5 Medium 快速档位固定为 14 步推理，原步数已保留（切回 High 档位自动恢复）'
+                            : undefined
+                    }
                     dirty={isSamplerDirty}
                     data={{
-                        samplerName: draft.samplerName || 'k_euler_ancestral',
-                        scheduler: draft.scheduler || 'karras',
+                        samplerName: effectiveSamplerValue,
+                        scheduler: effectiveSchedulerValue,
                         steps: draft.steps ?? 28,
                         cfgScale: draft.cfgScale ?? 5.0,
                         seed: draft.seed ?? -1,
@@ -172,19 +370,23 @@ export function NovelAITab(props: {
                 />
             </CardView>
 
-            {isV3Model && (
-                <SchemaCard
-                    schema={{
-                        id: 'novelai-advanced',
-                        title: 'V3 采样增强选项',
-                        fields: advancedFields,
-                    }}
-                    model={draft}
-                    dirtyFields={dirtyFields}
-                    invalidFields={invalidFields}
-                    onFieldChange={(key, val) => presetController.updateDraft(key, val)}
-                />
-            )}
+            <SchemaCard
+                schema={familySchemaCard}
+                model={familySchemaDraft}
+                dirtyFields={dirtyFields}
+                invalidFields={invalidFields}
+                onFieldChange={(key, val) => {
+                    if (key === 'v5Effort') {
+                        presetController.patchDraft(
+                            reconcileNovelAIDraftForModel(draft, {
+                                v5Effort: val === 'medium' ? 'medium' : 'high',
+                            })
+                        );
+                        return;
+                    }
+                    presetController.updateDraft(key, val);
+                }}
+            />
         </ProviderTabLayout>
     );
 }
@@ -208,6 +410,18 @@ export function createNovelAITabView() {
         },
         defaultSamplers: [...NOVELAI_SAMPLER_OPTIONS],
         defaultSchedulers: [...NOVELAI_SCHEDULER_OPTIONS],
+        defaultDraftTemplate: () => ({
+            baseModel: 'nai-diffusion-4-5-full',
+            width: 832,
+            height: 1216,
+            steps: 28,
+            cfgScale: 5,
+            samplerName: 'k_euler_ancestral',
+            scheduler: 'karras',
+            cfgRescale: 0,
+            variety: false,
+            promptPresetId: 'prompt_novelai_v45_heavy',
+        }),
         validateRequired: (cfg) => {
             const missing: string[] = [];
             const effectiveModel = (cfg.customModel && cfg.customModel.trim()) || cfg.baseModel;
@@ -259,37 +473,30 @@ export function createNovelAITabView() {
             type: 'select',
             options: () => vm.promptPresetOptions.value,
             tooltip:
-                '选择生图时自动拼接的正负向提示词预设（或启用多预设随机轮询）；搭配画师串预设时建议选用 Full 模型与 karras 调度器。',
+                '选择生图时自动拼接的正负向提示词预设（或启用多预设随机轮询）；插件会原样保留并直接传递预设与正文中的 weight::tag:: 与 {}/[] 语法。',
             invalidTooltip: (m) => `关联的提示词预设不存在或已失效 (ID: ${m.promptPresetId || ''})`,
-        },
-        {
-            key: 'convertSyntax',
-            label: '权重语法自动转换',
-            type: 'switch',
-            tooltip:
-                '开启后将 SD 圆括号权重（如 (masterpiece:1.2) 与 ((tag))）自动转为对应架构语法：V4 / V4.5 / V5 转为原生 weight::tag::，V3 模型转为 {tag} / [tag]。',
-            transform: {
-                toView: (v) => v !== false,
-                fromView: (v) => Boolean(v),
-            },
         },
     ];
 
-    const advancedFields: FieldSchema<DrawingPresetData>[] = [
+    const varietyField: FieldSchema<DrawingPresetData> = {
+        key: 'variety',
+        label: '多样性增强 (Variety+)',
+        type: 'switch',
+        tooltip:
+            '按当前画幅分辨率动态计算 skip_cfg_above_sigma 阈值，在高噪阶段适当放宽 CFG 引导；可显著改善多画师串或复杂角色场景下的画面僵硬感（仅 V3 / V4 / V4.5 支持，V5 已移除此机制）。',
+    };
+
+    const v3Fields: FieldSchema<DrawingPresetData>[] = [
         {
             key: 'smeaMode',
             label: 'SMEA 采样增强',
             type: 'select',
             options: [...NOVELAI_SMEA_MODE_OPTIONS],
             tooltip:
-                '仅 V3 架构模型可用：在高分辨率生图时减少多肢体与构图畸变；V4 及以上模型已原生优化，无需开启。',
-            disabledWhen: (m) => {
-                const effectiveModel =
-                    (m.customModel && String(m.customModel).trim()) ||
-                    m.baseModel ||
-                    'nai-diffusion-4-5-full';
-                return resolveNovelAIModelFamily(effectiveModel) !== 'v3';
-            },
+                '仅 V3 架构模型可用：在高分辨率生图时减少多肢体与构图畸变；选用 ddim_v3 时自动禁用。',
+            disabledWhen: (m) =>
+                resolveNovelAIModelFamily(resolveNovelAIModelFromDraft(m)) !== 'v3' ||
+                m.samplerName === 'ddim_v3',
             transform: {
                 toView: (v) => (v as string) || 'smea_dyn',
                 fromView: (v) => String(v),
@@ -302,13 +509,56 @@ export function createNovelAITabView() {
             tooltip:
                 '高频噪点平滑技术。通过衰减极端像素极值，有效消除高对比度边缘产生的焦黑噪点与过锐化伪影。',
         },
+        varietyField,
     ];
+
+    const v4Fields: FieldSchema<DrawingPresetData>[] = [varietyField];
+
+    const v5Fields: FieldSchema<DrawingPresetData>[] = [
+        {
+            key: 'v5Effort',
+            label: '推理档位 (Effort)',
+            type: 'select',
+            options: [...NOVELAI_V5_EFFORT_OPTIONS],
+            visibleWhen: (m) =>
+                resolveNovelAIModelCapabilities(resolveNovelAIModelFromDraft(m)).supportsV5Effort,
+            tooltip:
+                '仅 nai-diffusion-5-full 支持：选择 Medium 省流快速档将请求 nai-diffusion-5-full-medium（固定 14 步与 k_euler_ancestral，不发送 cfg_rescale）；切回 High 即可恢复原步数与采样器配置。',
+            transform: {
+                toView: (v) => (v === 'medium' ? 'medium' : 'high'),
+                fromView: (v) => (v === 'medium' ? 'medium' : 'high'),
+            },
+        },
+        {
+            key: 'straightAlpha',
+            label: '透明背景 (Straight Alpha)',
+            type: 'switch',
+            tooltip:
+                'V5 原生透明通道输出（straight_alpha: true 并同步附加透明背景提示标识），适合立绘与去背景素材直出。',
+        },
+    ];
+
+    const quotaController = createNovelAIQuotaController(vm);
 
     return createProviderTabView({
         id: 'novelai',
         title: 'NovelAI',
         className: 'da-tab-pane da-view-novelai',
         vm,
-        render: () => <NovelAITab vm={vm} modelFields={modelFields} advancedFields={advancedFields} />,
+        onDispose: () => quotaController.dispose(),
+        render: () => {
+            void quotaController.quotaState.value;
+            void quotaController.quotaLoading.value;
+            return (
+                <NovelAITab
+                    vm={vm}
+                    quotaController={quotaController}
+                    modelFields={modelFields}
+                    v3Fields={v3Fields}
+                    v4Fields={v4Fields}
+                    v5Fields={v5Fields}
+                />
+            );
+        },
     });
 }

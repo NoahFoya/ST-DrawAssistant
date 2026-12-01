@@ -58,9 +58,7 @@
     box-shadow: 0 0 4px var(--da-color-warn);
 }
 
-.da-badge--danger .da-badge__dot,
-.da-badge--error .da-badge__dot,
-.da-badge--invalid .da-badge__dot {
+.da-badge--danger .da-badge__dot {
     background-color: var(--da-color-error);
     box-shadow: 0 0 4px var(--da-color-error);
 }
@@ -114,11 +112,8 @@
     border: 1px solid rgba(var(--da-color-warn-rgb), 0.35) !important;
 }
 
-/* 异常 / 错误 / 依赖模型失效告警 */
-.da-badge--danger,
-.da-badge--error,
-.da-badge--invalid,
-.da-badge--missing {
+/* 异常 / 错误告警 */
+.da-badge--danger {
     background: rgba(var(--da-color-error-rgb), 0.15) !important;
     color: var(--da-color-error) !important;
     border: 1px solid rgba(var(--da-color-error-rgb), 0.35) !important;

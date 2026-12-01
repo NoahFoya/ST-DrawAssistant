@@ -23,6 +23,7 @@ export interface ProviderTabViewOptions {
     className: string;
     vm: ProviderTabState;
     customBodyJson?: CustomBodyJsonController;
+    onDispose?: () => void;
     render: () => ComponentChildren;
 }
 
@@ -44,7 +45,10 @@ export function createProviderTabView(
             customBodyJson?.syncOnActivate();
         },
         onDeactivate: () => vm.deactivate(),
-        onDispose: () => vm.dispose(),
+        onDispose: () => {
+            vm.dispose();
+            options.onDispose?.();
+        },
         hasUnsavedChanges: () =>
             vm.hasUnsavedChanges() || Boolean(customBodyJson && !customBodyJson.isValid.value),
         saveUnsavedChanges: async () => {
@@ -87,6 +91,8 @@ export interface ProviderTabLayoutProps {
     showLoraInPromptManager?: boolean;
     /** 提示词管理器是否展示负向提示词输入框，默认 true */
     showNegativeInPromptManager?: boolean;
+    /** 连接卡片底部附加行内容（例如账户额度查询） */
+    connectionExtra?: ComponentChildren;
     /** 中部专属参数卡片子节点 */
     children?: ComponentChildren;
 }
@@ -125,6 +131,7 @@ export function ProviderTabLayout(props: ProviderTabLayoutProps): VNode {
                               vm.refreshServerAssets(false, { skipHealthCheck: true, signal })
                         : undefined
                 }
+                extraRows={props.connectionExtra}
             />
 
             {props.children}

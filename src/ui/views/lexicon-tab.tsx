@@ -114,6 +114,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
         }
         draftBlurTimerRef.current = setTimeout(() => {
             draftBlurTimerRef.current = null;
+            if (isUnmountedRef.current) return;
             const activeEl = document.activeElement;
             const inDraft = activeEl?.closest('.da-lexicon-inserted-row');
             if (!inDraft) {
@@ -236,6 +237,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
         if (touchTimerRef.current) clearTimeout(touchTimerRef.current);
         touchTimerRef.current = setTimeout(() => {
             touchTimerRef.current = null;
+            if (isUnmountedRef.current) return;
             openContextMenu(touch.clientX, touch.clientY, item, index);
         }, 500);
     };
@@ -262,6 +264,21 @@ export function LexiconTab(props: LexiconTabProps): VNode {
         }
     };
 
+    const clearPendingTimers = (): void => {
+        if (touchTimerRef.current) {
+            clearTimeout(touchTimerRef.current);
+            touchTimerRef.current = null;
+        }
+        if (draftBlurTimerRef.current) {
+            clearTimeout(draftBlurTimerRef.current);
+            draftBlurTimerRef.current = null;
+        }
+        if (focusCellTimerRef.current) {
+            clearTimeout(focusCellTimerRef.current);
+            focusCellTimerRef.current = null;
+        }
+    };
+
     useLayoutEffect(() => {
         isUnmountedRef.current = false;
         bindGlobalKeyDown();
@@ -277,36 +294,14 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                 isUnmountedRef.current = true;
                 unbindGlobalKeyDown();
                 closeContextMenu();
-                if (touchTimerRef.current) {
-                    clearTimeout(touchTimerRef.current);
-                    touchTimerRef.current = null;
-                }
-                if (draftBlurTimerRef.current) {
-                    clearTimeout(draftBlurTimerRef.current);
-                    draftBlurTimerRef.current = null;
-                }
-                if (focusCellTimerRef.current) {
-                    clearTimeout(focusCellTimerRef.current);
-                    focusCellTimerRef.current = null;
-                }
+                clearPendingTimers();
             };
         }
         return () => {
             isUnmountedRef.current = true;
             unbindGlobalKeyDown();
             closeContextMenu();
-            if (touchTimerRef.current) {
-                clearTimeout(touchTimerRef.current);
-                touchTimerRef.current = null;
-            }
-            if (draftBlurTimerRef.current) {
-                clearTimeout(draftBlurTimerRef.current);
-                draftBlurTimerRef.current = null;
-            }
-            if (focusCellTimerRef.current) {
-                clearTimeout(focusCellTimerRef.current);
-                focusCellTimerRef.current = null;
-            }
+            clearPendingTimers();
             if (lifecycleBridge) {
                 lifecycleBridge.onActivate = undefined;
                 lifecycleBridge.onDeactivate = undefined;

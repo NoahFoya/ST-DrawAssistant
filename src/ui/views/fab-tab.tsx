@@ -22,6 +22,7 @@ import {
 } from '../framework';
 import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
+import { verifyUploadedImageFile } from '../../util/browser-io';
 import { Toast } from '../feedback/toast';
 
 type FabAnimationOption = NonNullable<DrawAssistantSettings['ui']['fab']['animationType']>;
@@ -86,12 +87,15 @@ function updateFabSettings(
     });
 }
 
-function handleFabIconFileChange(inputEl: HTMLInputElement): void {
+async function handleFabIconFileChange(inputEl: HTMLInputElement): Promise<void> {
     const file = inputEl.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-        Toast.show('请选择有效的图片文件', { level: 'error' });
+    const isValid = await verifyUploadedImageFile(file);
+    if (!isValid) {
+        Toast.show('请选择有效的图片文件（支持 PNG / JPEG / WebP / GIF / BMP / AVIF / SVG）', {
+            level: 'error',
+        });
         inputEl.value = '';
         return;
     }
@@ -248,7 +252,7 @@ export function FabTab(): VNode {
                             accept="image/*"
                             className="da-hidden"
                             onChange={(e) =>
-                                handleFabIconFileChange(e.currentTarget as HTMLInputElement)
+                                void handleFabIconFileChange(e.currentTarget as HTMLInputElement)
                             }
                         />
                     </div>

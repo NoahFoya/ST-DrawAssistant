@@ -89,8 +89,6 @@ export interface WorkflowCardProps {
     className?: string;
 }
 
-export type WorkflowCardOptions = WorkflowCardProps;
-
 function escapeHtml(str: string): string {
     return str
         .replace(/&/g, '&amp;')

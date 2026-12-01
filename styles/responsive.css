@@ -296,8 +296,6 @@
 
     .da-form-row .da-form-row__control,
     .da-form-row .da-slot--w-240,
-    .da-form-row .da-slot--w-200,
-    .da-form-row .da-slot--w-160,
     .da-form-row .da-slot--w-120 {
         width: 100% !important;
         max-width: 100% !important;

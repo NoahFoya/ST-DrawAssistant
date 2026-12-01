@@ -224,6 +224,40 @@
     flex-shrink: 0;
 }
 
+.da-nai-quota-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+}
+
+.da-nai-quota-row__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--da-font-size-xs, 0.78rem);
+    color: var(--da-text-secondary);
+    line-height: 1.4;
+    word-break: break-word;
+}
+
+.da-nai-quota-row__text.is-ok {
+    color: var(--da-color-success);
+}
+
+.da-nai-quota-row__text.is-warn {
+    color: var(--da-color-warn);
+}
+
+.da-nai-quota-row__text.is-error {
+    color: var(--da-color-error);
+}
+
+.da-nai-quota-row__btn {
+    flex-shrink: 0;
+}
+
 /* 6. 卡片内语义小标题分割栏 (.da-section-banner) */
 .da-section-banner {
     display: flex;

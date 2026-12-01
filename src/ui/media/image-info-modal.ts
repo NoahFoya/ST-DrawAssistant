@@ -98,6 +98,10 @@ const KNOWN_REUSABLE_META_KEYS = new Set([
     'cfgRescale',
     'smeaMode',
     'decrisper',
+    'variety',
+    'skipCfgAboveSigma',
+    'v5Effort',
+    'straightAlpha',
     'quality',
     'style',
     'background',
@@ -495,6 +499,25 @@ export class ImageInfoModal implements Disposable {
         }
         if (metadata.decrisper === true) {
             extEntries.push({ label: '焦黑抑制 (Decrisper)', value: '开启', copyValue: 'true' });
+        }
+        if (metadata.variety === true) {
+            extEntries.push({ label: '多样性增强 (Variety+)', value: '开启', copyValue: 'true' });
+        }
+        if (typeof metadata.skipCfgAboveSigma === 'number' && Number.isFinite(metadata.skipCfgAboveSigma)) {
+            const sigmaText = Number(metadata.skipCfgAboveSigma.toFixed(2)).toString();
+            pushIfPresent(extEntries, 'Variety+ Sigma', metadata.skipCfgAboveSigma, {
+                display: sigmaText,
+                copyValue: String(metadata.skipCfgAboveSigma),
+            });
+        }
+        if (metadata.v5Effort === 'high' || metadata.v5Effort === 'medium') {
+            pushIfPresent(extEntries, 'V5 推理档位', metadata.v5Effort, {
+                display: metadata.v5Effort === 'medium' ? 'Medium (14 步快速)' : 'High (标准高质量)',
+                copyValue: metadata.v5Effort,
+            });
+        }
+        if (metadata.straightAlpha === true) {
+            extEntries.push({ label: '透明背景 (Straight Alpha)', value: '开启', copyValue: 'true' });
         }
         pushIfPresent(extEntries, '生成画质', metadata.quality);
         pushIfPresent(extEntries, '画面风格', metadata.style);

@@ -19,12 +19,12 @@ import {
     SDWEBUI_DEFAULT_SAMPLERS,
     SDWEBUI_DEFAULT_SCHEDULERS,
     HIRES_UPSCALER_OPTIONS,
-    NOVELAI_SAMPLER_OPTIONS,
-    NOVELAI_SCHEDULER_OPTIONS,
+    NOVELAI_V5_EFFORT_OPTIONS,
     NOVELAI_SMEA_MODE_OPTIONS,
     OFFICIAL_NOVELAI_MODELS,
     formatNovelAIModelLabel,
-    resolveNovelAIModelFamily,
+    resolveNovelAIModelCapabilities,
+    reconcileNovelAIDraftForModel,
     OPENAI_MODEL_OPTIONS,
     OPENAI_QUALITY_OPTIONS,
     GPT_IMAGE_QUALITY_OPTIONS,
@@ -89,6 +89,26 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
 
     const effectiveModelId =
         (drawingData.customModel || '').trim() || (drawingData.baseModel || '').trim();
+    const novelaiCaps =
+        provider === 'novelai'
+            ? resolveNovelAIModelCapabilities(
+                  effectiveModelId || 'nai-diffusion-4-5-full',
+                  drawingData.v5Effort === 'medium' ? 'medium' : 'high'
+              )
+            : null;
+    const effectiveNovelAISampler = novelaiCaps
+        ? novelaiCaps.locksSamplerTo ??
+          (novelaiCaps.samplers.some((s) => s.value === drawingData.samplerName)
+              ? drawingData.samplerName!
+              : novelaiCaps.defaultSampler)
+        : undefined;
+    const effectiveNovelAIScheduler = novelaiCaps
+        ? novelaiCaps.schedulers.some((s) => s.value === drawingData.scheduler)
+            ? drawingData.scheduler!
+            : novelaiCaps.defaultScheduler
+        : undefined;
+    const isNovelAIV3Ddim =
+        novelaiCaps?.family === 'v3' && effectiveNovelAISampler === 'ddim_v3';
 
     const cachedModels: SelectOption[] = [
         ...(assetCache?.checkpoints || []),
@@ -325,19 +345,9 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                     state.updateActiveDrawingPresetData(
                                         provider,
                                         activeDrawingId,
-                                        { baseModel: val }
-                                    )
-                                }
-                            />
-                        </QuickFormRow>
-                        <QuickFormRow label="权重语法自动转换">
-                            <SwitchControl
-                                value={drawingData.convertSyntax !== false}
-                                onChange={(val) =>
-                                    state.updateActiveDrawingPresetData(
-                                        provider,
-                                        activeDrawingId,
-                                        { convertSyntax: val }
+                                        reconcileNovelAIDraftForModel(drawingData, {
+                                            baseModel: val,
+                                        })
                                     )
                                 }
                             />
@@ -388,8 +398,10 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                     drawingData.baseModel || 'gemini-2.5-flash-image'
                                 )}
                                 onChange={(val) => {
+                                    const effectiveGeminiModel =
+                                        (drawingData.customModel || '').trim() || val;
                                     const sizePatch = reconcileGeminiImageSizeForModel(
-                                        val,
+                                        effectiveGeminiModel,
                                         drawingData.imageSize
                                     );
                                     state.updateActiveDrawingPresetData(
@@ -468,18 +480,26 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                 </QuickFormRow>
                             </QuickSection>
                             <QuickSection title="采样与步数">
-                                <QuickFormRow label="采样算法">
+                                <QuickFormRow
+                                    label="采样算法"
+                                    disabled={Boolean(novelaiCaps?.locksSamplerTo)}
+                                >
                                     <SelectControl
-                                        value={drawingData.samplerName || ''}
+                                        value={
+                                            effectiveNovelAISampler ??
+                                            drawingData.samplerName ??
+                                            ''
+                                        }
+                                        disabled={Boolean(novelaiCaps?.locksSamplerTo)}
                                         options={buildSelectOptionsWithCurrent(
-                                            cachedSamplers.length > 0
-                                                ? cachedSamplers
-                                                : provider === 'comfyui'
-                                                  ? COMFY_DEFAULT_SAMPLERS
-                                                  : provider === 'sdwebui'
-                                                    ? SDWEBUI_DEFAULT_SAMPLERS
-                                                    : NOVELAI_SAMPLER_OPTIONS,
-                                            drawingData.samplerName
+                                            novelaiCaps
+                                                ? novelaiCaps.samplers
+                                                : cachedSamplers.length > 0
+                                                  ? cachedSamplers
+                                                  : provider === 'comfyui'
+                                                    ? COMFY_DEFAULT_SAMPLERS
+                                                    : SDWEBUI_DEFAULT_SAMPLERS,
+                                            effectiveNovelAISampler ?? drawingData.samplerName
                                         )}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
@@ -490,18 +510,23 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                         }
                                     />
                                 </QuickFormRow>
-                                <QuickFormRow label="调度器">
+                                <QuickFormRow label="调度器" disabled={isNovelAIV3Ddim}>
                                     <SelectControl
-                                        value={drawingData.scheduler || ''}
+                                        value={
+                                            effectiveNovelAIScheduler ??
+                                            drawingData.scheduler ??
+                                            ''
+                                        }
+                                        disabled={isNovelAIV3Ddim}
                                         options={buildSelectOptionsWithCurrent(
-                                            cachedSchedulers.length > 0
-                                                ? cachedSchedulers
-                                                : provider === 'comfyui'
-                                                  ? COMFY_DEFAULT_SCHEDULERS
-                                                  : provider === 'sdwebui'
-                                                    ? SDWEBUI_DEFAULT_SCHEDULERS
-                                                    : NOVELAI_SCHEDULER_OPTIONS,
-                                            drawingData.scheduler
+                                            novelaiCaps
+                                                ? novelaiCaps.schedulers
+                                                : cachedSchedulers.length > 0
+                                                  ? cachedSchedulers
+                                                  : provider === 'comfyui'
+                                                    ? COMFY_DEFAULT_SCHEDULERS
+                                                    : SDWEBUI_DEFAULT_SCHEDULERS,
+                                            effectiveNovelAIScheduler ?? drawingData.scheduler
                                         )}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
@@ -512,13 +537,20 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                         }
                                     />
                                 </QuickFormRow>
-                                <QuickFormRow label="采样步数">
+                                <QuickFormRow
+                                    label="采样步数"
+                                    disabled={novelaiCaps?.locksStepsTo !== undefined}
+                                >
                                     <NumberInputControl
-                                        value={Number(drawingData.steps ?? 28)}
+                                        value={
+                                            novelaiCaps?.locksStepsTo ??
+                                            Number(drawingData.steps ?? 28)
+                                        }
                                         min={1}
                                         max={provider === 'novelai' ? 50 : 100}
                                         step={1}
                                         precision={0}
+                                        disabled={novelaiCaps?.locksStepsTo !== undefined}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
                                                 provider,
@@ -540,7 +572,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                         )}
                                         min={0}
                                         max={provider === 'novelai' ? 10 : 20}
-                                        step={0.5}
+                                        step={provider === 'novelai' ? 0.1 : 0.5}
                                         precision={1}
                                         onChange={(val) =>
                                             state.updateActiveDrawingPresetData(
@@ -571,13 +603,19 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                     </QuickFormRow>
                                 )}
                                 {provider === 'novelai' && (
-                                    <QuickFormRow label="CFG 重缩放">
+                                    <QuickFormRow
+                                        label="CFG 重缩放"
+                                        disabled={novelaiCaps ? !novelaiCaps.supportsCfgRescale : false}
+                                    >
                                         <NumberInputControl
                                             value={Number(drawingData.cfgRescale ?? 0)}
                                             min={0}
                                             max={1}
                                             step={0.02}
                                             precision={2}
+                                            disabled={
+                                                novelaiCaps ? !novelaiCaps.supportsCfgRescale : false
+                                            }
                                             onChange={(val) =>
                                                 state.updateActiveDrawingPresetData(
                                                     provider,
@@ -673,15 +711,21 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                 </QuickSection>
             )}
 
-            {activeDrawingPreset &&
-                provider === 'novelai' &&
-                resolveNovelAIModelFamily(
-                    effectiveModelId || 'nai-diffusion-4-5-full'
-                ) === 'v3' && (
-                    <QuickSection title="V3 采样增强">
-                        <QuickFormRow label="SMEA 采样增强">
+            {activeDrawingPreset && novelaiCaps && (
+                <QuickSection
+                    title={
+                        novelaiCaps.family === 'v3'
+                            ? 'V3 专属参数'
+                            : novelaiCaps.family === 'v5'
+                              ? 'V5 专属参数'
+                              : 'V4 / V4.5 专属参数'
+                    }
+                >
+                    {novelaiCaps.supportsSmea && (
+                        <QuickFormRow label="SMEA 采样增强" disabled={isNovelAIV3Ddim}>
                             <SelectControl
                                 value={drawingData.smeaMode || 'smea_dyn'}
+                                disabled={isNovelAIV3Ddim}
                                 options={[...NOVELAI_SMEA_MODE_OPTIONS]}
                                 onChange={(val) =>
                                     state.updateActiveDrawingPresetData(
@@ -692,6 +736,8 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                 }
                             />
                         </QuickFormRow>
+                    )}
+                    {novelaiCaps.supportsDecrisper && (
                         <QuickFormRow label="焦黑抑制 (Decrisper)">
                             <SwitchControl
                                 value={Boolean(drawingData.decrisper)}
@@ -704,8 +750,60 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                 }
                             />
                         </QuickFormRow>
-                    </QuickSection>
-                )}
+                    )}
+                    {novelaiCaps.supportsVariety && (
+                        <QuickFormRow label="多样性增强 (Variety+)">
+                            <SwitchControl
+                                value={Boolean(drawingData.variety)}
+                                onChange={(val) =>
+                                    state.updateActiveDrawingPresetData(
+                                        provider,
+                                        activeDrawingId,
+                                        { variety: val }
+                                    )
+                                }
+                            />
+                        </QuickFormRow>
+                    )}
+                    {novelaiCaps.supportsV5Effort && (
+                        <QuickFormRow label="推理档位 (Effort)">
+                            <SelectControl
+                                value={
+                                    novelaiCaps.locksStepsTo !== undefined ||
+                                    drawingData.v5Effort === 'medium'
+                                        ? 'medium'
+                                        : 'high'
+                                }
+                                options={[...NOVELAI_V5_EFFORT_OPTIONS]}
+                                onChange={(val) =>
+                                    state.updateActiveDrawingPresetData(
+                                        provider,
+                                        activeDrawingId,
+                                        reconcileNovelAIDraftForModel(drawingData, {
+                                            v5Effort:
+                                                val === 'medium' ? 'medium' : 'high',
+                                        })
+                                    )
+                                }
+                            />
+                        </QuickFormRow>
+                    )}
+                    {novelaiCaps.supportsStraightAlpha && (
+                        <QuickFormRow label="透明背景 (Straight Alpha)">
+                            <SwitchControl
+                                value={Boolean(drawingData.straightAlpha)}
+                                onChange={(val) =>
+                                    state.updateActiveDrawingPresetData(
+                                        provider,
+                                        activeDrawingId,
+                                        { straightAlpha: val }
+                                    )
+                                }
+                            />
+                        </QuickFormRow>
+                    )}
+                </QuickSection>
+            )}
 
             {activeDrawingPreset &&
                 provider === 'openai' &&

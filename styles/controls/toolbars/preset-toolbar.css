@@ -22,7 +22,7 @@
 }
 
 /* 嵌入上下文样式适配：
-   当工具栏嵌套在卡片体 (.da-card__body) 或行容器 (.da-row) 内部时，
+   当工具栏嵌套在卡片体 (.da-card__body) 内部时，
    清除重复的外框、背景色与内外边距，维持扁平紧凑风格。 */
 .da-card__body .da-preset-toolbar {
     background: transparent;
@@ -30,15 +30,6 @@
     border-bottom: 1px solid var(--da-separator);
     border-radius: 0;
     padding: 6px 16px;
-    margin: 0;
-    box-shadow: none;
-}
-
-.da-row .da-preset-toolbar {
-    background: transparent;
-    border: none;
-    border-radius: 0;
-    padding: 0;
     margin: 0;
     box-shadow: none;
 }
@@ -62,15 +53,13 @@
     min-width: 140px;
 }
 
-.da-preset-select-wrapper.is-dirty .da-select,
-.da-preset-select.is-dirty {
+.da-preset-select-wrapper.is-dirty .da-select {
     border-color: var(--da-color-warn) !important;
     box-shadow: 0 0 0 1px rgba(var(--da-color-warn-rgb), 0.3) !important;
 }
 
 .da-preset-select-wrapper .da-select-wrapper,
-.da-preset-select-wrapper .da-select,
-.da-preset-select {
+.da-preset-select-wrapper .da-select {
     width: 100% !important;
     max-width: none !important;
     flex: 1 1 auto !important;

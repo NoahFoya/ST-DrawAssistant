@@ -13,24 +13,22 @@ import { settingsStore } from '../../store/settings-store';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
-import { downloadJsonFile } from '../../util/browser-io';
 import {
-    normalizePresetNameKey,
     parsePresetBatchJson,
-    sanitizeImportedObject,
-    stripJsonExtension,
     validatePresetPayloadError,
-    validatePresetPayloadForCategory,
-    buildPresetBundlePayload,
 } from '../../domain';
-import { presetTransferService } from '../../pipeline/preset-transfer-service';
+import {
+    confirmAndDeletePreset,
+    exportPresetBundleToFile,
+    exportSinglePresetToFile,
+    generateUniquePresetId,
+    promptCreatePresetName,
+    promptRenamePreset,
+    resolveUniquePresetName,
+    runStandardPresetImport,
+} from './preset-crud-ops';
 
-export {
-    stripJsonExtension,
-    sanitizeImportedObject,
-    validatePresetPayloadForCategory,
-    validatePresetPayloadError,
-};
+export { resolveUniquePresetName };
 
 /** 比较预设草稿与基线快照的脏字段（复用 PresetController 键序无关深比较实现） */
 export function evaluatePresetDataDirty(
@@ -45,38 +43,6 @@ export function evaluatePresetDataDirty(
         }
     }
     return dirty;
-}
-
-/** 统一校验并在同名冲突时通过弹窗协商唯一预设名称 */
-export async function resolveUniquePresetName(
-    proposedName: string,
-    existingNormalizedNames: ReadonlySet<string>,
-    fallbackName: string
-): Promise<string | null> {
-    const cleanBase = proposedName.trim() || fallbackName;
-    if (!existingNormalizedNames.has(normalizePresetNameKey(cleanBase))) {
-        return cleanBase;
-    }
-    const negotiated = await ConfirmDialog.prompt({
-        title: '导入预设名称冲突',
-        message: `已存在同名预设「${cleanBase}」，请为导入预设指定一个新名称:`,
-        defaultValue: `${cleanBase} (导入)`,
-        placeholder: '请输入唯一的预设名称',
-        validator: (val) => {
-            const trimmed = val.trim();
-            if (!trimmed) {
-                return '预设名称不能为空';
-            }
-            if (existingNormalizedNames.has(normalizePresetNameKey(trimmed))) {
-                return '预设名称已存在，请换一个名称';
-            }
-            return null;
-        },
-    });
-    if (!negotiated || !negotiated.trim()) {
-        return null;
-    }
-    return negotiated.trim();
 }
 
 export interface PresetControllerOptions<TData extends Record<string, unknown>> {
@@ -429,7 +395,6 @@ export class PresetController<TData extends Record<string, unknown>> {
                 }
                 const cur = this.currentPreset.value;
                 const list = this.fetchPresetsList();
-                const existingNames = new Set(list.map((p) => normalizePresetNameKey(p.name)));
                 const defaultName = cur
                     ? `${cur.name || '预设'} (副本)`
                     : (this.options.defaultNewName ?? '新建预设');
@@ -437,25 +402,15 @@ export class PresetController<TData extends Record<string, unknown>> {
                     ? (this.options.promptMessageForSaveAs ?? '请输入新预设名称:')
                     : (this.options.promptMessageForNew ?? '请输入新预设名称:');
 
-                const targetName = await ConfirmDialog.prompt({
+                const cleanTargetName = await promptCreatePresetName({
                     title: '新建 / 另存为预设',
                     message: promptMsg,
                     defaultValue: defaultName,
                     placeholder: '请输入预设名称',
-                    validator: (val) => {
-                        const trimmed = val.trim();
-                        if (!trimmed) {
-                            return '预设名称不能为空';
-                        }
-                        if (existingNames.has(normalizePresetNameKey(trimmed))) {
-                            return '预设名称已存在，请换一个名称';
-                        }
-                        return null;
-                    },
+                    existingPresets: list,
                 });
-                if (!targetName || !targetName.trim()) return false;
+                if (!cleanTargetName) return false;
 
-                const cleanTargetName = targetName.trim();
                 const newId = this.generateUniqueId();
                 const baseData =
                     cur || this.isDirty.value
@@ -490,26 +445,15 @@ export class PresetController<TData extends Record<string, unknown>> {
                 if (!cur) {
                     // 当无激活预设时，弹窗询问新预设名称并将当前草稿直接保存为新预设，不丢失用户参数
                     const list = this.fetchPresetsList();
-                    const existingNames = new Set(list.map((p) => normalizePresetNameKey(p.name)));
-                    const newName = await ConfirmDialog.prompt({
+                    const cleanNewName = await promptCreatePresetName({
                         title: '保存预设',
                         message: this.options.promptMessageForNew ?? '请输入预设名称:',
                         defaultValue: this.options.defaultNewName ?? '新建预设',
                         placeholder: '请输入预设名称',
-                        validator: (val) => {
-                            const trimmed = val.trim();
-                            if (!trimmed) {
-                                return '预设名称不能为空';
-                            }
-                            if (existingNames.has(normalizePresetNameKey(trimmed))) {
-                                return '预设名称已存在，请换一个名称';
-                            }
-                            return null;
-                        },
+                        existingPresets: list,
                     });
-                    if (!newName || !newName.trim()) return false;
+                    if (!cleanNewName) return false;
 
-                    const cleanNewName = newName.trim();
                     const newId = this.generateUniqueId();
                     const newPreset: PresetItem<TData> = {
                         id: newId,
@@ -550,33 +494,15 @@ export class PresetController<TData extends Record<string, unknown>> {
                 if (!cur) return false;
 
                 const list = this.fetchPresetsList();
-                const otherNames = new Set(
-                    list.filter((p) => p.id !== cur.id).map((p) => normalizePresetNameKey(p.name))
-                );
-                const promptMsg = this.options.promptMessageForRename ?? '请输入预设新名称:';
-
-                const newName = await ConfirmDialog.prompt({
+                const cleanNewName = await promptRenamePreset({
                     title: '重命名预设',
-                    message: promptMsg,
-                    defaultValue: cur.name,
+                    message: this.options.promptMessageForRename ?? '请输入预设新名称:',
                     placeholder: '请输入预设新名称',
-                    validator: (val) => {
-                        const trimmed = val.trim();
-                        if (!trimmed) {
-                            return '预设名称不能为空';
-                        }
-                        if (trimmed === cur.name) {
-                            return '新名称不能与当前名称相同';
-                        }
-                        if (otherNames.has(normalizePresetNameKey(trimmed))) {
-                            return '预设名称已存在，请换一个名称';
-                        }
-                        return null;
-                    },
+                    current: cur,
+                    existingPresets: list,
                 });
-                if (!newName || !newName.trim() || newName.trim() === cur.name) return false;
+                if (!cleanNewName) return false;
 
-                const cleanNewName = newName.trim();
                 const updated: PresetItem<TData> = {
                     ...cur,
                     name: cleanNewName,
@@ -612,37 +538,28 @@ export class PresetController<TData extends Record<string, unknown>> {
                     draft && typeof draft === 'object' && !Array.isArray(draft)
                         ? this.syncMaterialInnerName(structuredClone(draft), cur.name)
                         : cur.data;
-                const exportPayload: PresetItem<TData> = {
-                    ...cur,
-                    data: exportData,
-                    updatedAt: Date.now(),
-                };
                 const prefix =
                     this.options.exportFilenamePrefix ??
                     `${this.options.provider || this.options.category}_preset_`;
-                const safeName = (cur.name || cur.id).replace(/\s+/g, '_');
-                downloadJsonFile(`${prefix}${safeName}.json`, exportPayload);
+                exportSinglePresetToFile(cur, exportData, prefix);
                 break;
             }
 
             case 'exportAll': {
                 const list = this.fetchPresetsList();
-                if (list.length === 0) {
-                    Toast.show('当前分类下没有可导出的预设', { level: 'warning' });
-                    return false;
-                }
-                const bundle = buildPresetBundlePayload(
-                    this.options.category,
-                    list,
-                    this.options.provider
-                );
                 const prefix =
                     this.options.exportFilenamePrefix ??
                     `${this.options.provider || this.options.category}_preset_`;
-                downloadJsonFile(`${prefix}all_${list.length}.json`, bundle);
-                if (this.options.showToast) {
-                    Toast.show(`已批量导出 ${list.length} 项预设`, { level: 'success' });
-                }
+                const exported = exportPresetBundleToFile({
+                    category: this.options.category,
+                    provider: this.options.provider,
+                    presets: list,
+                    filenamePrefix: prefix,
+                    emptyWarning: '当前分类下没有可导出的预设',
+                    successMessage: (count) => `已批量导出 ${count} 项预设`,
+                    showToast: this.options.showToast,
+                });
+                if (!exported) return false;
                 break;
             }
 
@@ -665,28 +582,23 @@ export class PresetController<TData extends Record<string, unknown>> {
                 const targetIdToDelete = targetId ?? this.currentPreset.value?.id;
                 if (!targetIdToDelete) return false;
 
-                const minRemaining = this.options.minRemainingOnDelete ?? 0;
                 const currentList = this.fetchPresetsList();
-                if (currentList.length <= minRemaining) {
-                    Toast.show(
-                        this.options.minRemainingWarning ?? '至少保留一套基准预设，无法删除',
-                        { level: 'warning' }
-                    );
-                    return false;
-                }
-
-                const targetItem = currentList.find((p) => p.id === targetIdToDelete);
-                const confirmed = await ConfirmDialog.confirm({
+                const res = await confirmAndDeletePreset({
+                    targetId: targetIdToDelete,
+                    currentList,
                     title: '删除预设确认',
-                    message: `确定要删除预设「${targetItem?.name || targetIdToDelete}」吗？此操作无法撤销。`,
-                    isDanger: true,
-                    confirmText: '删除',
+                    confirmMessage: (name) => `确定要删除预设「${name}」吗？此操作无法撤销。`,
+                    minRemaining: this.options.minRemainingOnDelete ?? 0,
+                    minRemainingWarning:
+                        this.options.minRemainingWarning ?? '至少保留一套基准预设，无法删除',
+                    deleteFromStore: (id) =>
+                        settingsStore.deletePreset(this.options.category, id, this.options.provider),
+                    fetchRemaining: () => this.fetchPresetsList(),
                 });
-                if (!confirmed) return false;
+                if (!res.deleted) return false;
 
                 const isDeletingActive = this.currentPreset.value?.id === targetIdToDelete;
-                settingsStore.deletePreset(this.options.category, targetIdToDelete, this.options.provider);
-                const remaining = this.fetchPresetsList();
+                const remaining = res.remaining;
 
                 if (isDeletingActive) {
                     if (remaining.length > 0) {
@@ -732,68 +644,42 @@ export class PresetController<TData extends Record<string, unknown>> {
      * 批量解析并导入一个或多个外部 JSON 预设文件（支持单预设及合集数组格式）。
      */
     public async handleImportFiles(files: File[]): Promise<void> {
-        const list = this.fetchPresetsList();
-        const existingNames = new Set(list.map((p) => normalizePresetNameKey(p.name)));
         const fallbackName =
             this.options.defaultImportName ||
             `导入的 ${this.options.provider || this.options.category} 预设`;
 
-        const result = await presetTransferService.importFiles<Record<string, unknown>>({
+        await runStandardPresetImport<Record<string, unknown>, TData>({
             files,
-            existingNames,
+            category: this.options.category,
+            provider: this.options.provider,
+            idPrefix: this.idPrefix,
             fallbackName,
             logTag: '[PresetController]',
+            confirmTitle: '导入预设确认',
+            confirmMessage:
+                '当前预设存在未保存的修改，导入并切换新预设将放弃当前未保存修改。是否确定继续导入？',
             isDisposed: () => this.isDisposed,
             isDirty: () => this.isDirty.value,
-            confirmOverwrite: () =>
-                ConfirmDialog.confirm({
-                    title: '导入预设确认',
-                    message:
-                        '当前预设存在未保存的修改，导入并切换新预设将放弃当前未保存修改。是否确定继续导入？',
-                }),
-            resolveSingleName: resolveUniquePresetName,
+            fetchExistingPresets: () => this.fetchPresetsList(),
             parseFile: (rawText, file) => parsePresetBatchJson(rawText, file.name),
             validateCandidate: (candidate) =>
                 validatePresetPayloadError(this.options.category, candidate.data),
-            commitItem: (candidate, finalName) => {
-                const newId = this.generateUniqueId();
-                const importedItem: PresetItem<TData> = {
-                    id: newId,
-                    name: finalName,
-                    data: this.syncMaterialInnerName(candidate.data as TData, finalName),
-                    updatedAt: Date.now(),
-                };
-                settingsStore.savePreset(
-                    this.options.category,
-                    importedItem,
-                    this.options.provider
-                );
-                return { id: newId, name: finalName };
+            mapCommitData: (data, finalName) =>
+                this.syncMaterialInnerName(data as TData, finalName),
+            onAfterCommit: (lastImportedId) => {
+                if (lastImportedId) {
+                    this.applyActivePreset(lastImportedId);
+                }
             },
+            formatSingleSuccessToast: (_name, summary) =>
+                this.options.showToast ? summary : null,
         });
-
-        if (result.aborted) return;
-
-        if (result.lastImportedId) {
-            this.applyActivePreset(result.lastImportedId);
-        }
-
-        if (result.importedCount === 1 && result.failedCount === 0) {
-            if (this.options.showToast) {
-                Toast.show(result.summaryMessage, { level: 'success' });
-            }
-        } else {
-            Toast.show(result.summaryMessage, { level: result.toastLevel });
-        }
     }
 
     private generateUniqueId(): string {
-        const existingIds = new Set(this.fetchPresetsList().map((p) => p.id));
-        let candidate = `${this.idPrefix}${Date.now()}`;
-        let seq = 1;
-        while (existingIds.has(candidate)) {
-            candidate = `${this.idPrefix}${Date.now()}_${seq++}`;
-        }
-        return candidate;
+        return generateUniquePresetId(
+            this.fetchPresetsList().map((p) => p.id),
+            this.idPrefix
+        );
     }
 }

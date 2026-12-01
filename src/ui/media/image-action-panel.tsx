@@ -10,7 +10,7 @@
  */
 
 import { render, type VNode } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { batch, effect, signal, type Signal } from '@preact/signals';
 import type { Disposable } from '../types';
 import type { StoredImageRecord } from '@types';
@@ -146,8 +146,8 @@ function PromptHighlightField(props: PromptHighlightFieldProps): VNode {
     const taRef = useRef<HTMLTextAreaElement | null>(null);
     const backdropRef = useRef<HTMLDivElement | null>(null);
     const highlightsRef = useRef<HTMLDivElement | null>(null);
-    const isComposingRef = useRef(false);
     const isProgrammaticRef = useRef(false);
+    const highlightHtml = useMemo(() => renderHighlightedMacroHtml(value), [value]);
 
     const syncScrollAndPadding = () => {
         const ta = taRef.current;
@@ -193,9 +193,6 @@ function PromptHighlightField(props: PromptHighlightFieldProps): VNode {
     }, []);
 
     useLayoutEffect(() => {
-        if (highlightsRef.current && !isComposingRef.current) {
-            highlightsRef.current.innerHTML = renderHighlightedMacroHtml(value);
-        }
         syncScrollAndPadding();
     }, [value]);
 
@@ -304,7 +301,11 @@ function PromptHighlightField(props: PromptHighlightFieldProps): VNode {
 
             <div className="da-highlight-editor">
                 <div ref={backdropRef} className="da-highlight-editor__backdrop">
-                    <div ref={highlightsRef} className="da-highlight-editor__highlights" />
+                    <div
+                        ref={highlightsRef}
+                        className="da-highlight-editor__highlights"
+                        dangerouslySetInnerHTML={{ __html: highlightHtml }}
+                    />
                 </div>
                 <textarea
                     ref={taRef}
@@ -312,16 +313,8 @@ function PromptHighlightField(props: PromptHighlightFieldProps): VNode {
                     placeholder={placeholder}
                     rows={rows}
                     value={value}
-                    onCompositionStart={() => {
-                        isComposingRef.current = true;
-                    }}
                     onCompositionEnd={(e) => {
-                        isComposingRef.current = false;
-                        const nextVal = (e.currentTarget as HTMLTextAreaElement).value;
-                        commitPromptInput(nextVal);
-                        if (highlightsRef.current) {
-                            highlightsRef.current.innerHTML = renderHighlightedMacroHtml(nextVal);
-                        }
+                        commitPromptInput((e.currentTarget as HTMLTextAreaElement).value);
                     }}
                     onInput={(e) => {
                         if (isProgrammaticRef.current) return;
