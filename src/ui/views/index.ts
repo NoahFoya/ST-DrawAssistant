@@ -3,7 +3,7 @@
  *
  * @remarks
  * 统一导出主设置模态窗中装配的各功能选项卡视图，
- * 包括插件设置、各生图服务、提示词、素材管理、本地词库、本地图库、主题外观、悬浮球、运行日志及关于面板。
+ * 包括插件设置、各生图服务、提示词、素材管理、本地词库、预设管理、本地图库、主题外观、悬浮球、运行日志及关于面板。
  */
 
 export type { SettingsView } from '../types';
@@ -18,6 +18,7 @@ export * from './logs-stats-tab';
 export * from './about-tab';
 export * from './theme-tab';
 export * from './materials-tab';
+export * from './presets-tab';
 export * from './materials/material-types';
 export * from './prompts-tab';
 export * from './lexicon-tab';

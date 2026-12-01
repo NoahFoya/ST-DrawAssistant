@@ -343,3 +343,33 @@ export function revokeBlobObjectUrl(url?: string | null): void {
     }
 }
 
+/**
+ * 校验并规范化外部 HTTP / HTTPS 链接地址，拒绝非 http(s) 协议以防伪协议注入。
+ */
+export function normalizeSafeHttpUrl(rawUrl: string): string | null {
+    const trimmed = (rawUrl || '').trim();
+    if (!trimmed) return null;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return null;
+        }
+        return parsed.href;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 提取安全 HTTP / HTTPS 链接的主机名展示文本。
+ */
+export function extractUrlHostLabel(rawUrl: string): string {
+    const safe = normalizeSafeHttpUrl(rawUrl);
+    if (!safe) return '';
+    try {
+        return new URL(safe).hostname;
+    } catch {
+        return '';
+    }
+}
+

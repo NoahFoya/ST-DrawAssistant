@@ -28,6 +28,7 @@ import type {
     ImageDisplayMode,
     PromptInjectionConfig,
     ImageStorageQuality,
+    FriendLinkItem,
 } from '@types';
 import { registerDefaultProviderRuntime } from '../util/provider-runtime';
 import type {
@@ -234,6 +235,7 @@ export interface DrawAssistantSettings {
             providers?: Partial<Record<ProviderType, boolean>>;
         };
         dismissWeilinNotice?: boolean;
+        friendLinks?: FriendLinkItem[];
     };
 }
 

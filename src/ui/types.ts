@@ -82,4 +82,7 @@ export interface SettingsView extends Disposable {
 
     /** 可选：放弃当前视图全部未保存草稿并恢复持久化快照 */
     discardUnsavedChanges?(): void;
+
+    /** 可选：在多子页签视图内部切换至指定子页签 */
+    navigateToSubTab?(subTab: string): void;
 }

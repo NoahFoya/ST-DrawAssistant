@@ -2,7 +2,7 @@
  * 新手引导与模块说明弹窗样式 (.da-onboarding-*)
  *
  * @remarks
- * 基于 --da-* 设计令牌构建，支持深/浅双模式主题、三段式板块导航、6 服务端二级胶囊与移动端响应式排布。
+ * 基于 --da-* 设计令牌构建，支持深/浅双模式主题、6 大功能板块、6 服务端二级胶囊与移动端响应式排布。
  */
 
 .da-modal-backdrop.da-onboarding-backdrop {
@@ -13,8 +13,8 @@
 }
 
 .da-onboarding-panel {
-    width: min(740px, calc(var(--da-vvw, 100vw) - 24px));
-    max-height: min(660px, calc(var(--da-vvh, 100dvh) - 24px));
+    width: min(840px, calc(var(--da-vvw, 100vw) - 24px));
+    max-height: min(720px, calc(var(--da-vvh, 100dvh) - 24px));
     display: flex;
     flex-direction: column;
     background: var(--da-bg-modal, #1e1e2e);
@@ -22,18 +22,19 @@
     border-radius: var(--da-radius-modal, 16px);
     box-shadow: var(--da-shadow-modal, 0 18px 48px rgba(0, 0, 0, 0.55));
     overflow: hidden;
+    overflow: clip;
     box-sizing: border-box;
     color: var(--da-text-primary);
     animation: da-modal-slide-in 0.2s var(--da-ease);
 }
 
-/* 1. 顶部标题区与三段式板块导航栏 */
+/* 1. 顶部标题区与六大板块导航栏 */
 .da-onboarding-header {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
-    padding: 16px 20px 10px 20px;
+    padding: 14px 20px 8px 20px;
     background: var(--da-bg-secondary);
     flex-shrink: 0;
 }
@@ -41,7 +42,7 @@
 .da-onboarding-title-group {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
     min-width: 0;
 }
 
@@ -67,7 +68,7 @@
     line-height: 1.45;
 }
 
-/* 三大引导板块横条 */
+/* 六大引导板块横条（桌面 3x2，移动端 2x3） */
 .da-onboarding-sections {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -83,7 +84,8 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding: 7px 10px;
+    min-height: 32px;
+    padding: 6px 10px;
     border-radius: var(--da-radius-md, 8px);
     border: 1px solid transparent;
     background: var(--da-bg-subtle, rgba(255, 255, 255, 0.03));
@@ -92,6 +94,7 @@
     font-weight: 500;
     cursor: pointer;
     text-align: center;
+    min-width: 0;
     transition: background 0.16s var(--da-ease), color 0.16s var(--da-ease), border-color 0.16s var(--da-ease);
 }
 
@@ -177,7 +180,9 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: 16px 20px;
+    overflow-x: hidden;
+    overflow-x: clip;
+    padding: 14px 20px;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -185,7 +190,12 @@
     overscroll-behavior: contain;
 }
 
-/* 横向流程图示（去外层套框，直接承载四步卡片） */
+/* 防止列向弹性布局子项（尤其带 overflow: hidden 的折叠详情框）被压缩裁剪 */
+.da-onboarding-body > * {
+    flex-shrink: 0;
+}
+
+/* 横向流程图示（去外层套框，直接承载步卡） */
 .da-onboarding-flow {
     display: flex;
     align-items: stretch;
@@ -193,6 +203,7 @@
     padding: 0;
     background: transparent;
     border: none;
+    flex-shrink: 0;
 }
 
 .da-onboarding-flow-node {
@@ -238,6 +249,14 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    flex-shrink: 0;
+}
+
+.da-onboarding-cards--grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: stretch;
 }
 
 .da-onboarding-card {
@@ -248,6 +267,12 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.da-onboarding-card--span-full {
+    grid-column: 1 / -1;
 }
 
 .da-onboarding-card--highlight {
@@ -307,10 +332,14 @@
     background: var(--da-bg-input);
     border: 1px solid var(--da-border-color);
     color: var(--da-text-primary);
+    word-break: break-word;
 }
 
 /* 默认折叠细节与排障抽屉 (.da-onboarding-details) */
 .da-onboarding-details {
+    flex-shrink: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     border-radius: var(--da-radius-lg, 10px);
     background: var(--da-bg-secondary);
     border: 1px solid var(--da-border-color);
@@ -347,6 +376,8 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    line-height: 1.45;
+    word-break: break-word;
 }
 
 .da-onboarding-details__summary-text::before {
@@ -355,6 +386,7 @@
     color: var(--da-accent-color);
     transition: transform 0.16s var(--da-ease);
     display: inline-block;
+    flex-shrink: 0;
 }
 
 .da-onboarding-details[open] .da-onboarding-details__summary-text::before {
@@ -396,6 +428,16 @@
     flex-shrink: 0;
 }
 
+@media (max-width: 768px) {
+    .da-onboarding-cards--grid {
+        grid-template-columns: 1fr;
+    }
+
+    .da-onboarding-card--span-full {
+        grid-column: auto;
+    }
+}
+
 @media (max-width: 640px) {
     .da-onboarding-backdrop {
         padding: 10px;
@@ -415,12 +457,13 @@
     }
 
     .da-onboarding-sections {
-        grid-template-columns: 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         padding: 8px 14px;
     }
 
     .da-onboarding-section-pill {
         justify-content: flex-start;
+        padding: 6px 8px;
     }
 
     .da-onboarding-provider-bar {

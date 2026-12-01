@@ -1126,5 +1126,10 @@ export function createLexiconTabView(
             lifecycleBridge.onDispose?.();
             state.dispose();
         },
+        onNavigateSubTab: (sub) => {
+            if (sub === 'files' || sub === 'custom') {
+                state.subTab.value = sub;
+            }
+        },
     });
 }

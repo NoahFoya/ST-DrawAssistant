@@ -82,3 +82,17 @@ export interface ApplyUpdateResult {
     /** 是否需要引导用户刷新页面 */
     readonly needsReload?: boolean;
 }
+
+/** 「关于」页面友情链接条目 */
+export interface FriendLinkItem {
+    /** 链接唯一标识 */
+    readonly id: string;
+    /** 站点显示名称 */
+    readonly title: string;
+    /** 目标 HTTP / HTTPS 地址 */
+    readonly url: string;
+    /** 分类徽标文案（如 解析工具 / 标签超市 / 模型社区） */
+    readonly category?: string;
+    /** 简短用途说明 */
+    readonly description?: string;
+}

@@ -18,6 +18,7 @@
     padding: 16px 14px 24px 20px;
     overflow-y: auto;
     overflow-x: hidden;
+    overflow-x: clip;
     scrollbar-gutter: stable;
     background: transparent;
     box-sizing: border-box;
@@ -28,6 +29,8 @@
    加载时配合 da-fadein 产生平滑淡入动效。 */
 .st-da-root .da-tab-pane {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     display: flex;
     flex-direction: column;
     align-items: stretch;

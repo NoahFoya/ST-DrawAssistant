@@ -15,6 +15,7 @@ import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { openFloatingSurface, type FloatingMenuEntry } from '../layout/floating-sheet';
+import { scrollChildIntoContainerView } from '../layout/viewport';
 import {
     COMFYUI_VARIABLE_DEFINITIONS,
     isWorkflowFieldEligibleForVariable,
@@ -472,7 +473,10 @@ export class BlueprintModal implements Disposable {
             for (const c of Array.from(cards)) {
                 if (c.getAttribute('data-node-id') === nodeId) {
                     c.classList.add('is-active');
-                    c.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                    scrollChildIntoContainerView(
+                        this.canvasInnerElement.parentElement,
+                        c as HTMLElement
+                    );
                 } else {
                     c.classList.remove('is-active');
                 }

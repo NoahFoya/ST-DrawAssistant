@@ -168,5 +168,16 @@ export function createMaterialsTabView(): StatefulSettingsView<MaterialsState> {
         hasUnsavedChanges: () => state.hasUnsavedChanges(),
         saveUnsavedChanges: () => state.saveUnsavedChanges(),
         discardUnsavedChanges: () => state.discardUnsavedChanges(),
+        onNavigateSubTab: (sub) => {
+            if (
+                sub === 'characters' ||
+                sub === 'outfits' ||
+                sub === 'activation' ||
+                sub === 'extraction' ||
+                sub === 'format'
+            ) {
+                state.subTab.value = sub;
+            }
+        },
     });
 }

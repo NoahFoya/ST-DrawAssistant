@@ -3,9 +3,13 @@
  */
 
 import { signal, type Signal } from '@preact/signals';
-import type { UpdateState } from '@types';
+import type { FriendLinkItem, UpdateState } from '@types';
 import type { Disposable } from '../types';
-import { EXTENSION_TITLE, EXTENSION_VERSION } from '../../config/constants';
+import {
+    DEFAULT_FRIEND_LINKS,
+    EXTENSION_TITLE,
+    EXTENSION_VERSION,
+} from '../../config/constants';
 import { settingsStore } from '../../store/settings-store';
 import { imageStorage } from '../../store/image-storage';
 import { updateService } from '../../pipeline/update-service';
@@ -14,6 +18,7 @@ import { logger } from '../../util/logger';
 import {
     copyTextToClipboard,
     downloadJsonFile,
+    normalizeSafeHttpUrl,
     readFileAsText,
 } from '../../util/browser-io';
 import { detectHostRuntime } from '../../util/http-client';
@@ -39,23 +44,68 @@ export interface AboutStateOptions {
     onReloadPage?: () => void;
 }
 
+function readEffectiveFriendLinks(): {
+    readonly links: FriendLinkItem[];
+    readonly customized: boolean;
+} {
+    const raw = settingsStore.get('ui')?.friendLinks;
+    if (Array.isArray(raw)) {
+        const sanitized = raw
+            .filter(
+                (item): item is FriendLinkItem =>
+                    Boolean(item) &&
+                    typeof item.title === 'string' &&
+                    Boolean(item.title.trim()) &&
+                    typeof item.url === 'string' &&
+                    Boolean(normalizeSafeHttpUrl(item.url))
+            )
+            .map((item, idx) => ({
+                id: (item.id || '').trim() || `friend_link_${idx}`,
+                title: item.title.trim(),
+                url: normalizeSafeHttpUrl(item.url)!,
+                ...(typeof item.category === 'string' && item.category.trim()
+                    ? { category: item.category.trim() }
+                    : {}),
+                ...(typeof item.description === 'string' && item.description.trim()
+                    ? { description: item.description.trim() }
+                    : {}),
+            }));
+        return { links: sanitized, customized: true };
+    }
+    return {
+        links: DEFAULT_FRIEND_LINKS.map((item) => ({ ...item })),
+        customized: false,
+    };
+}
+
 export class AboutState implements Disposable {
     public readonly envState: Signal<EnvSummaryState>;
     public readonly copyLabel: Signal<string>;
     public readonly isCopying: Signal<boolean>;
     public readonly updateState: Signal<UpdateState>;
+    public readonly friendLinks: Signal<FriendLinkItem[]>;
+    public readonly isCustomizedLinks: Signal<boolean>;
+    public readonly linkFormOpen: Signal<boolean>;
+    public readonly editingLinkId: Signal<string | null>;
+    public readonly linkDraftTitle: Signal<string>;
+    public readonly linkDraftUrl: Signal<string>;
+    public readonly linkDraftCategory: Signal<string>;
+    public readonly linkDraftDescription: Signal<string>;
+    public readonly linkFormError: Signal<string | null>;
 
     private readonly onReloadPage?: () => void;
     private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
     private reloadTimer: ReturnType<typeof setTimeout> | null = null;
     private updateAbortController: AbortController | null = null;
     private unlistenUpdate: (() => void) | null = null;
+    private unlistenSettings: (() => void) | null = null;
     private disposed = false;
     private envRefreshSeq = 0;
 
     public constructor(options: AboutStateOptions = {}) {
         this.onReloadPage = options.onReloadPage;
         const initialRuntime = detectHostRuntime();
+        const initialLinks = readEffectiveFriendLinks();
 
         this.envState = signal<EnvSummaryState>({
             hasST: initialRuntime.hasSillyTavern,
@@ -73,12 +123,155 @@ export class AboutState implements Disposable {
         this.copyLabel = signal<string>('复制系统诊断报告');
         this.isCopying = signal<boolean>(false);
         this.updateState = signal<UpdateState>(updateService.getState());
+        this.friendLinks = signal<FriendLinkItem[]>(initialLinks.links);
+        this.isCustomizedLinks = signal<boolean>(initialLinks.customized);
+        this.linkFormOpen = signal<boolean>(false);
+        this.editingLinkId = signal<string | null>(null);
+        this.linkDraftTitle = signal<string>('');
+        this.linkDraftUrl = signal<string>('');
+        this.linkDraftCategory = signal<string>('');
+        this.linkDraftDescription = signal<string>('');
+        this.linkFormError = signal<string | null>(null);
 
         this.unlistenUpdate = eventBus.on('update:status-changed', (state) => {
             if (!this.disposed) {
                 this.updateState.value = state;
             }
         });
+
+        this.unlistenSettings = eventBus.on('settings:updated', (payload) => {
+            if (this.disposed) return;
+            if (
+                !payload.key ||
+                payload.isReset ||
+                payload.key === 'ui' ||
+                payload.keys?.includes('ui')
+            ) {
+                this.syncFriendLinksFromStore();
+            }
+        });
+    }
+
+    public syncFriendLinksFromStore(): void {
+        const next = readEffectiveFriendLinks();
+        this.friendLinks.value = next.links;
+        this.isCustomizedLinks.value = next.customized;
+    }
+
+    public openAddFriendLink(): void {
+        this.editingLinkId.value = null;
+        this.linkDraftTitle.value = '';
+        this.linkDraftUrl.value = '';
+        this.linkDraftCategory.value = '';
+        this.linkDraftDescription.value = '';
+        this.linkFormError.value = null;
+        this.linkFormOpen.value = true;
+    }
+
+    public openEditFriendLink(item: FriendLinkItem): void {
+        this.editingLinkId.value = item.id;
+        this.linkDraftTitle.value = item.title;
+        this.linkDraftUrl.value = item.url;
+        this.linkDraftCategory.value = item.category || '';
+        this.linkDraftDescription.value = item.description || '';
+        this.linkFormError.value = null;
+        this.linkFormOpen.value = true;
+    }
+
+    public cancelFriendLinkForm(): void {
+        this.linkFormOpen.value = false;
+        this.editingLinkId.value = null;
+        this.linkFormError.value = null;
+    }
+
+    public saveFriendLinkForm(): boolean {
+        const title = this.linkDraftTitle.value.trim();
+        if (!title) {
+            this.linkFormError.value = '请输入站点名称';
+            return false;
+        }
+        const safeUrl = normalizeSafeHttpUrl(this.linkDraftUrl.value);
+        if (!safeUrl) {
+            this.linkFormError.value = '请输入有效的 http:// 或 https:// 网址';
+            return false;
+        }
+
+        const category = this.linkDraftCategory.value.trim();
+        const description = this.linkDraftDescription.value.trim();
+        const editId = this.editingLinkId.value;
+        const currentList = [...this.friendLinks.value];
+
+        if (editId) {
+            const idx = currentList.findIndex((item) => item.id === editId);
+            const updated: FriendLinkItem = {
+                id: editId,
+                title,
+                url: safeUrl,
+                ...(category ? { category } : {}),
+                ...(description ? { description } : {}),
+            };
+            if (idx >= 0) {
+                currentList[idx] = updated;
+            } else {
+                currentList.push(updated);
+            }
+        } else {
+            const newId = `link_custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+            currentList.push({
+                id: newId,
+                title,
+                url: safeUrl,
+                ...(category ? { category } : {}),
+                ...(description ? { description } : {}),
+            });
+        }
+
+        settingsStore.updateUi({ friendLinks: currentList });
+        this.syncFriendLinksFromStore();
+        this.cancelFriendLinkForm();
+        Toast.show(editId ? `已更新友情链接: ${title}` : `已添加友情链接: ${title}`, {
+            level: 'success',
+        });
+        return true;
+    }
+
+    public async deleteFriendLink(id: string): Promise<boolean> {
+        const target = this.friendLinks.value.find((item) => item.id === id);
+        if (!target) return false;
+
+        const confirmed = await ConfirmDialog.confirm({
+            title: '移除友情链接',
+            message: `确定要从常用链接列表移除「${target.title}」吗？`,
+            confirmText: '移除',
+            isDanger: true,
+        });
+        if (!confirmed || this.disposed) return false;
+
+        const nextList = this.friendLinks.value.filter((item) => item.id !== id);
+        settingsStore.updateUi({ friendLinks: nextList });
+        this.syncFriendLinksFromStore();
+        if (this.editingLinkId.value === id) {
+            this.cancelFriendLinkForm();
+        }
+        Toast.show(`已移除友情链接: ${target.title}`, { level: 'info' });
+        return true;
+    }
+
+    public async resetFriendLinksToDefault(): Promise<boolean> {
+        const confirmed = await ConfirmDialog.confirm({
+            title: '恢复推荐友情链接',
+            message: '确定要恢复默认的精选友情链接列表吗？你手动添加或修改的链接将会被替换。',
+            confirmText: '恢复默认',
+        });
+        if (!confirmed || this.disposed) return false;
+
+        const nextUi = { ...(settingsStore.get('ui') || {}) };
+        delete nextUi.friendLinks;
+        settingsStore.set('ui', nextUi);
+        this.syncFriendLinksFromStore();
+        this.cancelFriendLinkForm();
+        Toast.show('已恢复默认推荐友情链接', { level: 'success' });
+        return true;
     }
 
     public async refreshEnvState(): Promise<void> {
@@ -301,6 +494,7 @@ export class AboutState implements Disposable {
 
     public activate(): void {
         if (this.disposed) return;
+        this.syncFriendLinksFromStore();
         void this.refreshEnvState();
         void this.handleCheckUpdate(true);
     }
@@ -317,6 +511,10 @@ export class AboutState implements Disposable {
         if (this.unlistenUpdate) {
             this.unlistenUpdate();
             this.unlistenUpdate = null;
+        }
+        if (this.unlistenSettings) {
+            this.unlistenSettings();
+            this.unlistenSettings = null;
         }
         if (this.copyResetTimer !== null) {
             clearTimeout(this.copyResetTimer);

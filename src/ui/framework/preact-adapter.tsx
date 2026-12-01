@@ -145,6 +145,7 @@ export interface FunctionalSettingsViewOptions<TState = unknown> {
     hasUnsavedChanges?: () => boolean;
     saveUnsavedChanges?: () => Promise<boolean>;
     discardUnsavedChanges?: () => void;
+    onNavigateSubTab?: (subTab: string) => void;
 }
 
 export type StatefulSettingsView<TState> = SettingsView & { readonly state: TState };
@@ -215,6 +216,9 @@ export function createPreactSettingsView<TState = undefined>(
     }
     if (options.discardUnsavedChanges) {
         view.discardUnsavedChanges = options.discardUnsavedChanges;
+    }
+    if (options.onNavigateSubTab) {
+        view.navigateToSubTab = options.onNavigateSubTab;
     }
 
     return view as TState extends undefined ? SettingsView : StatefulSettingsView<TState>;

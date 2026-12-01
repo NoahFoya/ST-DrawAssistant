@@ -121,6 +121,10 @@
     padding-right: 2px;
 }
 
+.da-polling-list > * {
+    flex-shrink: 0;
+}
+
 .da-polling-empty {
     padding: 14px 12px;
     border-radius: var(--da-radius-input, 8px);

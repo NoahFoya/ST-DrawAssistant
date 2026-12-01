@@ -236,6 +236,9 @@
 @media (max-width: 640px) {
     .da-sidebar-tabs {
         width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
         flex: 0 0 auto;
         flex-direction: row;
         align-items: center;

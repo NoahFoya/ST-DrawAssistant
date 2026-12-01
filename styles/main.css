@@ -65,6 +65,7 @@
 @import url('./features/prompts.css');
 @import url('./features/materials.css');
 @import url('./features/lexicon.css');
+@import url('./features/presets.css');
 @import url('./features/terminal.css');
 @import url('./features/workflow.css');
 @import url('./features/onboarding.css');

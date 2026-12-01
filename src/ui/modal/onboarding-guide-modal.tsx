@@ -1,12 +1,12 @@
 /**
- * 三段式分场景使用引导弹窗 (OnboardingGuideModal)。
+ * 分场景使用引导弹窗 (OnboardingGuideModal)。
  *
  * @remarks
  * 基于 Preact JSX + Signals 实现：
- * 1. 按功能模块拆分为「插件设置引导」「服务端设置引导（6 个生图服务独立说明）」「提示词设置引导」三大单页板块；
- * 2. 采用渐进分层阅读设计：首页浓缩为「3 步跑通清单」与精炼要点卡，复杂配置与排障细则收进默认折叠区；
- * 3. 首次进入对应页面自动定位并弹出，也可由设置顶栏 ? 图标重开，并支持底部直达对应配置页面；
- * 4. 接入 OverlayStack 集中层级管理，支持 Esc 键、遮罩点击与「我知道了」退出。
+ * 1. 按功能链路拆分为「插件设置」「服务端设置（6 个生图服务独立说明）」「提示词与词库」「素材与简写宏」「楼层与图库」「预设与工具」六大板块；
+ * 2. 采用渐进分层阅读设计：每页由「3 步流程图」+ 双栏要点卡组成，排障与进阶细则收进默认折叠区且展开后随主滚动区自适应；
+ * 3. 首次进入插件设置、各自服务端或提示词/素材页自动弹出一次对应引导；设置顶栏 ? 图标按当前全部 16 个功能页签精确直达所属板块；
+ * 4. 接入 OverlayStack 集中层级管理，支持左右方向键切换板块、Esc 键、遮罩点击与「我知道了」退出。
  */
 
 import { Fragment, render, type ComponentChildren, type VNode } from 'preact';
@@ -16,8 +16,15 @@ import type { Disposable } from '../types';
 import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
 import '../framework/preact-adapter';
 import { renderIcon } from '../components/icons';
+import { scrollChildIntoContainerView } from '../layout/viewport';
 
-export type GuideSectionId = 'plugin' | 'provider' | 'prompts';
+export type GuideSectionId =
+    | 'plugin'
+    | 'provider'
+    | 'prompts'
+    | 'materials'
+    | 'gallery'
+    | 'tools';
 
 export interface OnboardingGuideModalOptions {
     /** 初始激活的引导板块（默认 'plugin'） */
@@ -35,6 +42,7 @@ interface GuideCardSpec {
     readonly badge?: string;
     readonly badgeMuted?: boolean;
     readonly highlight?: boolean;
+    readonly spanFull?: boolean;
     readonly bullets: ReadonlyArray<{ readonly lead?: string; readonly body: string }>;
 }
 
@@ -54,6 +62,7 @@ interface GuidePageContent {
     readonly kicker: string;
     readonly title: string;
     readonly subtitle: string;
+    readonly cardLayout?: 'stack' | 'grid';
     readonly flowNodes: readonly GuideFlowNode[];
     readonly cards: readonly GuideCardSpec[];
     readonly details?: readonly GuideDetailBlock[];
@@ -73,10 +82,15 @@ interface GuideProviderMeta {
 }
 
 const GUIDE_SECTIONS: readonly GuideSectionMeta[] = [
-    { id: 'plugin', num: '1', label: '插件设置引导' },
-    { id: 'provider', num: '2', label: '服务端设置引导' },
-    { id: 'prompts', num: '3', label: '提示词设置引导' },
+    { id: 'plugin', num: '1', label: '插件设置' },
+    { id: 'provider', num: '2', label: '服务端设置' },
+    { id: 'prompts', num: '3', label: '提示词与词库' },
+    { id: 'materials', num: '4', label: '素材与简写宏' },
+    { id: 'gallery', num: '5', label: '楼层与图库' },
+    { id: 'tools', num: '6', label: '预设与工具' },
 ];
+
+const GUIDE_SECTION_ORDER: readonly GuideSectionId[] = GUIDE_SECTIONS.map((s) => s.id);
 
 const GUIDE_PROVIDERS: readonly GuideProviderMeta[] = [
     { id: 'comfyui', label: 'ComfyUI' },
@@ -89,63 +103,64 @@ const GUIDE_PROVIDERS: readonly GuideProviderMeta[] = [
 
 const PLUGIN_GUIDE_CONTENT: GuidePageContent = {
     kicker: 'ST-DrawAssistant 使用引导 · 插件设置引导',
-    title: '3 步快速上手：在酒馆聊天里生成图片',
-    subtitle: '插件本身不内置画图模型，只需连上外部本地或云端服务即可开始出图',
+    title: '3 步完成基础配置：连上服务 ➔ 识别指令 ➔ 本地出图',
+    subtitle: '插件本身不内置画图模型，只需先连上外部本地或云端服务即可在对话里生成插画',
+    cardLayout: 'grid',
     targetTabId: 'general',
     targetLabel: '前往「插件设置」',
     flowNodes: [
         {
             step: '步骤 01',
-            title: '选定并连上生图服务',
-            desc: '选好「生图服务」后切到对应页填写地址或 API Key 并点测连接',
+            title: '选定并测通服务',
+            desc: '确认开启「启用插件」，选好「生图服务」后切到对应页填写地址或密钥测连接',
         },
         {
             step: '步骤 02',
-            title: '开启故事插画提示词',
-            desc: '默认已开启「故事插画」教 AI 输出指令；若自有绘画世界书可按需关掉',
+            title: '配置触发与正则清理',
+            desc: '按需微调生图开始/结束标记、自动出图、标点整理及历史标签全局清理开关',
         },
         {
             step: '步骤 03',
-            title: '在楼层出图与编辑',
-            desc: '发送对话后点「点击生图」（或开自动出图），支持看大图、拖拽分享与重绘',
+            title: '设定本地保存策略',
+            desc: '默认按选定画质存浏览器本地，也可按需开启同步保存到酒馆服务器目录',
         },
     ],
     cards: [
         {
-            title: '核心前提与连接建议',
+            title: '运行前提与连接控制',
             highlight: true,
-            badge: '必看',
+            badge: '必看前提',
             bullets: [
                 {
-                    lead: '默认用「浏览器直连」',
-                    body: '本机跑图或常见云端接口直接用直连最快；只有远端 HTTPS 酒馆连本地 HTTP 服务被浏览器拦下时，才需要切到「酒馆代理」。',
+                    lead: '默认推荐「浏览器直连」',
+                    body: '本机跑图或常见云端接口直接用直连最快；仅当远端 HTTPS 酒馆访问本机/局域网 HTTP 服务被浏览器拦下时，才切到「酒馆代理」。',
                 },
                 {
-                    lead: '图片保存与跨应用分享',
-                    body: '图片存在当前浏览器里，不会撑大聊天记录；支持拖入 QQ 等桌面应用、点编辑角落调整重绘，下载原图还可保留绘图参数供 ComfyUI 查看。',
+                    lead: '超时与切换/重 roll 取消',
+                    body: '大图或高清放大较慢时可在「请求超时」(30~600 秒) 调大上限；默认开启「切换聊天时取消任务」与「重 roll 时取消旧分支任务」，关闭后后台会继续出完并存入「本地图库」。',
                 },
             ],
         },
         {
-            title: '日常实用功能',
-            badge: '按需开启',
+            title: '标记识别、交互与全球正则',
+            badge: '交互核心',
             badgeMuted: true,
             bullets: [
                 {
-                    lead: '自动出图与悬浮球快捷面板',
-                    body: '开启「AI 回复后自动出图」可免手动点击；到「悬浮球」打开快捷面板后，单击悬浮球就能快速微调画幅和开关。',
+                    lead: '指令标记与出图数量',
+                    body: '默认按 `image### 正向 | 负向 ###` 识别指令（支持多行与分块）；调整「出图数量」(1~10，默认 2) 与标记词后会自动通过变量发给 AI。',
                 },
                 {
-                    lead: '词库与全局正则是分开的',
-                    body: '左侧「词库」只管手打输入框时的联想补全，不会发给 AI；思考内容折叠与历史标记清理则会自动同步进酒馆正则库。',
+                    lead: '标点整理与思考隐藏边界',
+                    body: '「标点与空行自动整理」默认开启，「中文标点转英文逗号」默认关闭以留住中文自然语义；「思考标签显示」与三项历史清理会写入酒馆全局正则，仅隐藏插件专用标签且不影响通用思考链。',
                 },
             ],
         },
     ],
     details: [
         {
-            summary: '展开细节：酒馆代理白名单、TauriTavern 限制与标记清洗说明',
-            badge: '进阶详情',
+            summary: '展开细节：酒馆代理白名单、TauriTavern 限制与存储画质差异',
+            badge: '配置细节',
             items: [
                 {
                     lead: '「酒馆代理」启用前提',
@@ -156,12 +171,12 @@ const PLUGIN_GUIDE_CONTENT: GuidePageContent = {
                     body: 'TauriTavern 桌面/移动外壳不提供 `/proxy/` 转发，请保持「浏览器直连」；ComfyUI 局部重绘需要上传图片表单，也仅支持「浏览器直连」。',
                 },
                 {
-                    lead: '生图标记与标点整理',
-                    body: '默认按 `image### 正向 | 负向 ###` 识别指令（支持内部多行与分块）。「提示词 Tags 自动去重」与「标点与空行自动整理」默认开启，「中文标点转英文逗号」默认关闭以保留中文自然语义。',
+                    lead: '本地保存画质与同步存服务器',
+                    body: '图片存在浏览器本机里不会撑大聊天记录；「存储画质」支持原图、无损 PNG 与 WebP / JPEG 多档压缩（共 6 档）并保留参数元数据；勾选「同步保存到酒馆服务器」可额外写入酒馆磁盘目录（网页端可用）。',
                 },
                 {
-                    lead: '思考显示与历史清理机制',
-                    body: '「思考标签显示」与三项历史清理开关（清理历史思考标签 / 绘画指令 / 档案标签，默认均开启）会同步写入酒馆全局正则，仅隐藏过程标签或减少后续上下文开销，停用本插件后仍可在酒馆中持续生效。',
+                    lead: '自动出图与隐藏按钮搭配',
+                    body: '开启「AI 回复后自动出图」可免手动点击；开启「出图后隐藏按钮」可让楼层界面更清爽，后续改图通过右键、长按或大图预览菜单打开工作台。',
                 },
             ],
         },
@@ -207,8 +222,8 @@ const PROVIDER_GUIDE_MAP: Record<ProviderType, GuidePageContent> = {
                         body: 'SDXL / Illustrious / NoobAI / Pony 单文件整合底模选「默认 Checkpoint 模型文生图」（CLIP/VAE 留内置即可）；Flux / Qwen-Image / MOSS / Anima 等分立底模选「默认 UNet 模型文生图」并指定配套 CLIP 和 VAE。',
                     },
                     {
-                        lead: '怎么固定自己的画风',
-                        body: '默认「故事插画」不带画质词，需要固定风格起手式和 LoRA 请在当前页最底部的「提示词预设」配置。',
+                        lead: '固定画风与局修绑定',
+                        body: '固定画风起手式、负向词与 LoRA 请在当前页底部的「提示词预设」配置（支持多风格轮询）；想做局部重绘则需在生图预设内同时绑定局部重绘工作流。',
                     },
                 ],
             },
@@ -232,7 +247,7 @@ const PROVIDER_GUIDE_MAP: Record<ProviderType, GuidePageContent> = {
                     },
                     {
                         lead: 'WeiLin 节点、局部重绘与报错排查',
-                        body: '自定义工作流含 `WeiLinPromptUI` 时将按 `<wlr:...>` 发送，需确保服务端安装 `ComfyUI-WeiLin` 插件；局部重绘需在底部导入含底图和蒙版节点的工作流并绑定；失败时报错弹窗会直接定位出问题的节点名称。',
+                        body: '自定义工作流含 `WeiLinPromptUI` 时将按 `<wlr:...>` 发送，需确保服务端安装 `ComfyUI-WeiLin` 插件；局部重绘需在底部导入含底图和蒙版节点的工作流并绑定，且连接方式须为「浏览器直连」；失败时报错弹窗会直接定位出问题的节点名称。',
                     },
                 ],
             },
@@ -269,7 +284,7 @@ const PROVIDER_GUIDE_MAP: Record<ProviderType, GuidePageContent> = {
                 bullets: [
                     {
                         lead: 'VAE 与 Clip Skip 怎么填',
-                        body: '自带烘焙 VAE 的底模保持 `自动匹配 (automatic)` 即可；二次元 / Illustrious / Pony 模型推荐 `CLIP 跳过层数` 设 `2`，传统写实或标准 SDXL 模型多设 `1`。',
+                        body: '自带烘焙 VAE 的底模保持 `automatic` 即可；二次元 / Illustrious / Pony 模型推荐 `CLIP 跳过层数` 设 `2`，传统写实或标准 SDXL 模型多设 `1`。',
                     },
                     {
                         lead: 'LoRA 触发与局部重绘',
@@ -391,7 +406,7 @@ const PROVIDER_GUIDE_MAP: Record<ProviderType, GuidePageContent> = {
                     },
                     {
                         lead: '默认生图不绑定多余前后缀',
-                        body: '已内置日系二次元、半写实厚涂、电影感摄影、唯美水彩 4 套风格预设，需要统一画风时在底部「提示词预设」选用即可。',
+                        body: '已内置日系二次元、半写实厚涂、电影感摄影、唯美水彩 4 套风格预设，需要统一画风时在底部「提示词预设」选用或开启「使用轮询」即可。',
                     },
                 ],
             },
@@ -514,69 +529,327 @@ const PROVIDER_GUIDE_MAP: Record<ProviderType, GuidePageContent> = {
 };
 
 const PROMPTS_GUIDE_CONTENT: GuidePageContent = {
-    kicker: 'ST-DrawAssistant 使用引导 · 提示词设置引导',
-    title: '提示词与素材分工：怎么让 AI 画出准确一致的角色？',
-    subtitle: '仅默认开启「故事插画」，其余三项按需启用；自有外部世界书也可随时全关共存',
+    kicker: 'ST-DrawAssistant 使用引导 · 提示词与词库引导',
+    title: '彻底分清三层规则：发给 AI 的提示词、服务页画风与本地词库',
+    subtitle: '仅默认开启「故事插画」，不绑死画风词；已有外部绘画世界书也可在启用设置全部关闭共存',
+    cardLayout: 'grid',
     targetTabId: 'prompts',
     targetLabel: '前往「提示词」设置',
     flowNodes: [
         {
             step: '步骤 01',
-            title: '选合拍的故事预设',
+            title: '选合拍的故事模板',
             desc: '二次元标签模型选「标准标签 / NovelAI」，自然语言模型切「中文自然语义 / 自然语言」',
         },
         {
             step: '步骤 02',
             title: '在服务页定好画风',
-            desc: '到对应生图服务页底部「提示词预设」设置画质与固定画风起手式',
+            desc: '到对应生图服务页底部「提示词预设」设置固定画质与画风起手式（支持多画风轮询）',
         },
         {
             step: '步骤 03',
-            title: '按需开启素材档案',
-            desc: '需要长期稳定人物长相和衣着时，再录入「素材管理」并开启「素材注入」',
+            title: '按需开关扩展或全关',
+            desc: '自有绘画世界书可在「启用设置」全关；手打改框查英语词条使用左侧「词库」',
         },
     ],
     cards: [
         {
-            title: '四个子页与「词库」的分工',
+            title: '「提示词」内部分工与外部世界书共存',
             highlight: true,
-            badge: '必看概念',
+            badge: '发给 AI',
             bullets: [
                 {
-                    lead: '「提示词」管发给 AI 的内容',
-                    body: '「故事插画」负责教 AI 什么时候写、怎么写画图指令（如想只用外部绘画世界书，到「提示词 → 启用设置」全关掉即可，插件仍会自动抓图）。',
+                    lead: '默认仅开启「故事插画」',
+                    body: '教 AI 什么时候写、怎么按生图标记输出画面描述（提供标准标签、NovelAI、中文自然语义与自然语言等模式）。若想只用外部绘画世界书，到「提示词 → 启用设置」全部关掉即可，插件仍会自动抓图。',
                 },
                 {
-                    lead: '「词库」只负责本地手打联想',
-                    body: '左侧「词库」只在自己改框时查词补全用，不会发送给大语言模型占用对话空间。',
+                    lead: '其余三项按需启用',
+                    body: '「词汇指导」补充常见 Danbooru 标签词表参考；「素材创作」引导 AI 按结构化标签生成新角色和服装档案；「素材注入」配合第 4 页「素材管理」把启用清单与简写规则带入对话。',
+                },
+            ],
+        },
+        {
+            title: '与服务页「提示词预设」、左侧「词库」的明确边界',
+            badge: '防混必看',
+            badgeMuted: true,
+            bullets: [
+                {
+                    lead: '固定画风与画质起手式放在各服务页',
+                    body: '内置「故事插画」刻意不带画质词，防止不同题材产生画风偏移；需要固定画风起手式、负向词、LoRA 与「使用轮询」，请前往所用生图服务页底部的「提示词预设」配置。',
                 },
                 {
-                    lead: '默认不写画质与画风词（防止画风偏移）',
-                    body: '内置「故事插画」只管写清情节画面、构图、人物和光影；固定画风与画质起手式统一放在生图服务页底部的「提示词预设」里管理。',
+                    lead: '左侧「词库」绝不发送给 AI',
+                    body: '左侧「词库」只在你自己编辑提示词或重绘输入框时提供英文标签搜索与手打联想补全，不会注入聊天上下文占用对话 Token。',
                 },
             ],
         },
     ],
     details: [
         {
-            summary: '展开细节：固定画风与画质起手式、三段式简写宏与自动建档说明',
-            badge: '进阶用法',
+            summary: '展开细节：变量替换规则、酒馆世界书导入导出与出图拼接顺序',
+            badge: '进阶说明',
             items: [
                 {
-                    lead: '固定画风与画质起手式',
-                    body: '前往所用生图服务页底部的「提示词预设」填好正向起手前缀、后缀和负向词，支持绑定多画风并开启「使用轮询」，能有效避免每次生成出现画风偏移。',
+                    lead: '动态占位变量自动注入',
+                    body: '插件在发给大模型前会自动替换 `{{出图数量}}`、`{{生图开始标记}}`、`{{生图结束标记}}` 以及来自第 4 板块「素材管理」的启用列表变量。',
                 },
+                {
+                    lead: '酒馆世界书导入与导出备份',
+                    body: '在「提示词」内可直接从已有 SillyTavern 世界书挑选条目导入改写，或将配置好的提示词预设导出成文件分享与备份。',
+                },
+                {
+                    lead: '出图前组合与清理顺序',
+                    body: '实际请求画图接口前，插件会把服务页「提示词预设」的正负向起手缀词与 AI 写的画面内容拼接起来，再按插件设置完成标点与空行整理与简写宏展开，并原样保留手写权重语法与画师串。',
+                },
+            ],
+        },
+    ],
+};
+
+const MATERIALS_GUIDE_CONTENT: GuidePageContent = {
+    kicker: 'ST-DrawAssistant 使用引导 · 素材建档与宏引导',
+    title: '角色与服装分层建档：用简写宏省字数，还能从对话自动收录',
+    subtitle: '长期保持多角色外貌和穿搭稳定不串角，并支持关联酒馆角色卡自动切方案',
+    cardLayout: 'grid',
+    targetTabId: 'materials',
+    targetLabel: '前往「素材管理」',
+    flowNodes: [
+        {
+            step: '步骤 01',
+            title: '录入角色与服装档案',
+            desc: '按部位录入外貌（纯身体，不含衣着）与服装词条，可用通用词|[状态]词写分态',
+        },
+        {
+            step: '步骤 02',
+            title: '配启用方案与绑角色卡',
+            desc: '设常驻或关键词触发，并可「关联酒馆角色卡」实现切换聊天卡自动切换阵容',
+        },
+        {
+            step: '步骤 03',
+            title: '简写宏与自动解析收录',
+            desc: 'AI 写出 `$名称-宏-状态$` 并在出图前自动展开；开解析设置可弹窗一键录入新档案',
+        },
+    ],
+    cards: [
+        {
+            title: '分层建档规则、状态语法与简写宏',
+            highlight: true,
+            badge: '角色一致',
+            bullets: [
                 {
                     lead: '素材建档按状态分层',
-                    body: '在「素材管理」填写角色和服装各部位词条，支持 `通用词|[状态]词` 区分角色身体遮蔽态（`covered` / `exposed` / `nude`，均不含衣物）和服装穿脱态（`intact` / `disheveled`），原创无专用触发词时触发栏留空。',
+                    body: '在「素材管理」填写角色和服装各部位词条，支持 `通用词|[状态]词` 区分角色身体遮蔽态（`covered` / `exposed` / `nude`，均不含衣物）和服装穿脱态（`intact` / `disheveled`）；自创无专用触发词时触发栏留空即可。',
                 },
                 {
-                    lead: '动态变量与简写宏展开',
-                    body: '在「插件设置 → 交互与触发」可调整「出图数量」（1 至 10，默认 2）及「生图开始标记 / 生图结束标记」，对应 `{{出图数量}}`、`{{生图开始标记}}` 与 `{{生图结束标记}}` 变量发给 AI；在「素材管理 → 启用设置」选中「常驻」或「关键词触发」（启用方案可「关联酒馆角色卡」并开启「随角色卡自动切换预设」），启用的资料会通过 `{{角色启用列表}}` 与 `{{服装启用列表}}` 发给 AI；AI 在标签模式（含 NovelAI `[Char]` 区块）写入 `$名称-宏-状态$`，在自然语言模式于第一部分角色说明行写入 `$名称-宏-状态$`（生图前自动展开），对未收录角色则写为 `角色名(来源或身份)`（如 `德克萨斯(明日方舟)` / `March 7th (Honkai: Star Rail)`）。开启「解析设置」还可在 AI 输出新设定时弹窗自动录入。',
+                    lead: '动态变量与 `$名称-宏-状态$` 自动展开',
+                    body: '启用的资料会通过 `{{角色启用列表}}` 与 `{{服装启用列表}}` 发给 AI；AI 在标签模式（含 NovelAI `[Char]` 区块）写入 `$名称-宏-状态$`，在自然语言模式于第一部分角色说明行写入 `$名称-宏-状态$`（生图前自动展开），未收录角色则写为 `角色名(来源或身份)`（如 `德克萨斯(明日方舟)` / `March 7th (Honkai: Star Rail)`）。',
+                },
+            ],
+        },
+        {
+            title: '启用方案、角色卡绑定与「解析设置」',
+            badge: '效率联动',
+            badgeMuted: true,
+            bullets: [
+                {
+                    lead: '启用方案与酒馆角色卡联动',
+                    body: '在「素材管理 → 启用设置」为每个角色/服装选中「常驻」或「关键词触发」，并将这套方案「关联酒馆角色卡」同时开启「随角色卡自动切换预设」，进入对应人物对话即刻切换专属名单。',
                 },
                 {
-                    lead: '其他三项可选提示词说明',
-                    body: '「词汇指导」补充常见 Danbooru 标签词表参考；「素材创作」引导 AI 按结构化格式自动生成新角色和服装档案；「素材注入」负责把已启用的材料清单与宏规则带入对话。',
+                    lead: '开启「解析设置」自动弹窗收录',
+                    body: '搭配打开「提示词 → 素材创作」和「素材管理 → 解析设置」后，每当 AI 回复里吐出新角色或新服装的结构化标签块，页面会自动弹窗引导你一键保存进素材档案。',
+                },
+            ],
+        },
+    ],
+    details: [
+        {
+            summary: '展开细节：重绘框混用宏词与历史档案标签清理省 Token 技巧',
+            badge: '进阶技巧',
+            items: [
+                {
+                    lead: '手动修改与重绘框内同样展开宏',
+                    body: '不仅 AI 写的指令会展开，你在楼层或图库打开「图像编辑面板」手写 `$名称-宏-状态$`，发送生图前也会一并还原成全套设定词，同时保留你在前后的手动补充词。',
+                },
+                {
+                    lead: '搭配「清理历史档案标签」避免上下文膨胀',
+                    body: '开启 AI 自动吐出 `<character>`/`<outfit>` 建档时，建议保持「插件设置 → 清理历史档案标签」开启：已录入插件库的素材完全保留，但历史消息里的结构化 XML 块不再重复占用后续多轮对话 Token。',
+                },
+            ],
+        },
+    ],
+};
+
+const GALLERY_GUIDE_CONTENT: GuidePageContent = {
+    kicker: 'ST-DrawAssistant 使用引导 · 楼层互动、重绘与图库',
+    title: '出图只是起点：放大对比历史版本、面板调词与局部重绘',
+    subtitle: '聊天楼层与「本地图库」全线互通，支持查看原图生成参数、双模式重绘以及涂抹局修',
+    cardLayout: 'grid',
+    targetTabId: 'gallery',
+    targetLabel: '前往「本地图库」',
+    flowNodes: [
+        {
+            step: '步骤 01',
+            title: '楼层生成与放大对比',
+            desc: '手动点生图或自动出图；点击图片放大看大图并左右翻页对比该楼层历史版本',
+        },
+        {
+            step: '步骤 02',
+            title: '右键/长按进编辑面板',
+            desc: '桌面右键、手机长按(500ms)或点编辑角标改词重画，支持进画板涂抹局部重绘',
+        },
+        {
+            step: '步骤 03',
+            title: '本地图库检索与备份',
+            desc: '按收藏/引擎/关键词筛选，查「图片详情」元数据，或批量导出 JSON 与清理',
+        },
+    ],
+    cards: [
+        {
+            title: '楼层互动、看大图与「图像编辑面板」',
+            highlight: true,
+            badge: '楼层互动',
+            bullets: [
+                {
+                    lead: '手自动生图与跨应用拖拽分享',
+                    body: '未开自动出图时点击楼层「点击生图」即可生成；桌面端可直接把楼层图片拖拽分享到 QQ 等桌面聊天窗口，下载原图还可完整保留 ComfyUI 等嵌入式生成参数。',
+                },
+                {
+                    lead: '放大预览与历史对比栈',
+                    body: '点击成图打开大图预览，同一楼层或图库条目多次重绘的图像会按时间进入对比序列（「历史对比保留上限」可在插件设置调节，设为 0 则关闭）。',
+                },
+                {
+                    lead: '双模式重绘与独立种子策略',
+                    body: '在「图像编辑面板」左侧修改正负向提示词（自带词库补全），右侧独立切换「按原参数」或「按当前配置」重绘、选择「锁定原种子」或「随机种子」，还能复制图片或一键下载原图。',
+                },
+            ],
+        },
+        {
+            title: '局部重绘画板 (Inpaint) 与本机图库管理',
+            badge: '精修收纳',
+            badgeMuted: true,
+            bullets: [
+                {
+                    lead: '画板涂抹局部重绘',
+                    body: '使用 ComfyUI 或 SD-WebUI 时，点图像编辑面板底部「局部重绘」即可涂抹蒙版仅修补画面局部（ComfyUI 需在预设绑定局部重绘工作流并保持浏览器直连）。',
+                },
+                {
+                    lead: '本地图库检索与详情查看',
+                    body: '在「本地图库」切换全部 / 已收藏 / 未收藏快筛、搜索提示词/模型/种子或按服务排序；点击卡片可查「图片详情」元数据或直接再次发起重绘。',
+                },
+                {
+                    lead: '批量管理与元数据 JSON 导出',
+                    body: '点「批量管理」支持全选当前页导出元数据 JSON 档案或批量删除，配合「日志与统计」里的分级清理快速释放空间。',
+                },
+            ],
+        },
+    ],
+    details: [
+        {
+            summary: '展开细节：看懂「按原参数」与「按当前配置」两种重绘模式的差异',
+            badge: '重绘原理',
+            items: [
+                {
+                    lead: '「按原参数」忠实复现微调',
+                    body: '优先沿用原图当时保存的生图服务、预设、工作流、宽高尺寸、采样器与步数，只套用你这次新编辑的提示词或调整种子；若原工作流已被删改，界面会清楚给出阻塞提示。',
+                },
+                {
+                    lead: '「按当前配置」切新引擎/新画风重制',
+                    body: '直接按你此刻「插件设置」激活的服务、工作流与画风重画当前内容，适合把过去的老图用刚换的新大模型重出一张。',
+                },
+            ],
+        },
+    ],
+};
+
+const TOOLS_GUIDE_CONTENT: GuidePageContent = {
+    kicker: 'ST-DrawAssistant 使用引导 · 预设管理、悬浮球与维护工具',
+    title: '把常用高频入口装进口袋：预设集中找、悬浮球随时调、维护一键清',
+    subtitle: '涵盖 V1.7.0 新增「预设管理」总览与内置库、悬浮球快捷面板、主题换肤、日志清理及关于工具箱',
+    cardLayout: 'grid',
+    targetTabId: 'presets',
+    targetLabel: '前往「预设管理」',
+    flowNodes: [
+        {
+            step: '步骤 01',
+            title: '进「预设管理」统一总览',
+            desc: '一处浏览全部 13 类本地预设与内置模板库，点「前往」直达目标位置编辑',
+        },
+        {
+            step: '步骤 02',
+            title: '启用「悬浮球」快捷面板',
+            desc: '在聊天页单击悬浮球直接展开 4 栏速调面板，高频改动不必进出大弹窗',
+        },
+        {
+            step: '步骤 03',
+            title: '按需使用「日志」与「关于」',
+            desc: '日志页负责空间分级清理与终端排障；关于页管诊断复制、备份与友情链接',
+        },
+    ],
+    cards: [
+        {
+            title: '预设管理中心与内置预设库 (V1.7.0 新增)',
+            highlight: true,
+            spanFull: true,
+            badge: '统一总览',
+            bullets: [
+                {
+                    lead: '本地预设总览（13 类全收录）',
+                    body: '把分散在各服务端、提示词、素材管理与外观主题里的全部 13 类本地预设汇总到同一列表，当前哪套激活一眼看清，点击右侧「前往」直跳对应页面或弹窗编辑。',
+                },
+                {
+                    lead: '内置预设库一键套用与升级',
+                    body: '单独收拢官方预置的故事插画、画风起手式、工作流与主题模板，支持查看简介并一键补充导入或更新到当前最新版本。',
+                },
+            ],
+        },
+        {
+            title: '悬浮球快捷面板与外观主题',
+            badge: '高效手边用',
+            badgeMuted: true,
+            bullets: [
+                {
+                    lead: '单击速调 vs 双击进主设置',
+                    body: '到「悬浮球」打开「快捷面板」后，在聊天界面单击悬浮球即可弹出 4 栏（插件/服务/提示词/素材）速调高频开关；双击直达完整设置。支持拖放停靠、重置位置、上传圆形头像与换 4 种出图动效。',
+                },
+                {
+                    lead: '外观主题自定义',
+                    body: '可在「外观主题」或弹窗右上角快速下拉切换内置主题，也支持自定义主强调色、渐变色、玻璃背板与文字对比度。',
+                },
+            ],
+        },
+        {
+            title: '日志清理与关于页工具箱',
+            badge: '维护排障',
+            badgeMuted: true,
+            bullets: [
+                {
+                    lead: '「日志与统计」统计、清理与终端',
+                    body: '查看各生图服务的生成次数与耗时；在存储监控条按「清理失败 / 清理未收藏 / 清空全部」分级释放浏览器空间（已收藏原图会保留）；下方实时终端可快速定位异常接口详情。',
+                },
+                {
+                    lead: '「关于」诊断报告、备份与友情链接',
+                    body: '支持复制系统诊断报告（方便提交 Issue）、整套配置 JSON 导入导出备份、恢复出厂设置、检查在线更新与更新日志；最下方「友情链接与常用工具」内置「魔法咒语解析」等公开实用网页，并支持自定义增删改。',
+                },
+            ],
+        },
+    ],
+    details: [
+        {
+            summary: '展开细节：换机导出迁移、只清理未收藏原图及反馈 Issue 的正确姿势',
+            badge: '运维指南',
+            items: [
+                {
+                    lead: '换设备迁移优先用「关于 → 导出配置备份」',
+                    body: '备份文件包含各项设置、提示词模板、素材档案、主题和自建友情链接（注意妥善保管含 API Key 的配置文件）；导入后即可迅速还原整套环境。',
+                },
+                {
+                    lead: '瘦身图库不用怕误删重要作品',
+                    body: '清理本地图库前先点亮心仪作品的小红星收藏，再到「日志与统计 → 本地存储空间」选「清理未收藏」，就能只删掉临时废片。',
+                },
+                {
+                    lead: '提交报错反馈贴上这两份信息最管用',
+                    body: '先在「关于」点「复制系统诊断报告」，再到「日志与统计」把实时终端末尾的红色报错内容复制下来一起附上，排查原因能快很多。',
                 },
             ],
         },
@@ -605,6 +878,7 @@ interface OnboardingGuidePanelProps {
     hasNavigateTarget: boolean;
     onSelectSection: (section: GuideSectionId, provider?: ProviderType) => void;
     onNavigateTarget: (targetTabId: string) => void;
+    onDetailToggle: (detailsEl: HTMLDetailsElement) => void;
     onClose: () => void;
     registerBodyEl: (el: HTMLElement | null) => void;
 }
@@ -617,9 +891,15 @@ function OnboardingGuidePanelView(props: OnboardingGuidePanelProps): VNode {
         hasNavigateTarget,
         onSelectSection,
         onNavigateTarget,
+        onDetailToggle,
         onClose,
         registerBodyEl,
     } = props;
+
+    const cardsClass =
+        content.cardLayout === 'grid'
+            ? 'da-onboarding-cards da-onboarding-cards--grid'
+            : 'da-onboarding-cards';
 
     return (
         <div className="da-onboarding-panel" onClick={(e) => e.stopPropagation()}>
@@ -701,15 +981,17 @@ function OnboardingGuidePanelView(props: OnboardingGuidePanelProps): VNode {
                     </div>
                 )}
 
-                <div className="da-onboarding-cards">
+                <div className={cardsClass}>
                     {content.cards.map((cardSpec, idx) => (
                         <section
                             key={`card_${idx}`}
-                            className={
-                                cardSpec.highlight
-                                    ? 'da-onboarding-card da-onboarding-card--highlight'
-                                    : 'da-onboarding-card'
-                            }
+                            className={[
+                                'da-onboarding-card',
+                                cardSpec.highlight ? 'da-onboarding-card--highlight' : '',
+                                cardSpec.spanFull ? 'da-onboarding-card--span-full' : '',
+                            ]
+                                .filter(Boolean)
+                                .join(' ')}
                         >
                             <div className="da-onboarding-card__header">
                                 <h4 className="da-onboarding-card__title">{cardSpec.title}</h4>
@@ -745,6 +1027,7 @@ function OnboardingGuidePanelView(props: OnboardingGuidePanelProps): VNode {
                         <details
                             key={`${activeSection}_${activeProvider}_detail_${dIdx}`}
                             className="da-onboarding-details"
+                            onToggle={(e) => onDetailToggle(e.currentTarget as HTMLDetailsElement)}
                         >
                             <summary className="da-onboarding-details__summary">
                                 <span className="da-onboarding-details__summary-text">
@@ -809,6 +1092,21 @@ export class OnboardingGuideModal implements Disposable {
         this.bodyEl = el;
     };
 
+    private readonly handleDetailToggle = (detailsEl: HTMLDetailsElement): void => {
+        if (!detailsEl.open || !this.bodyEl) {
+            return;
+        }
+        const scrollContainer = this.bodyEl;
+        const doScroll = () => {
+            scrollChildIntoContainerView(scrollContainer, detailsEl, 'smooth', 14);
+        };
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(doScroll);
+        } else {
+            doScroll();
+        }
+    };
+
     public constructor(private readonly options: OnboardingGuideModalOptions = {}) {
         this.activeSectionSignal = signal<GuideSectionId>(options.section ?? 'plugin');
         this.activeProviderSignal = signal<ProviderType>(options.provider ?? 'comfyui');
@@ -819,6 +1117,15 @@ export class OnboardingGuideModal implements Disposable {
             }
             if (section === 'prompts') {
                 return PROMPTS_GUIDE_CONTENT;
+            }
+            if (section === 'materials') {
+                return MATERIALS_GUIDE_CONTENT;
+            }
+            if (section === 'gallery') {
+                return GALLERY_GUIDE_CONTENT;
+            }
+            if (section === 'tools') {
+                return TOOLS_GUIDE_CONTENT;
             }
             return PROVIDER_GUIDE_MAP[this.activeProviderSignal.value] ?? PROVIDER_GUIDE_MAP.comfyui;
         });
@@ -851,6 +1158,7 @@ export class OnboardingGuideModal implements Disposable {
                         this.handleClose();
                         onNavigate?.(targetTabId);
                     }}
+                    onDetailToggle={this.handleDetailToggle}
                     onClose={() => this.handleClose()}
                     registerBodyEl={this.registerBodyEl}
                 />,
@@ -872,13 +1180,12 @@ export class OnboardingGuideModal implements Disposable {
                 return;
             }
             if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                const order: readonly GuideSectionId[] = ['plugin', 'provider', 'prompts'];
-                const curIdx = order.indexOf(this.activeSectionSignal.peek());
+                const curIdx = GUIDE_SECTION_ORDER.indexOf(this.activeSectionSignal.peek());
                 const delta = e.key === 'ArrowLeft' ? -1 : 1;
                 const nextIdx = curIdx + delta;
-                if (nextIdx >= 0 && nextIdx < order.length) {
+                if (nextIdx >= 0 && nextIdx < GUIDE_SECTION_ORDER.length) {
                     e.preventDefault();
-                    this.selectSection(order[nextIdx]);
+                    this.selectSection(GUIDE_SECTION_ORDER[nextIdx]);
                 }
             }
         };
@@ -960,7 +1267,7 @@ export class OnboardingGuideModal implements Disposable {
 }
 
 /**
- * 打开三段式分场景使用引导弹窗。
+ * 打开六板块分场景使用引导弹窗。
  *
  * @param options 引导窗配置项
  * @returns 资源释放句柄

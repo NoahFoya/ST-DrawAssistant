@@ -130,5 +130,16 @@ export function createPromptsTabView(): StatefulSettingsView<PromptsState> {
         hasUnsavedChanges: () => state.hasUnsavedChanges(),
         saveUnsavedChanges: () => state.saveUnsavedChanges(),
         discardUnsavedChanges: () => state.discardUnsavedChanges(),
+        onNavigateSubTab: (sub) => {
+            if (
+                sub === 'story' ||
+                sub === 'vocab' ||
+                sub === 'character' ||
+                sub === 'material' ||
+                sub === 'preview'
+            ) {
+                state.subTab.value = sub;
+            }
+        },
     });
 }
