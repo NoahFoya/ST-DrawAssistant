@@ -7,6 +7,7 @@
  */
 
 import type { ProviderType } from './provider';
+import type { NovelAIUcPreset } from './providers/novelai';
 
 /** 预设所属的分类类型 */
 export type PresetCategory =
@@ -102,6 +103,10 @@ export interface DrawingPresetData {
     customModel?: string;
     /** 云端服务自定义请求体 JSON 字符串 */
     customBodyJson?: string;
+    /** NovelAI 是否自动追加官方画质标签 (`qualityToggle`，未显式配置时默认开启) */
+    qualityToggle?: boolean;
+    /** NovelAI 官方内置负向预设档位 (`ucPreset`，未显式配置时默认 `'heavy'`) */
+    ucPreset?: NovelAIUcPreset;
     /** NovelAI SMEA 采样增强模式 (仅限 V3 经典模型，smea_dyn / smea / none) */
     smeaMode?: string;
     /** NovelAI 是否启用焦黑抑制 (仅限 V3 经典模型，Decrisper) */

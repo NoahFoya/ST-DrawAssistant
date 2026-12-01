@@ -314,8 +314,8 @@ const PROVIDER_GUIDE_MAP: Record<ProviderType, GuidePageContent> = {
             },
             {
                 step: '步骤 03',
-                title: '搭配画师串起手式',
-                desc: '到底部「提示词预设」挑选官方画质/画师预设，或开启「使用轮询」',
+                title: '配置画质与画师风格',
+                desc: '在「模型与画质」中确认官方画质标签与官方负向预设（默认开启），并按需选用画师预设或「使用轮询」',
             },
         ],
         cards: [

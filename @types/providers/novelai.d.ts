@@ -10,6 +10,9 @@ import type { CommonServiceProfile, ProviderAssetCache } from '../provider';
 /** NovelAI 服务商标识：官方服务、官方反代或用户自填地址的第三方中转接口 */
 export type NovelAIServiceId = 'novelai-official' | 'novelai-proxy' | 'custom';
 
+/** NovelAI 官方内置负向预设档位（跨代语义值，发送请求时按 V3 与 V4+ 架构映射为对应枚举整数） */
+export type NovelAIUcPreset = 'heavy' | 'light' | 'human' | 'furry' | 'none';
+
 /** NovelAI 绘图服务提供方私有配置 */
 export interface NovelAIProviderConfig {
     /** 当前服务商生效的基础接口地址（官方服务商时恒为官方地址） */

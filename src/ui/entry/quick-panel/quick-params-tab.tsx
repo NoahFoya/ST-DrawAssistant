@@ -5,6 +5,7 @@
 import type { VNode } from 'preact';
 import type {
     DrawingPresetData,
+    NovelAIUcPreset,
     PromptPresetData,
     ProviderStoredConfig,
     ProviderType,
@@ -23,6 +24,7 @@ import {
     NOVELAI_SMEA_MODE_OPTIONS,
     OFFICIAL_NOVELAI_MODELS,
     formatNovelAIModelLabel,
+    normalizeNovelAIUcPreset,
     resolveNovelAIModelCapabilities,
     reconcileNovelAIDraftForModel,
     OPENAI_MODEL_OPTIONS,
@@ -712,15 +714,35 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
             )}
 
             {activeDrawingPreset && novelaiCaps && (
-                <QuickSection
-                    title={
-                        novelaiCaps.family === 'v3'
-                            ? 'V3 专属参数'
-                            : novelaiCaps.family === 'v5'
-                              ? 'V5 专属参数'
-                              : 'V4 / V4.5 专属参数'
-                    }
-                >
+                <QuickSection title="模型与画质参数">
+                    <QuickFormRow label="官方画质标签">
+                        <SwitchControl
+                            value={drawingData.qualityToggle !== false}
+                            onChange={(val) =>
+                                state.updateActiveDrawingPresetData(
+                                    provider,
+                                    activeDrawingId,
+                                    { qualityToggle: val }
+                                )
+                            }
+                        />
+                    </QuickFormRow>
+                    <QuickFormRow label="官方负向预设">
+                        <SelectControl
+                            value={normalizeNovelAIUcPreset(
+                                drawingData.ucPreset,
+                                novelaiCaps.family
+                            )}
+                            options={[...novelaiCaps.ucPresets]}
+                            onChange={(val) =>
+                                state.updateActiveDrawingPresetData(
+                                    provider,
+                                    activeDrawingId,
+                                    { ucPreset: val as NovelAIUcPreset }
+                                )
+                            }
+                        />
+                    </QuickFormRow>
                     {novelaiCaps.supportsSmea && (
                         <QuickFormRow label="SMEA 采样增强" disabled={isNovelAIV3Ddim}>
                             <SelectControl

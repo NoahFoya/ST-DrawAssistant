@@ -20,7 +20,7 @@ import type {
     StoredImageRecord,
     WorkflowPresetData,
 } from '@types';
-import { resolveNovelAIModelCapabilities } from '../domain';
+import { isNovelAIUcPreset, resolveNovelAIModelCapabilities } from '../domain';
 import { providerRegistry } from '../provider/registry';
 import { settingsStore, type SettingsStore } from '../store/settings-store';
 import type { SubmitTaskOptions } from './generation-orchestrator';
@@ -539,6 +539,12 @@ function buildOriginalParameterOverrides(
                 typeof meta.baseModel === 'string' && meta.baseModel.trim()
                     ? resolveNovelAIModelCapabilities(meta.baseModel.trim(), meta.v5Effort ?? 'high')
                     : undefined;
+            if (typeof meta.qualityToggle === 'boolean') {
+                params.qualityToggle = meta.qualityToggle;
+            }
+            if (isNovelAIUcPreset(meta.ucPreset)) {
+                params.ucPreset = meta.ucPreset;
+            }
             if (typeof meta.cfgRescale === 'number' && Number.isFinite(meta.cfgRescale)) {
                 params.cfgRescale = meta.cfgRescale;
             } else if (naiCaps?.supportsCfgRescale) {

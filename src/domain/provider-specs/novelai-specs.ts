@@ -2,6 +2,8 @@
  * NovelAI 服务商常量与模型标识规范。
  */
 
+import type { NovelAIUcPreset } from '@types';
+
 /** NovelAI 官方图像服务地址 */
 export const NOVELAI_IMAGE_HOST = 'https://image.novelai.net';
 
@@ -77,6 +79,47 @@ export const NOVELAI_SMEA_MODE_OPTIONS: ReadonlyArray<{ value: string; label: st
     { label: '关闭', value: 'none' },
 ];
 
+/** NovelAI V4 / V4.5 / V5 官方内置负向预设选项 */
+export const NOVELAI_UC_PRESET_V4_OPTIONS: ReadonlyArray<{ value: NovelAIUcPreset; label: string }> = [
+    { label: 'Heavy (强力通用)', value: 'heavy' },
+    { label: 'Light (轻量保护)', value: 'light' },
+    { label: 'Furry Focus (兽人优化)', value: 'furry' },
+    { label: 'Human Focus (人像防畸变)', value: 'human' },
+    { label: '关闭 (None)', value: 'none' },
+];
+
+/** NovelAI V3 官方内置负向预设选项 */
+export const NOVELAI_UC_PRESET_V3_OPTIONS: ReadonlyArray<{ value: NovelAIUcPreset; label: string }> = [
+    { label: 'Heavy (强力通用)', value: 'heavy' },
+    { label: 'Light (轻量保护)', value: 'light' },
+    { label: 'Human Focus (人像防畸变)', value: 'human' },
+    { label: '关闭 (None)', value: 'none' },
+];
+
+const NOVELAI_UC_PRESET_LABELS: Readonly<Record<NovelAIUcPreset, string>> = {
+    heavy: 'Heavy (强力通用)',
+    light: 'Light (轻量保护)',
+    furry: 'Furry Focus (兽人优化)',
+    human: 'Human Focus (人像防畸变)',
+    none: '关闭 (None)',
+};
+
+/** 判断值是否为合法的 NovelAI 语义负向预设档位 */
+export function isNovelAIUcPreset(value: unknown): value is NovelAIUcPreset {
+    return (
+        value === 'heavy' ||
+        value === 'light' ||
+        value === 'human' ||
+        value === 'furry' ||
+        value === 'none'
+    );
+}
+
+/** 格式化 NovelAI 语义负向预设档位的展示标签 */
+export function formatNovelAIUcPresetLabel(value: string): string {
+    return isNovelAIUcPreset(value) ? NOVELAI_UC_PRESET_LABELS[value] : value;
+}
+
 const NOVELAI_MODEL_LABELS: Readonly<Record<string, string>> = {
     'nai-diffusion-5-full': 'NAI Diffusion V5 (Full)',
     'nai-diffusion-5-curated': 'NAI Diffusion V5 (Curated)',
@@ -139,12 +182,68 @@ export function resolveNovelAIModelFamily(modelId: string): NovelAIModelFamily {
     return 'v4';
 }
 
+const NOVELAI_UC_INDEX_V3: Readonly<Record<NovelAIUcPreset, number>> = {
+    heavy: 0,
+    light: 1,
+    human: 2,
+    furry: 0,
+    none: 3,
+};
+
+const NOVELAI_UC_INDEX_V4_PLUS: Readonly<Record<NovelAIUcPreset, number>> = {
+    heavy: 0,
+    light: 1,
+    furry: 2,
+    human: 3,
+    none: 4,
+};
+
+/**
+ * 规整 NovelAI 负向预设档位（缺省或不支持当前模型代际时回退 `'heavy'`）。
+ */
+export function normalizeNovelAIUcPreset(
+    value: unknown,
+    modelFamily: NovelAIModelFamily
+): NovelAIUcPreset {
+    if (!isNovelAIUcPreset(value)) {
+        return 'heavy';
+    }
+    if (modelFamily === 'v3' && value === 'furry') {
+        return 'heavy';
+    }
+    return value;
+}
+
+/**
+ * 将跨代语义负向预设档位映射为 NovelAI API 所需的整型 `ucPreset` 枚举值。
+ *
+ * @remarks
+ * - V3: `0 Heavy / 1 Light / 2 Human Focus / 3 None`
+ * - V4 / V4.5 / V5: `0 Heavy / 1 Light / 2 Furry Focus / 3 Human Focus / 4 None`
+ */
+export function resolveNovelAIUcPresetIndex(
+    preset: NovelAIUcPreset | undefined,
+    modelFamily: NovelAIModelFamily
+): number {
+    const normalized = normalizeNovelAIUcPreset(preset, modelFamily);
+    return modelFamily === 'v3' ? NOVELAI_UC_INDEX_V3[normalized] : NOVELAI_UC_INDEX_V4_PLUS[normalized];
+}
+
+export function getNovelAIUcPresetsForModel(
+    modelId: string
+): ReadonlyArray<{ value: NovelAIUcPreset; label: string }> {
+    return resolveNovelAIModelFamily(modelId) === 'v3'
+        ? NOVELAI_UC_PRESET_V3_OPTIONS
+        : NOVELAI_UC_PRESET_V4_OPTIONS;
+}
+
 /** 根据当前模型与 V5 档位返回采样器、调度器及版本特有能力描述 */
 export interface NovelAIModelCapabilities {
     readonly family: NovelAIModelFamily;
     readonly isV45: boolean;
     readonly samplers: ReadonlyArray<{ value: string; label: string }>;
     readonly schedulers: ReadonlyArray<{ value: string; label: string }>;
+    readonly ucPresets: ReadonlyArray<{ value: NovelAIUcPreset; label: string }>;
     readonly defaultSampler: string;
     readonly defaultScheduler: string;
     readonly supportsSmea: boolean;
@@ -204,6 +303,7 @@ export function resolveNovelAIModelCapabilities(
         isV45,
         samplers: getNovelAISamplersForModel(modelId),
         schedulers: getNovelAISchedulersForModel(modelId),
+        ucPresets: getNovelAIUcPresetsForModel(modelId),
         defaultSampler: 'k_euler_ancestral',
         defaultScheduler: family === 'v5' ? 'none' : 'karras',
         supportsSmea: family === 'v3',
@@ -219,7 +319,7 @@ export function resolveNovelAIModelCapabilities(
 }
 
 /**
- * 切换 NovelAI 模型或 V5 档位后，统一调和采样器、调度器与自定义 `-medium` 状态，避免跨代不兼容项残留。
+ * 切换 NovelAI 模型或 V5 档位后，统一调和采样器、调度器、负向预设与自定义 `-medium` 状态，避免跨代不兼容项残留。
  */
 export function reconcileNovelAIDraftForModel(
     current: {
@@ -228,6 +328,7 @@ export function reconcileNovelAIDraftForModel(
         readonly v5Effort?: string;
         readonly samplerName?: string;
         readonly scheduler?: string;
+        readonly ucPreset?: string;
     },
     patch: {
         readonly baseModel?: string;
@@ -240,6 +341,7 @@ export function reconcileNovelAIDraftForModel(
     v5Effort?: NovelAIV5Effort;
     samplerName?: string;
     scheduler?: string;
+    ucPreset?: NovelAIUcPreset;
 } {
     const result: {
         baseModel?: string;
@@ -247,6 +349,7 @@ export function reconcileNovelAIDraftForModel(
         v5Effort?: NovelAIV5Effort;
         samplerName?: string;
         scheduler?: string;
+        ucPreset?: NovelAIUcPreset;
     } = { ...patch };
 
     const mergedCustom = ('customModel' in patch ? patch.customModel : current.customModel) || '';
@@ -277,6 +380,11 @@ export function reconcileNovelAIDraftForModel(
     const curScheduler = current.scheduler;
     if (!curScheduler || !nextCaps.schedulers.some((s) => s.value === curScheduler)) {
         result.scheduler = nextCaps.defaultScheduler;
+    }
+
+    const curUcPreset = current.ucPreset;
+    if (curUcPreset !== undefined && !nextCaps.ucPresets.some((u) => u.value === curUcPreset)) {
+        result.ucPreset = 'heavy';
     }
 
     return result;

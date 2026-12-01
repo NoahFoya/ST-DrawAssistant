@@ -6,6 +6,8 @@
  * `StoredImageRecord` 独立于 `messageId`/`swipeId` 存在，画廊功能可直接基于其管理。
  */
 
+import type { NovelAIUcPreset } from '../providers/novelai';
+
 /**
  * 写入 `message.extra.drawings[instructionIndex]`（及 `swipe_info[swipeId].extra.drawings[instructionIndex]`）的单条展示记录。
  *
@@ -128,6 +130,10 @@ export interface ImageGenerationMetadata {
     readonly hiresSteps?: number;
     /** SD-WebUI 高清修复重绘幅度 */
     readonly hiresDenoise?: number;
+    /** NovelAI 是否自动追加官方画质标签 (`qualityToggle`) */
+    readonly qualityToggle?: boolean;
+    /** NovelAI 官方内置负向预设档位 (`ucPreset`) */
+    readonly ucPreset?: NovelAIUcPreset;
     /** NovelAI CFG 重缩放系数 */
     readonly cfgRescale?: number;
     /** NovelAI V3 SMEA 模式 */

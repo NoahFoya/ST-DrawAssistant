@@ -14,6 +14,7 @@ import type {
     ProviderType,
     ImageGenerationMetadata,
     NovelAIProviderConfig,
+    NovelAIUcPreset,
     DrawingPresetData,
 } from '@types';
 import { BaseGenerationProvider, type BaseProviderOptions } from '../base-provider';
@@ -36,10 +37,12 @@ import {
     type NovelAIModelFamily,
     calculateNovelAISkipCfgAboveSigma,
     joinPromptSegment,
+    normalizeNovelAIUcPreset,
     parseNovelAISlotBlocks,
     resolveNovelAIModelCapabilities,
     resolveNovelAIModelFamily,
     resolveNovelAIModelName,
+    resolveNovelAIUcPresetIndex,
 } from '../../domain';
 import { logger } from '../../util/logger';
 
@@ -80,7 +83,7 @@ export function resolveNovelAIEndpoint(serverUrl: string): string {
  * V3 架构中 `3` 代表 None；V4 / V4.5 / V5 架构调整为 `0 Heavy / 1 Light / 2 Furry Focus / 3 Human Focus / 4 None`。
  */
 export function resolveNovelAIUcPresetNone(modelFamily: 'v3' | 'v4' | 'v5'): number {
-    return modelFamily === 'v3' ? 3 : 4;
+    return resolveNovelAIUcPresetIndex('none', modelFamily);
 }
 
 const NOVELAI_SUBSCRIPTION_ENDPOINT = '/user/subscription';
@@ -128,6 +131,8 @@ export interface NovelAIRequestPayloadInput {
     readonly sampler: string;
     readonly scheduler: string;
     readonly seed: number;
+    readonly qualityToggle?: boolean;
+    readonly ucPreset?: NovelAIUcPreset;
     readonly cfgRescale?: number;
     readonly smeaMode?: string;
     readonly decrisper?: boolean;
@@ -147,6 +152,8 @@ export interface BuiltNovelAIRequestPayload {
     readonly effectiveSteps: number;
     readonly effectiveSampler: string;
     readonly effectiveScheduler?: string;
+    readonly resolvedQualityToggle: boolean;
+    readonly resolvedUcPreset: NovelAIUcPreset;
     readonly effectiveCfgRescale?: number;
     readonly resolvedSmeaMode?: string;
     readonly resolvedDecrisper?: boolean;
@@ -202,6 +209,9 @@ export function buildNovelAIRequestPayload(input: NovelAIRequestPayloadInput): B
 
     const isV3Ddim = modelFamily === 'v3' && effectiveSampler === 'ddim_v3';
     const effectiveScheduler = isV3Ddim ? undefined : rawScheduler;
+    const resolvedQualityToggle =
+        input.qualityToggle === undefined ? true : Boolean(input.qualityToggle);
+    const resolvedUcPreset = normalizeNovelAIUcPreset(input.ucPreset, modelFamily);
 
     const generationParams: Record<string, unknown> = {
         width: input.width,
@@ -211,8 +221,8 @@ export function buildNovelAIRequestPayload(input: NovelAIRequestPayloadInput): B
         sampler: effectiveSampler,
         seed: input.seed,
         n_samples: 1,
-        ucPreset: resolveNovelAIUcPresetNone(modelFamily),
-        qualityToggle: false,
+        ucPreset: resolveNovelAIUcPresetIndex(resolvedUcPreset, modelFamily),
+        qualityToggle: resolvedQualityToggle,
         negative_prompt: input.resolvedNegative,
     };
 
@@ -291,7 +301,7 @@ export function buildNovelAIRequestPayload(input: NovelAIRequestPayloadInput): B
         generationParams['controlnet_strength'] = 1;
         generationParams['legacy'] = false;
         generationParams['add_original_image'] = true;
-        // [待官方 V5 真实环境抓包核对] 暂维持官方网页版默认 hint 值 0 / 1，不与上方 ucPreset=4 / qualityToggle=false 强行联动
+        // [待官方 V5 真实环境抓包核对] 暂维持官方网页版默认 hint 值 0 / 1，不与上方 ucPreset / qualityToggle 强行联动
         generationParams['tag_hint_uc_preset'] = 0;
         generationParams['tag_hint_qt'] = 1;
         resolvedStraightAlpha = Boolean(input.straightAlpha);
@@ -329,6 +339,8 @@ export function buildNovelAIRequestPayload(input: NovelAIRequestPayloadInput): B
         effectiveSteps,
         effectiveSampler,
         effectiveScheduler,
+        resolvedQualityToggle,
+        resolvedUcPreset,
         effectiveCfgRescale,
         resolvedSmeaMode,
         resolvedDecrisper,
@@ -1479,6 +1491,11 @@ export class NovelAIProvider extends BaseGenerationProvider {
                   ? Math.floor(drawingPreset.seed)
                   : Math.floor(Math.random() * 2 ** 32);
 
+        const rawQualityToggle = params.qualityToggle ?? drawingPreset?.qualityToggle;
+        const qualityToggle = rawQualityToggle === undefined ? true : Boolean(rawQualityToggle);
+        const rawUcPreset = (params.ucPreset ?? drawingPreset?.ucPreset) as NovelAIUcPreset | undefined;
+        const ucPreset = normalizeNovelAIUcPreset(rawUcPreset, modelFamily);
+
         const rawCfgRescale = (params.cfgRescale ?? drawingPreset?.cfgRescale) as number | undefined;
         const smeaMode = (params.smeaMode ?? drawingPreset?.smeaMode ?? 'smea_dyn') as string;
         const decrisper = Boolean(params.decrisper ?? drawingPreset?.decrisper);
@@ -1499,6 +1516,8 @@ export class NovelAIProvider extends BaseGenerationProvider {
             sampler: resolvedSampler,
             scheduler: resolvedScheduler,
             seed: resolvedSeed,
+            qualityToggle,
+            ucPreset,
             cfgRescale: rawCfgRescale,
             smeaMode,
             decrisper,
@@ -1624,6 +1643,8 @@ export class NovelAIProvider extends BaseGenerationProvider {
             scheduler: built.effectiveScheduler,
             steps: built.effectiveSteps,
             cfgScale: resolvedCfgScale,
+            qualityToggle: built.resolvedQualityToggle,
+            ucPreset: built.resolvedUcPreset,
             cfgRescale: built.effectiveCfgRescale,
             smeaMode: built.resolvedSmeaMode,
             decrisper: built.resolvedDecrisper,

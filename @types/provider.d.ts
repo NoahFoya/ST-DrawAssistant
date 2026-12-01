@@ -8,6 +8,7 @@
 
 import type { ImageGenerationMetadata } from './st/chat';
 import type { PresetCategory, PresetItem } from './preset';
+import type { NovelAIUcPreset } from './providers/novelai';
 
 /** 绘图服务提供方类型标识 */
 export type ProviderType = 'sdwebui' | 'comfyui' | 'novelai' | 'openai' | 'gemini' | 'grok';
@@ -56,6 +57,8 @@ export interface GenerationParameters {
     hiresSteps?: number;
     hiresDenoise?: number;
     /** NovelAI 专属参数覆盖 */
+    qualityToggle?: boolean;
+    ucPreset?: NovelAIUcPreset;
     cfgRescale?: number;
     smeaMode?: string;
     decrisper?: boolean;

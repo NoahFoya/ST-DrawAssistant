@@ -4,20 +4,18 @@
  * @remarks
  * 基于 Preact JSX、ProviderTabLayout、SchemaCard 与 ProviderTabState 构建：
  * 1. 顶部服务连接与状态检测卡片 (ConnectionCardView，支持 NovelAI 官方 / NovelAI 反代 / 第三方中转三档切换、Bearer Token 与账户订阅额度查询)；
- * 2. 生图参数预设主控卡片 (CardView + PresetToolbarView)：包含模型与画质参数 (SchemaFieldsView)、轮询候选池入口行 (PromptPollingPanelView)、画幅尺寸 (DimensionPickerView)、采样与调度控制 (SamplerCardView) 与 CFG Rescale；
- * 3. 模型世代专属参数卡片 (SchemaCard)：严格按 V3 (SMEA / Decrisper / Variety+)、V4-V4.5 (Variety+) 与 V5 (Effort / 透明背景) 隔离展示适用项；
- * 4. 底部提示词预设卡片 (PromptPresetCardView，showLoraInPromptManager: false)。
+ * 2. 生图参数预设主控卡片 (CardView + PresetToolbarView)：在「模型与画质」分组下集中提供模型选择、官方画质标签 (`qualityToggle`)、官方负向预设 (`ucPreset`) 与随模型代际自动显隐的增强参数（V3: SMEA / Decrisper / Variety+；V4-V4.5: Variety+；V5: Effort / Straight Alpha）、提示词预设与轮询候选池入口 (`PromptPollingPanelView`)，并在下方提供画幅尺寸 (`DimensionPickerView`)、采样与调度控制 (`SamplerCardView`) 及 CFG Rescale；
+ * 3. 底部提示词预设卡片 (PromptPresetCardView，showLoraInPromptManager: false)。
  */
 
 import type { VNode } from 'preact';
 import { useMemo } from 'preact/hooks';
 import { effect, signal, type Signal } from '@preact/signals';
-import type { DrawingPresetData } from '@types';
+import type { DrawingPresetData, NovelAIUcPreset } from '@types';
 import {
     ButtonControl,
     CardView,
     FormFieldView,
-    SchemaCard,
     SchemaFieldsView,
     SchemaFieldRenderer,
     type FieldSchema,
@@ -35,8 +33,10 @@ import {
     NOVELAI_SCHEDULER_OPTIONS,
     NOVELAI_SMEA_MODE_OPTIONS,
     formatNovelAIModelLabel,
+    getNovelAIUcPresetsForModel,
     getProviderServiceProfileRules,
     getProviderServiceProfiles,
+    normalizeNovelAIUcPreset,
     reconcileNovelAIDraftForModel,
     resolveNovelAIModelCapabilities,
     resolveNovelAIModelFamily,
@@ -167,11 +167,8 @@ export function NovelAITab(props: {
     vm: ProviderTabState;
     quotaController: NovelAIQuotaController;
     modelFields: FieldSchema<DrawingPresetData>[];
-    v3Fields: FieldSchema<DrawingPresetData>[];
-    v4Fields: FieldSchema<DrawingPresetData>[];
-    v5Fields: FieldSchema<DrawingPresetData>[];
 }): VNode {
-    const { vm, quotaController, modelFields, v3Fields, v4Fields, v5Fields } = props;
+    const { vm, quotaController, modelFields } = props;
     const { presetController } = vm;
     const draft = presetController.draftConfig.value;
     const dirtyFields = presetController.dirtyFields.value;
@@ -215,7 +212,7 @@ export function NovelAITab(props: {
         ? (draft.scheduler as string)
         : capabilities.defaultScheduler;
 
-    const familySchemaDraft: DrawingPresetData =
+    const effectiveModelDraft: DrawingPresetData =
         capabilities.locksStepsTo !== undefined && draft.v5Effort !== 'medium'
             ? { ...draft, v5Effort: 'medium' }
             : draft;
@@ -240,13 +237,6 @@ export function NovelAITab(props: {
             </div>
         </FormFieldView>
     ) : undefined;
-
-    const familySchemaCard =
-        capabilities.family === 'v3'
-            ? { id: 'novelai-v3-advanced', title: 'V3 专属参数', fields: v3Fields }
-            : capabilities.family === 'v5'
-              ? { id: 'novelai-v5-advanced', title: 'V5 专属参数', fields: v5Fields }
-              : { id: 'novelai-v4-advanced', title: 'V4 / V4.5 专属参数', fields: v4Fields };
 
     return (
         <ProviderTabLayout
@@ -276,13 +266,21 @@ export function NovelAITab(props: {
 
                 <SchemaFieldsView
                     fields={modelFields}
-                    model={draft}
+                    model={effectiveModelDraft}
                     dirtyFields={dirtyFields}
                     invalidFields={invalidFields}
                     onFieldChange={(key, val) => {
                         if (key === 'baseModel' || key === 'customModel') {
                             presetController.patchDraft(
                                 reconcileNovelAIDraftForModel(draft, { [key]: String(val || '') })
+                            );
+                            return;
+                        }
+                        if (key === 'v5Effort') {
+                            presetController.patchDraft(
+                                reconcileNovelAIDraftForModel(draft, {
+                                    v5Effort: val === 'medium' ? 'medium' : 'high',
+                                })
                             );
                             return;
                         }
@@ -369,24 +367,6 @@ export function NovelAITab(props: {
                     }
                 />
             </CardView>
-
-            <SchemaCard
-                schema={familySchemaCard}
-                model={familySchemaDraft}
-                dirtyFields={dirtyFields}
-                invalidFields={invalidFields}
-                onFieldChange={(key, val) => {
-                    if (key === 'v5Effort') {
-                        presetController.patchDraft(
-                            reconcileNovelAIDraftForModel(draft, {
-                                v5Effort: val === 'medium' ? 'medium' : 'high',
-                            })
-                        );
-                        return;
-                    }
-                    presetController.updateDraft(key, val);
-                }}
-            />
         </ProviderTabLayout>
     );
 }
@@ -419,8 +399,10 @@ export function createNovelAITabView() {
             samplerName: 'k_euler_ancestral',
             scheduler: 'karras',
             cfgRescale: 0,
+            qualityToggle: true,
+            ucPreset: 'heavy',
             variety: false,
-            promptPresetId: 'prompt_novelai_v45_heavy',
+            promptPresetId: '',
         }),
         validateRequired: (cfg) => {
             const missing: string[] = [];
@@ -468,35 +450,57 @@ export function createNovelAITabView() {
             },
         },
         {
-            key: 'promptPresetId',
-            label: '提示词预设',
-            type: 'select',
-            options: () => vm.promptPresetOptions.value,
+            key: 'qualityToggle',
+            label: '官方画质标签',
+            type: 'switch',
+            defaultValue: true,
             tooltip:
-                '选择生图时自动拼接的正负向提示词预设（或启用多预设随机轮询）；插件会原样保留并直接传递预设与正文中的 weight::tag:: 与 {}/[] 语法。',
-            invalidTooltip: (m) => `关联的提示词预设不存在或已失效 (ID: ${m.promptPresetId || ''})`,
+                '对应 NovelAI 请求体中的 qualityToggle（网页端 Add Quality Tags）。默认开启，由服务端按所选模型代际自动附加官方画质标签（如 V4.5 Full 为 very aesthetic, masterpiece, no text）。',
+            transform: {
+                toView: (v) => v !== false,
+                fromView: (v) => Boolean(v),
+            },
         },
-    ];
-
-    const varietyField: FieldSchema<DrawingPresetData> = {
-        key: 'variety',
-        label: '多样性增强 (Variety+)',
-        type: 'switch',
-        tooltip:
-            '按当前画幅分辨率动态计算 skip_cfg_above_sigma 阈值，在高噪阶段适当放宽 CFG 引导；可显著改善多画师串或复杂角色场景下的画面僵硬感（仅 V3 / V4 / V4.5 支持，V5 已移除此机制）。',
-    };
-
-    const v3Fields: FieldSchema<DrawingPresetData>[] = [
+        {
+            key: 'ucPreset',
+            label: '官方负向预设',
+            type: 'select',
+            defaultValue: 'heavy',
+            options: (m) => [...getNovelAIUcPresetsForModel(resolveNovelAIModelFromDraft(m))],
+            tooltip:
+                '对应 NovelAI 请求体中的 ucPreset（网页端 Undesired Content Preset），按模型代际自动适配选项并默认使用 Heavy。若所选第三方提示词预设已自带完整负向词且不希望叠加，可切换为「关闭 (None)」。',
+            transform: {
+                toView: (v, m) =>
+                    normalizeNovelAIUcPreset(
+                        v,
+                        resolveNovelAIModelFamily(resolveNovelAIModelFromDraft(m))
+                    ),
+                fromView: (v, m) =>
+                    normalizeNovelAIUcPreset(
+                        v,
+                        resolveNovelAIModelFamily(resolveNovelAIModelFromDraft(m))
+                    ) as NovelAIUcPreset,
+            },
+        },
+        {
+            key: 'variety',
+            label: '多样性增强 (Variety+)',
+            type: 'switch',
+            visibleWhen: (m) =>
+                resolveNovelAIModelCapabilities(resolveNovelAIModelFromDraft(m)).supportsVariety,
+            tooltip:
+                '按当前画幅分辨率动态计算 skip_cfg_above_sigma 阈值，在高噪阶段适当放宽 CFG 引导；可显著改善多画师串或复杂角色场景下的画面僵硬感（仅 V3 / V4 / V4.5 支持，V5 自动隐藏）。',
+        },
         {
             key: 'smeaMode',
             label: 'SMEA 采样增强',
             type: 'select',
             options: [...NOVELAI_SMEA_MODE_OPTIONS],
+            visibleWhen: (m) =>
+                resolveNovelAIModelCapabilities(resolveNovelAIModelFromDraft(m)).supportsSmea,
             tooltip:
                 '仅 V3 架构模型可用：在高分辨率生图时减少多肢体与构图畸变；选用 ddim_v3 时自动禁用。',
-            disabledWhen: (m) =>
-                resolveNovelAIModelFamily(resolveNovelAIModelFromDraft(m)) !== 'v3' ||
-                m.samplerName === 'ddim_v3',
+            disabledWhen: (m) => (m.samplerName || 'k_euler_ancestral') === 'ddim_v3',
             transform: {
                 toView: (v) => (v as string) || 'smea_dyn',
                 fromView: (v) => String(v),
@@ -506,15 +510,11 @@ export function createNovelAITabView() {
             key: 'decrisper',
             label: '焦黑抑制 (Decrisper)',
             type: 'switch',
+            visibleWhen: (m) =>
+                resolveNovelAIModelCapabilities(resolveNovelAIModelFromDraft(m)).supportsDecrisper,
             tooltip:
-                '高频噪点平滑技术。通过衰减极端像素极值，有效消除高对比度边缘产生的焦黑噪点与过锐化伪影。',
+                '仅 V3 架构模型可用：高频噪点平滑技术，通过衰减极端像素极值消除高对比度边缘产生的焦黑噪点与过锐化伪影。',
         },
-        varietyField,
-    ];
-
-    const v4Fields: FieldSchema<DrawingPresetData>[] = [varietyField];
-
-    const v5Fields: FieldSchema<DrawingPresetData>[] = [
         {
             key: 'v5Effort',
             label: '推理档位 (Effort)',
@@ -533,8 +533,20 @@ export function createNovelAITabView() {
             key: 'straightAlpha',
             label: '透明背景 (Straight Alpha)',
             type: 'switch',
+            visibleWhen: (m) =>
+                resolveNovelAIModelCapabilities(resolveNovelAIModelFromDraft(m))
+                    .supportsStraightAlpha,
             tooltip:
-                'V5 原生透明通道输出（straight_alpha: true 并同步附加透明背景提示标识），适合立绘与去背景素材直出。',
+                '仅 V5 架构模型可用：原生透明通道输出（straight_alpha: true 并同步附加透明背景提示标识），适合立绘与去背景素材直出。',
+        },
+        {
+            key: 'promptPresetId',
+            label: '提示词预设',
+            type: 'select',
+            options: () => vm.promptPresetOptions.value,
+            tooltip:
+                '选择生图时自动拼接的正负向提示词预设（或启用多预设随机轮询）；插件会原样保留并直接传递预设与正文中的 weight::tag:: 与 {}/[] 语法。',
+            invalidTooltip: (m) => `关联的提示词预设不存在或已失效 (ID: ${m.promptPresetId || ''})`,
         },
     ];
 
@@ -554,9 +566,6 @@ export function createNovelAITabView() {
                     vm={vm}
                     quotaController={quotaController}
                     modelFields={modelFields}
-                    v3Fields={v3Fields}
-                    v4Fields={v4Fields}
-                    v5Fields={v5Fields}
                 />
             );
         },

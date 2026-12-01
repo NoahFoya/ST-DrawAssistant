@@ -21,6 +21,7 @@ import {
     revokeBlobObjectUrl,
 } from '../../util/browser-io';
 import { DEFAULT_LORA_WEIGHTS } from '../../domain/lora/lora-syntax';
+import { formatNovelAIUcPresetLabel } from '../../domain';
 import { logger } from '../../util/logger';
 
 export interface ImageInfoModalOpenOptions {
@@ -95,6 +96,8 @@ const KNOWN_REUSABLE_META_KEYS = new Set([
     'hiresScale',
     'hiresSteps',
     'hiresDenoise',
+    'qualityToggle',
+    'ucPreset',
     'cfgRescale',
     'smeaMode',
     'decrisper',
@@ -489,6 +492,20 @@ export class ImageInfoModal implements Disposable {
         }
         pushIfPresent(extEntries, '高清修复步数', metadata.hiresSteps);
         pushIfPresent(extEntries, '高清修复重绘幅度', metadata.hiresDenoise);
+        if (typeof metadata.qualityToggle === 'boolean') {
+            extEntries.push({
+                label: '官方画质标签',
+                value: metadata.qualityToggle ? '开启' : '关闭',
+                copyValue: String(metadata.qualityToggle),
+            });
+        }
+        if (hasDisplayValue(metadata.ucPreset)) {
+            const rawUcPreset = String(metadata.ucPreset);
+            pushIfPresent(extEntries, '官方负向预设', rawUcPreset, {
+                display: formatNovelAIUcPresetLabel(rawUcPreset),
+                copyValue: rawUcPreset,
+            });
+        }
         pushIfPresent(extEntries, 'CFG 重缩放', metadata.cfgRescale);
         if (hasDisplayValue(metadata.smeaMode)) {
             const rawSmea = String(metadata.smeaMode);
