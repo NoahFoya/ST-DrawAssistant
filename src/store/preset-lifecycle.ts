@@ -75,7 +75,6 @@ export const GENERAL_RESET_SCALAR_KEYS = [
     'saveToServer',
     'imageQuality',
     'autoGenerate',
-    'cleanPrompt',
     'cleanPromptPunctuation',
     'normalizeChinesePunctuation',
     'thinkingDisplayMode',
@@ -311,7 +310,6 @@ function mergePresetListByName<T>(
                     ...structuredClone(off),
                     id: nextId,
                     data: transformedData,
-                    createdAt: off.createdAt ?? now,
                     updatedAt: now,
                 };
                 indexById.set(nextId, nextList.length);
@@ -622,95 +620,92 @@ function planOfficialPresetSync(
 }
 
 export class PresetLifecycle {
+    private inflightInitializePromise: Promise<void> | null = null;
+
     public constructor(
         private readonly repo: SettingsRepository,
         private readonly presets: PresetRepository
     ) {}
 
     public async initializeFromHost(loaderOptions?: LoadStaticPresetsOptions): Promise<void> {
-        const hostContext = getHostContext();
-        const rawSettings = hostContext?.extensionSettings?.[SettingsRepository.EXTENSION_NAME] as
-            | Record<string, unknown>
-            | undefined;
-
-        if (rawSettings && typeof rawSettings === 'object') {
-            this.repo.replaceRaw(deepMerge(this.repo.getRaw(), rawSettings));
+        if (this.inflightInitializePromise) {
+            return this.inflightInitializePromise;
         }
 
-        this.repo.restoreLocalSecrets();
-        this.repo.setHasInitializedFromHost(true);
+        const task = (async (): Promise<void> => {
+            const hostContext = getHostContext();
+            const rawSettings = hostContext?.extensionSettings?.[SettingsRepository.EXTENSION_NAME] as
+                | Record<string, unknown>
+                | undefined;
 
-        const current = this.repo.getRaw();
-        if (!current.isInitialized) {
-            try {
-                const officialPresets = await loadOfficialStaticPresets(loaderOptions);
-                const mergedPresets = mergeEmptyPresetCategories(current.presets, officialPresets);
-
-                const resolvedThemePreset =
-                    current.activeThemePresetId || mergedPresets.themes[0]?.id || '';
-
-                const next: DrawAssistantSettings = {
-                    ...current,
-                    isInitialized: true,
-                    activeThemePresetId: resolvedThemePreset,
-                    presets: mergedPresets,
-                };
-                this.presets.reconcileActivePresetPointers(next);
-                this.repo.replaceRaw(next, { forceAllSlices: true });
-                this.repo.saveToHost();
-                eventBus.emit('settings:updated', {
-                    keys: [
-                        'isInitialized',
-                        'presets',
-                        'activeThemePresetId',
-                        'promptInjection',
-                        'materialConfig',
-                        'providers',
-                    ],
-                });
-            } catch (err) {
-                logger.error('[SettingsStore] 初始化加载默认静态预设失败:', err);
-                throw err;
+            if (rawSettings && typeof rawSettings === 'object') {
+                this.repo.replaceRaw(deepMerge(this.repo.getRaw(), rawSettings));
             }
-        } else if (this.presets.reconcileActivePresetPointers()) {
-            this.repo.saveToHost();
-            eventBus.emit('settings:updated', {
-                keys: [
-                    'activeThemePresetId',
-                    'promptInjection',
-                    'materialConfig',
-                    'providers',
-                ],
-            });
+
+            this.repo.restoreLocalSecrets();
+
+            const current = this.repo.getRaw();
+            if (!current.isInitialized) {
+                try {
+                    const officialPresets = await loadOfficialStaticPresets(loaderOptions);
+                    // await 期间可能有异步状态变更，回到最新的仓库快照执行合并
+                    const latest = this.repo.getRaw();
+                    const mergedPresets = mergeEmptyPresetCategories(
+                        latest.presets,
+                        officialPresets
+                    );
+
+                    const resolvedThemePreset =
+                        latest.activeThemePresetId || mergedPresets.themes[0]?.id || '';
+
+                    const next: DrawAssistantSettings = {
+                        ...latest,
+                        isInitialized: true,
+                        activeThemePresetId: resolvedThemePreset,
+                        presets: mergedPresets,
+                    };
+                    this.presets.reconcileActivePresetPointers(next);
+                    this.repo.setHasInitializedFromHost(true);
+                    this.repo.replaceRaw(next, { forceAllSlices: true });
+                    this.repo.saveToHost();
+                    eventBus.emit('settings:updated', {
+                        keys: [
+                            'isInitialized',
+                            'presets',
+                            'activeThemePresetId',
+                            'promptInjection',
+                            'materialConfig',
+                            'providers',
+                        ],
+                    });
+                } catch (err) {
+                    logger.error('[SettingsStore] 初始化加载默认静态预设失败:', err);
+                    throw err;
+                }
+            } else {
+                this.repo.setHasInitializedFromHost(true);
+                if (this.presets.reconcileActivePresetPointers()) {
+                    this.repo.saveToHost();
+                    eventBus.emit('settings:updated', {
+                        keys: [
+                            'activeThemePresetId',
+                            'promptInjection',
+                            'materialConfig',
+                            'providers',
+                        ],
+                    });
+                }
+            }
+        })();
+
+        this.inflightInitializePromise = task;
+        try {
+            await task;
+        } finally {
+            if (this.inflightInitializePromise === task) {
+                this.inflightInitializePromise = null;
+            }
         }
-    }
-
-    public async importOfficialPresets(loaderOptions?: LoadStaticPresetsOptions): Promise<void> {
-        const officialPresets = await loadOfficialStaticPresets(loaderOptions);
-        const current = this.repo.getRaw();
-        const prevThemePreset = current.activeThemePresetId;
-        const resolvedThemePreset = prevThemePreset || officialPresets.themes[0]?.id || '';
-
-        const next: DrawAssistantSettings = {
-            ...current,
-            isInitialized: true,
-            activeThemePresetId: resolvedThemePreset,
-            presets: officialPresets,
-        };
-        const reconciled = this.presets.reconcileActivePresetPointers(next);
-        this.repo.replaceRaw(next);
-        const updateKeys = ['presets', 'isInitialized'];
-        if (reconciled || resolvedThemePreset !== prevThemePreset) {
-            updateKeys.push(
-                'activeThemePresetId',
-                'promptInjection',
-                'materialConfig',
-                'providers'
-            );
-        }
-
-        eventBus.emit('settings:updated', { keys: updateKeys });
-        this.repo.saveToHost();
     }
 
     public exportSettings(includeSecrets = false): string {
@@ -793,6 +788,7 @@ export class PresetLifecycle {
 
             if (parsed.providers && typeof parsed.providers === 'object') {
                 for (const [pKey, pCfg] of Object.entries(parsed.providers)) {
+                    if (FORBIDDEN_MERGE_KEYS.has(pKey)) continue;
                     if (pCfg && typeof pCfg === 'object') {
                         const localCfg = this.repo.getProviderConfig<Record<string, unknown>>(
                             pKey as ProviderType
@@ -819,7 +815,10 @@ export class PresetLifecycle {
 
             const patchKeys = new Set<string>(Object.keys(parsed));
             const next = deepMerge(current, parsed);
-            if (next.isInitialized && this.presets.reconcileActivePresetPointers(next)) {
+            if (
+                (next.isInitialized || 'presets' in parsed) &&
+                this.presets.reconcileActivePresetPointers(next)
+            ) {
                 patchKeys.add('activeThemePresetId');
                 patchKeys.add('promptInjection');
                 patchKeys.add('materialConfig');
@@ -1421,23 +1420,5 @@ export class PresetLifecycle {
         }
 
         return removedCount;
-    }
-
-    public async resetToDefaults(loaderOptions?: LoadStaticPresetsOptions): Promise<void> {
-        const officialPresets = await loadOfficialStaticPresets(loaderOptions);
-        const baseDefaults = buildDefaultSettings();
-        const next: DrawAssistantSettings = {
-            ...baseDefaults,
-            isInitialized: true,
-            activeThemePresetId: officialPresets.themes[0]?.id || '',
-            presets: officialPresets,
-        };
-        this.presets.reconcileActivePresetPointers(next);
-        this.repo.replaceRaw(next, { forceAllSlices: true });
-        this.repo.saveToHost(true);
-        eventBus.emit('settings:updated', {
-            isReset: true,
-            keys: Object.keys(next),
-        });
     }
 }

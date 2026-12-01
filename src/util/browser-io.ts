@@ -6,7 +6,7 @@
  * 与浏览器端文本 / JSON / 图像文件下载（按真实二进制格式匹配扩展名并延迟回收临时 Object URL）。
  */
 
-import { detectImageMimeFromHeader } from './image-metadata';
+import { detectImageMimeFromBytes, detectImageMimeFromHeader } from './image-metadata';
 
 /**
  * 复制文本至系统剪贴板。
@@ -207,11 +207,48 @@ export async function downloadImageAsset(options: DownloadImageAssetOptions): Pr
 }
 
 /**
+ * 通过二进制文件头魔数验证本地上传的图像文件真实性，防止伪装扩展名或伪造 MIME 的文本/脚本文件混入。
+ */
+export async function verifyUploadedImageFile(file: Blob): Promise<boolean> {
+    if (!file || file.size === 0) {
+        return false;
+    }
+    if (typeof file.slice === 'function' && typeof file.arrayBuffer === 'function') {
+        try {
+            const headBuffer = await file.slice(0, 256).arrayBuffer();
+            const header = new Uint8Array(headBuffer);
+            if (detectImageMimeFromBytes(header)) {
+                return true;
+            }
+            if (file.type === 'image/svg+xml') {
+                const headText = new TextDecoder('utf-8').decode(header).trimStart().toLowerCase();
+                return headText.startsWith('<svg') || (headText.startsWith('<?xml') && headText.includes('<svg'));
+            }
+            return false;
+        } catch {
+            // 部分测试 mock 环境不支持 slice/arrayBuffer 时降级校验 MIME 声明
+        }
+    }
+    return typeof file.type === 'string' && file.type.startsWith('image/');
+}
+
+/**
  * 将图像 Blob 转换为 PNG Blob（浏览器 ClipboardItem 通用要求 image/png）。
  */
 async function convertBlobToPng(blob: Blob): Promise<Blob> {
     if (blob.type === 'image/png') {
-        return blob;
+        if (typeof blob.slice === 'function' && typeof blob.arrayBuffer === 'function') {
+            try {
+                const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+                if (detectImageMimeFromBytes(header) === 'image/png') {
+                    return blob;
+                }
+            } catch {
+                return blob;
+            }
+        } else {
+            return blob;
+        }
     }
     const url = URL.createObjectURL(blob);
     try {

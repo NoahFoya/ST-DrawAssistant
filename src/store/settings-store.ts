@@ -35,7 +35,7 @@ import type {
     ProviderServiceSwitchResult,
 } from '../domain';
 import { SettingsRepository, type SettingsSignals } from './settings-repository';
-import { PresetRepository, resolveDrawingPresetFromPorts } from './preset-repository';
+import { PresetRepository } from './preset-repository';
 import { PresetLifecycle, ALL_OFFICIAL_SYNC_CATEGORIES } from './preset-lifecycle';
 import type { LoadStaticPresetsOptions } from './static-preset-loader';
 export type { SettingsSignals };
@@ -180,7 +180,6 @@ export interface DrawAssistantSettings {
     saveToServer: boolean;
     imageQuality: ImageStorageQuality;
     autoGenerate: boolean;
-    cleanPrompt: boolean;
     cleanPromptPunctuation: boolean;
     normalizeChinesePunctuation: boolean;
     thinkingDisplayMode: ThinkingDisplayMode;
@@ -241,7 +240,7 @@ export interface DrawAssistantSettings {
 /**
  * 插件配置状态中心门面类。
  * 内部职责拆分至 `SettingsRepository`、`PresetRepository` 与 `PresetLifecycle`，
- * 并保持对外公共 API 与持久化存储格式 100% 向后兼容。
+ * 并提供统一细粒度 `signals`、预设管理与宿主持久化读写接口。
  */
 export class SettingsStore {
     /** 插件标识，与 manifest.json 一致 */
@@ -266,10 +265,6 @@ export class SettingsStore {
 
     public initializeFromHost(loaderOptions?: LoadStaticPresetsOptions): Promise<void> {
         return this.lifecycle.initializeFromHost(loaderOptions);
-    }
-
-    public importOfficialPresets(loaderOptions?: LoadStaticPresetsOptions): Promise<void> {
-        return this.lifecycle.importOfficialPresets(loaderOptions);
     }
 
     public getSettings(): Readonly<DrawAssistantSettings> {
@@ -333,26 +328,6 @@ export class SettingsStore {
         provider: ProviderType,
         options: ResolveDrawingPresetOptions = {}
     ): { presetId?: string; presetName?: string; preset?: T } {
-        if (!this.presetRepo) {
-            return resolveDrawingPresetFromPorts<T>(
-                {
-                    getProviderConfig: (p) =>
-                        this.getProviderConfig<{ activeDrawingPresetId?: string }>(p),
-                    getPreset: <U = Record<string, unknown>>(
-                        category: PresetCategory,
-                        id: string,
-                        providerType?: string
-                    ) =>
-                        typeof this.getPreset === 'function'
-                            ? this.getPreset<U>(category, id, providerType)
-                            : this.getPresets<U>(category, providerType).find(
-                                  (item) => item.id === id
-                              ),
-                },
-                provider,
-                options
-            );
-        }
         return this.presetRepo.resolveDrawingPreset<T>(provider, options);
     }
 

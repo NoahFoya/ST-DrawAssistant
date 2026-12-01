@@ -86,16 +86,22 @@ export class HostEventBridge implements Disposable {
         const eventTypes = hostContext.eventTypes || {};
 
         const listen = (eventType: string, handler: (...args: unknown[]) => void) => {
-            eventSource.on(eventType, handler);
+            const guardedHandler = (...args: unknown[]) => {
+                if (this.isDisposed || this.generation !== bindGen) {
+                    return;
+                }
+                return handler(...args);
+            };
+            eventSource.on(eventType, guardedHandler);
             this.cleanups.push(() => {
                 const source = eventSource as {
                     off?: (t: string, h: (...args: unknown[]) => void) => void;
                     removeListener?: (t: string, h: (...args: unknown[]) => void) => void;
                 };
                 if (typeof source.off === 'function') {
-                    source.off(eventType, handler);
+                    source.off(eventType, guardedHandler);
                 } else if (typeof source.removeListener === 'function') {
-                    source.removeListener(eventType, handler);
+                    source.removeListener(eventType, guardedHandler);
                 }
             });
         };
@@ -235,11 +241,17 @@ export class HostEventBridge implements Disposable {
             callbacks.onMoreMessagesLoaded?.();
         });
 
-        for (const readyEvt of [
-            eventTypes.APP_INITIALIZED || 'app_initialized',
-            eventTypes.APP_READY || 'app_ready',
-        ]) {
+        let appReadyFired = false;
+        const readyEvents = Array.from(
+            new Set([
+                eventTypes.APP_INITIALIZED || 'app_initialized',
+                eventTypes.APP_READY || 'app_ready',
+            ])
+        );
+        for (const readyEvt of readyEvents) {
             listen(readyEvt, () => {
+                if (appReadyFired) return;
+                appReadyFired = true;
                 callbacks.onAppReady?.();
             });
         }

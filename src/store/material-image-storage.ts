@@ -13,18 +13,10 @@ import localforage from 'localforage';
 import { blobToBase64, dataUrlToBlob } from '../util/http-client';
 import { compressMaterialAvatar } from '../util/image-compress';
 import { logger } from '../util/logger';
+import { isQuotaExceededError } from '../util/object-safety';
 
 /** 预设导出 JSON 中携带内嵌压缩预览图的数据字段名 */
 export const EMBEDDED_AVATAR_FIELD = '_embeddedAvatarDataUrl' as const;
-
-function isQuotaExceededError(err: unknown): boolean {
-    if (!err || !(err instanceof Error)) return false;
-    return (
-        err.name === 'QuotaExceededError' ||
-        err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-        /quota\s*exceeded|exceeded.*quota/i.test(err.message || '')
-    );
-}
 
 /**
  * 素材预览图存储管理器。

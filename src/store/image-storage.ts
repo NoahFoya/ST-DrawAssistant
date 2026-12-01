@@ -17,6 +17,7 @@ import localforage from 'localforage';
 import type { ImageStorageService, StoredImageRecord, ImageQueryOptions } from '@types';
 import { logger } from '../util/logger';
 import { eventBus } from '../util/event-bus';
+import { isQuotaExceededError } from '../util/object-safety';
 import { urlPool } from './url-pool';
 
 /** 浏览器存储配额统计估值 */
@@ -29,20 +30,6 @@ export interface StorageEstimateInfo {
     readonly usagePercent: number;
 }
 
-function isQuotaExceededError(err: unknown): boolean {
-    if (!err) return false;
-    if (err instanceof Error) {
-        const name = err.name || '';
-        const msg = err.message || '';
-        return (
-            name === 'QuotaExceededError' ||
-            name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-            /quota\s*exceeded|exceeded.*quota/i.test(msg)
-        );
-    }
-    return false;
-}
-
 const QUOTA_ERROR_MESSAGE =
     '浏览器本地存储配额已满（QuotaExceededError），请前往「本地图库」清理旧图片，或在「插件设置」中开启图片压缩存储';
 
@@ -53,6 +40,7 @@ export class ImageStorage implements ImageStorageService {
     private readonly _metaStore: LocalForage;
     private readonly _blobStore: LocalForage;
     private readonly _recordQueues = new Map<string, Promise<unknown>>();
+    private _clearingPromise: Promise<unknown> | null = null;
 
     public constructor() {
         this._metaStore = localforage.createInstance({
@@ -68,15 +56,18 @@ export class ImageStorage implements ImageStorageService {
         });
     }
 
-    /** 按 imageId 串行化元数据变更与删除操作，避免并发读-改-写互相覆盖 */
+    /** 按 imageId 串行化元数据变更与删除操作，并与清库屏障有序协调，避免并发读写互相覆盖或遗留脏记录 */
     private _enqueueRecordMutation<T>(imageId: string, task: () => Promise<T>): Promise<T> {
         const prev = this._recordQueues.get(imageId) ?? Promise.resolve();
-        const run = prev.catch(() => undefined).then(task);
-        const tracked = run.finally(() => {
-            if (this._recordQueues.get(imageId) === tracked) {
-                this._recordQueues.delete(imageId);
-            }
-        });
+        const clearBarrier = this._clearingPromise;
+        const run = Promise.allSettled([prev, clearBarrier]).then(() => task());
+        const tracked = run
+            .catch(() => undefined)
+            .finally(() => {
+                if (this._recordQueues.get(imageId) === tracked) {
+                    this._recordQueues.delete(imageId);
+                }
+            });
         this._recordQueues.set(imageId, tracked);
         return run;
     }
@@ -94,17 +85,19 @@ export class ImageStorage implements ImageStorageService {
             throw new Error('拒绝保存空图像数据 (0 字节)');
         }
 
-        try {
-            await this._blobStore.setItem(record.imageId, blob);
-            await this._metaStore.setItem(record.imageId, record);
-        } catch (err) {
-            await this._metaStore.removeItem(record.imageId).catch(() => {});
-            await this._blobStore.removeItem(record.imageId).catch(() => {});
-            if (isQuotaExceededError(err)) {
-                throw new Error(QUOTA_ERROR_MESSAGE);
+        return this._enqueueRecordMutation(record.imageId, async () => {
+            try {
+                await this._blobStore.setItem(record.imageId, blob);
+                await this._metaStore.setItem(record.imageId, record);
+            } catch (err) {
+                await this._metaStore.removeItem(record.imageId).catch(() => {});
+                await this._blobStore.removeItem(record.imageId).catch(() => {});
+                if (isQuotaExceededError(err)) {
+                    throw new Error(QUOTA_ERROR_MESSAGE);
+                }
+                throw err;
             }
-            throw err;
-        }
+        });
     }
 
     /**
@@ -215,16 +208,33 @@ export class ImageStorage implements ImageStorageService {
      * @returns 清理的图像记录总数
      */
     public async clearAllImages(): Promise<number> {
-        const imageIds = await this._metaStore.keys().catch(() => [] as string[]);
+        const prevClear = this._clearingPromise;
+        const pendingMutations = Array.from(this._recordQueues.values());
+        const clearTask = (async (): Promise<number> => {
+            await Promise.allSettled([prevClear, ...pendingMutations]);
+            const imageIds =
+                typeof this._metaStore.keys === 'function'
+                    ? await this._metaStore.keys().catch(() => [] as string[])
+                    : ([] as string[]);
+            try {
+                await Promise.all([this._metaStore.clear(), this._blobStore.clear()]);
+            } finally {
+                urlPool.revokeAll();
+            }
+            for (const imageId of imageIds) {
+                eventBus.emit('image:deleted', { imageId });
+            }
+            return imageIds.length;
+        })();
+
+        this._clearingPromise = clearTask;
         try {
-            await Promise.all([this._metaStore.clear(), this._blobStore.clear()]);
+            return await clearTask;
         } finally {
-            urlPool.revokeAll();
+            if (this._clearingPromise === clearTask) {
+                this._clearingPromise = null;
+            }
         }
-        for (const imageId of imageIds) {
-            eventBus.emit('image:deleted', { imageId });
-        }
-        return imageIds.length;
     }
 
     /**

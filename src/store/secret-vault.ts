@@ -9,6 +9,7 @@
  */
 
 import { logger } from '../util/logger';
+import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
 import { browserStorage } from '../util/storage-port';
 
 /** 浏览器本地隔离存储键名 */
@@ -16,12 +17,6 @@ export const LOCAL_SECRETS_KEY = 'st_da_local_secrets';
 
 /** 敏感凭据字段名匹配规则 */
 export const SECRET_FIELD_PATTERN = /^(?:apiKey|secret|token|password)$/i;
-
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-function isPlainRecord(item: unknown): item is Record<string, unknown> {
-    return Boolean(item) && typeof item === 'object' && !Array.isArray(item);
-}
 
 /**
  * 递归复制对象，并将命中敏感字段名的字符串值置空。
@@ -33,12 +28,12 @@ export function stripSecretsDeep<T>(value: T, pattern: RegExp = SECRET_FIELD_PAT
     if (Array.isArray(value)) {
         return value.map((item) => stripSecretsDeep(item, pattern)) as unknown as T;
     }
-    if (!isPlainRecord(value)) {
+    if (!isPlainObject(value)) {
         return value;
     }
     const result: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(value)) {
-        if (FORBIDDEN_KEYS.has(key)) continue;
+        if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
         result[key] =
             pattern.test(key) && typeof val === 'string' ? '' : stripSecretsDeep(val, pattern);
     }
@@ -50,12 +45,12 @@ export function collectSecretsDeep(
     value: unknown,
     pattern: RegExp = SECRET_FIELD_PATTERN
 ): Record<string, unknown> | undefined {
-    if (!isPlainRecord(value)) {
+    if (!isPlainObject(value)) {
         return undefined;
     }
     const result: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(value)) {
-        if (FORBIDDEN_KEYS.has(key)) continue;
+        if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
         if (pattern.test(key) && typeof val === 'string') {
             if (val.trim()) result[key] = val;
         } else {
@@ -72,10 +67,10 @@ export function restoreSecretsDeep(
     secrets: Record<string, unknown>
 ): void {
     for (const [key, val] of Object.entries(secrets)) {
-        if (FORBIDDEN_KEYS.has(key)) continue;
-        if (isPlainRecord(val)) {
+        if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
+        if (isPlainObject(val)) {
             const node = target[key];
-            if (isPlainRecord(node)) {
+            if (isPlainObject(node)) {
                 restoreSecretsDeep(node, val);
             }
         } else {
@@ -91,12 +86,12 @@ export function preserveBlankSecretsDeep(
     pattern: RegExp = SECRET_FIELD_PATTERN
 ): void {
     for (const [key, val] of Object.entries(incoming)) {
-        if (FORBIDDEN_KEYS.has(key)) continue;
+        if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
         if (pattern.test(key)) {
             if (val === '' && typeof local[key] === 'string' && local[key]) {
                 incoming[key] = local[key];
             }
-        } else if (isPlainRecord(val) && isPlainRecord(local[key])) {
+        } else if (isPlainObject(val) && isPlainObject(local[key])) {
             preserveBlankSecretsDeep(val, local[key] as Record<string, unknown>, pattern);
         }
     }
@@ -107,17 +102,17 @@ export function restoreProviderSecretsFromStorage(
     providers: unknown,
     storageKey = LOCAL_SECRETS_KEY
 ): void {
-    if (!isPlainRecord(providers)) return;
+    if (!isPlainObject(providers)) return;
     try {
         const raw = browserStorage.getItem(storageKey);
         if (!raw) return;
         const secrets = JSON.parse(raw) as Record<string, Record<string, unknown>>;
         if (secrets && typeof secrets === 'object') {
             for (const [pKey, secObj] of Object.entries(secrets)) {
-                if (FORBIDDEN_KEYS.has(pKey)) continue;
-                if (isPlainRecord(secObj)) {
+                if (FORBIDDEN_MERGE_KEYS.has(pKey)) continue;
+                if (isPlainObject(secObj)) {
                     const provider = providers[pKey];
-                    if (isPlainRecord(provider)) {
+                    if (isPlainObject(provider)) {
                         restoreSecretsDeep(provider, secObj);
                     }
                 }
@@ -133,11 +128,11 @@ export function persistProviderSecretsToStorage(
     providers: unknown,
     storageKey = LOCAL_SECRETS_KEY
 ): void {
-    if (!isPlainRecord(providers)) return;
+    if (!isPlainObject(providers)) return;
     try {
         const secrets: Record<string, Record<string, unknown>> = {};
         for (const [pKey, pCfg] of Object.entries(providers)) {
-            if (FORBIDDEN_KEYS.has(pKey)) continue;
+            if (FORBIDDEN_MERGE_KEYS.has(pKey)) continue;
             const collected = collectSecretsDeep(pCfg, SECRET_FIELD_PATTERN);
             if (collected) secrets[pKey] = collected;
         }
