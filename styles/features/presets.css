@@ -1,0 +1,483 @@
+/**
+ * 统一预设管理选项卡专用样式 (PresetsManager)。
+ * 涵盖：双子标签页骨架、筛选与搜索工具条、批量操作栏与 13 类预设列表行。
+ */
+
+.da-presets-view-container {
+    display: flex;
+    flex-direction: column;
+    gap: var(--da-space-card-gap, 14px);
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.da-presets-summary-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.da-presets-filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.da-presets-filter-select {
+    flex: 0 1 180px;
+    min-width: 145px;
+}
+
+.da-presets-filter-select--provider {
+    flex: 0 1 165px;
+    min-width: 135px;
+}
+
+.da-presets-filter-select .da-select {
+    width: 100%;
+    max-width: none;
+}
+
+.da-presets-search-input {
+    flex: 1 1 200px;
+    min-width: 160px;
+}
+
+.da-presets-search-input .da-input-wrapper,
+.da-presets-search-input .da-input {
+    width: 100%;
+    max-width: none;
+}
+
+.da-presets-action-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--da-separator, var(--da-border-color));
+}
+
+.da-presets-action-bar__left,
+.da-presets-action-bar__right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.da-presets-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.da-presets-empty {
+    padding: 28px 16px;
+    text-align: center;
+    font-size: var(--da-font-size-sm, 13px);
+    color: var(--da-text-muted);
+    background: var(--da-bg-surface-subtle, rgba(255, 255, 255, 0.02));
+    border: 1px dashed var(--da-border-color);
+    border-radius: var(--da-radius-md, 10px);
+}
+
+.da-presets-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: var(--da-radius-md, 8px);
+    background: var(--da-bg-secondary);
+    border: 1px solid var(--da-border-subtle, var(--da-border-color));
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+.da-presets-row:hover {
+    border-color: var(--da-border-highlight);
+    background: var(--da-bg-card-hover);
+}
+
+.da-presets-row.is-active {
+    border-color: rgba(var(--da-accent-rgb), 0.42);
+}
+
+.da-presets-row.is-selected {
+    background: rgba(var(--da-accent-rgb), 0.08);
+    border-color: rgba(var(--da-accent-rgb), 0.5);
+}
+
+.da-presets-row__check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 5px;
+    margin: -4px 0 -4px -5px;
+    border-radius: var(--da-radius-sm, 6px);
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: background-color 0.14s ease;
+}
+
+.da-presets-row__check:hover {
+    background-color: var(--da-bg-hover);
+}
+
+.da-presets-row__main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.da-presets-row__title-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.da-presets-row__cat-pill,
+.da-presets-row__prov-pill {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: var(--da-radius-pill, 999px);
+    border: 1px solid var(--da-border-color);
+    line-height: 1.45;
+}
+
+.da-presets-row__cat-pill {
+    background: var(--da-bg-input);
+    color: var(--da-text-secondary);
+}
+
+.da-presets-row__prov-pill {
+    background: rgba(var(--da-accent-rgb), 0.12);
+    border-color: rgba(var(--da-accent-rgb), 0.3);
+    color: var(--da-accent-color);
+}
+
+.da-presets-row__name {
+    font-size: var(--da-font-size-sm, 13px);
+    font-weight: 600;
+    color: var(--da-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+}
+
+.da-presets-row__meta {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--da-text-muted);
+    min-width: 0;
+}
+
+.da-presets-row__desc,
+.da-presets-row__id {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.da-presets-row__date {
+    flex-shrink: 0;
+}
+
+.da-presets-row__actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    flex-shrink: 0;
+}
+
+.da-presets-more-btn.is-open {
+    background: var(--da-bg-hover);
+    color: var(--da-accent-color);
+    border-color: var(--da-border-highlight);
+}
+
+@media (max-width: 640px) {
+    .da-presets-row {
+        flex-wrap: wrap;
+        align-items: flex-start;
+    }
+
+    .da-presets-row__main {
+        flex: 1 1 calc(100% - 40px);
+    }
+
+    .da-presets-row__actions {
+        width: 100%;
+        padding-left: 33px;
+        justify-content: flex-end;
+    }
+}
+
+/* 2. 内置预设库管理卡片 (.da-sync-card / .da-static-preset-*) */
+.da-sync-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: var(--da-radius-md, 10px);
+    background: var(--da-bg-card);
+    border: 1px solid var(--da-border-color);
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+.da-sync-card__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.da-sync-card__title-wrap {
+    flex: 1;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.da-sync-card__title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--da-text-primary);
+}
+
+.da-sync-card__desc {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--da-text-secondary);
+}
+
+.da-sync-card__badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: var(--da-radius-pill, 999px);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--da-text-secondary);
+    background: var(--da-bg-input);
+    border: 1px solid var(--da-border-color);
+    white-space: nowrap;
+}
+
+.da-sync-card__badge--pending {
+    color: var(--da-accent-color);
+    background: rgba(var(--da-accent-rgb), 0.14);
+    border-color: rgba(var(--da-accent-rgb), 0.35);
+}
+
+.da-sync-card__badge--ok {
+    color: var(--da-color-success);
+    background: rgba(var(--da-color-success-rgb, 34, 197, 94), 0.12);
+    border-color: rgba(var(--da-color-success-rgb, 34, 197, 94), 0.32);
+}
+
+.da-sync-card__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.da-sync-card__hint {
+    font-size: 12px;
+    color: var(--da-text-secondary);
+}
+
+.da-static-preset-toolbar {
+    margin-top: 2px;
+}
+
+.da-static-preset-categories {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.da-static-preset-group {
+    border: 1px solid var(--da-border-color);
+    border-radius: var(--da-radius-md, 8px);
+    background: var(--da-bg-secondary);
+    overflow: hidden;
+}
+
+.da-static-preset-group__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.15s ease;
+    flex-wrap: wrap;
+}
+
+.da-static-preset-group__header:hover {
+    background: var(--da-bg-hover);
+}
+
+.da-static-preset-group__left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.da-static-preset-chevron {
+    display: inline-flex;
+    align-items: center;
+    color: var(--da-text-muted);
+    transition: transform 0.15s ease;
+    flex-shrink: 0;
+}
+
+.da-static-preset-chevron.is-expanded {
+    transform: rotate(90deg);
+}
+
+.da-static-preset-group__title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--da-text-primary);
+}
+
+.da-static-preset-group__count {
+    font-size: 11.5px;
+    color: var(--da-text-muted);
+    white-space: nowrap;
+}
+
+.da-static-preset-group__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+
+.da-static-preset-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px 8px;
+    border-top: 1px solid var(--da-border-color);
+}
+
+.da-static-preset-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: var(--da-radius-input, 6px);
+    background: var(--da-bg-input);
+    border: 1px solid transparent;
+    min-width: 0;
+}
+
+.da-static-preset-row.is-unloaded {
+    opacity: 0.78;
+}
+
+.da-static-preset-row__info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.da-static-preset-row__title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.da-static-preset-row__bucket {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: var(--da-radius-pill, 999px);
+    background: var(--da-bg-secondary);
+    border: 1px solid var(--da-border-color);
+    color: var(--da-text-secondary);
+}
+
+.da-static-preset-row__name {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--da-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.da-static-preset-row__desc {
+    font-size: 11.5px;
+    color: var(--da-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.da-static-preset-row__action {
+    flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+    .da-presets-filter-select,
+    .da-presets-filter-select--provider,
+    .da-presets-search-input {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .da-presets-action-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .da-presets-action-bar__left,
+    .da-presets-action-bar__right {
+        width: 100%;
+    }
+
+    .da-static-preset-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+
+    .da-static-preset-row__action {
+        align-self: flex-end;
+    }
+}

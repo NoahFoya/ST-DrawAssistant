@@ -22,6 +22,7 @@ import type {
     MaterialFormatPresetData,
     PromptChannelPresetData,
 } from '@types';
+import { readStaticConfigText, resolveStaticConfigUrl } from './static-config-reader';
 
 /**
  * 默认静态预设加载异常。
@@ -51,10 +52,6 @@ interface PromptChannelsStaticFile {
     prompt_story?: PresetItem<PromptChannelPresetData>[];
     prompt_character?: PresetItem<PromptChannelPresetData>[];
     prompt_material?: PresetItem<PromptChannelPresetData>[];
-}
-
-interface NodeFsPromisesLike {
-    readFile(path: URL, encoding: 'utf-8'): Promise<string>;
 }
 
 const STATIC_PRESET_FILES = {
@@ -120,73 +117,22 @@ export function getCachedOfficialPresets(): PresetSettings | null {
  * 打包文件位于 `dist/index.js`（距根目录 1 层），源码测试位于 `src/store/*.ts`（距根目录 2 层）。
  */
 export function resolveStaticPresetUrl(fileName: string, baseUrl?: string): URL {
-    const anchorUrl = baseUrl || import.meta.url;
-    const normalized = anchorUrl.replace(/\\/g, '/');
-    let pathname: string;
-    try {
-        pathname = new URL(normalized).pathname;
-    } catch {
-        pathname = normalized.replace(/[?#].*$/, '');
-    }
-    const relativePrefix = /\/src\/store\/[^/]+$/i.test(pathname)
-        ? '../../config/presets/'
-        : '../config/presets/';
-    return new URL(`${relativePrefix}${fileName}`, anchorUrl);
+    return resolveStaticConfigUrl('presets', fileName, baseUrl, import.meta.url);
 }
 
 async function readSingleStaticJson<T>(
     fileName: string,
     options?: LoadStaticPresetsOptions
 ): Promise<T> {
-    const targetUrl = resolveStaticPresetUrl(fileName, options?.baseUrl);
-    const isNode = typeof process !== 'undefined' && Boolean(process.versions?.node);
-
-    if (!options?.fetcher && targetUrl.protocol === 'file:') {
-        if (!isNode) {
-            throw new StaticPresetLoadError(
-                fileName,
-                '浏览器环境中无法通过 file: 协议读取预设文件，请检查扩展加载环境'
-            );
-        }
-
-        try {
-            const nodeFsModuleId = 'node:fs/promises';
-            const fsPromises = (await import(
-                /* webpackIgnore: true */ nodeFsModuleId
-            )) as unknown as NodeFsPromisesLike;
-            const rawText = await fsPromises.readFile(targetUrl, 'utf-8');
-            return JSON.parse(rawText) as T;
-        } catch (err) {
-            throw new StaticPresetLoadError(
-                fileName,
-                err instanceof Error ? err.message : String(err),
-                err
-            );
-        }
-    }
-
-    const fetchFn = options?.fetcher ?? globalThis.fetch;
-    if (typeof fetchFn !== 'function') {
-        throw new StaticPresetLoadError(fileName, '当前环境缺少 fetch 实现');
-    }
-
-    let response: Response;
+    const rawText = await readStaticConfigText(
+        'presets',
+        fileName,
+        options,
+        (name, msg, cause) => new StaticPresetLoadError(name, msg, cause),
+        import.meta.url
+    );
     try {
-        response = await fetchFn(targetUrl.href, { cache: 'no-cache' });
-    } catch (err) {
-        throw new StaticPresetLoadError(
-            fileName,
-            `网络请求异常: ${err instanceof Error ? err.message : String(err)}`,
-            err
-        );
-    }
-
-    if (!response.ok) {
-        throw new StaticPresetLoadError(fileName, `HTTP ${response.status} ${response.statusText}`);
-    }
-
-    try {
-        return (await response.json()) as T;
+        return JSON.parse(rawText) as T;
     } catch (err) {
         throw new StaticPresetLoadError(
             fileName,
@@ -202,11 +148,12 @@ async function readSingleStaticJson<T>(
 export async function loadOfficialStaticPresets(
     options?: LoadStaticPresetsOptions
 ): Promise<PresetSettings> {
-    const canUseCache = !options?.forceReload && !options?.fetcher && !options?.baseUrl;
-    if (canUseCache && cachedOfficialPresets) {
+    const useDefaultCache = !options?.fetcher && !options?.baseUrl;
+    const canReadCache = useDefaultCache && !options?.forceReload;
+    if (canReadCache && cachedOfficialPresets) {
         return structuredClone(cachedOfficialPresets);
     }
-    if (canUseCache && inflightOfficialPresetsPromise) {
+    if (canReadCache && inflightOfficialPresetsPromise) {
         return inflightOfficialPresetsPromise.then((res) => structuredClone(res));
     }
 
@@ -294,14 +241,14 @@ export async function loadOfficialStaticPresets(
                 : [],
         };
 
-        if (canUseCache) {
+        if (useDefaultCache) {
             cachedOfficialPresets = structuredClone(assembled);
         }
 
         return assembled;
     })();
 
-    if (canUseCache) {
+    if (useDefaultCache) {
         inflightOfficialPresetsPromise = loadTask;
     }
 
@@ -309,7 +256,7 @@ export async function loadOfficialStaticPresets(
         const result = await loadTask;
         return structuredClone(result);
     } finally {
-        if (canUseCache && inflightOfficialPresetsPromise === loadTask) {
+        if (inflightOfficialPresetsPromise === loadTask) {
             inflightOfficialPresetsPromise = null;
         }
     }

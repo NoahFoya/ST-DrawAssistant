@@ -323,18 +323,25 @@ export function applyTextLoraTagsToPrompt(
 
     let result = trimmedPrompt;
     const normalizedLowerPrefix = result.replace(/\\/g, '/').toLowerCase();
+    const seenNames = new Set<string>();
     for (const lora of loras) {
         const cleanName = cleanLoraModelBaseName(lora.modelName);
         if (!cleanName) continue;
+        const lowerCleanName = cleanName.toLowerCase();
+        if (seenNames.has(lowerCleanName)) {
+            continue;
+        }
 
         const escapedName = cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const dedupRegex = new RegExp(`<(?:lora|wlr):${escapedName}:`, 'i');
         if (dedupRegex.test(normalizedLowerPrefix)) {
+            seenNames.add(lowerCleanName);
             continue;
         }
 
         const tag = formatLoraTag(lora, protocol);
         if (tag) {
+            seenNames.add(lowerCleanName);
             result = result ? `${result}, ${tag}` : tag;
         }
     }

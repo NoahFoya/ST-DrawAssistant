@@ -1,0 +1,112 @@
+/**
+ * 统一主题化复选框控件样式 (.da-checkbox)。
+ *
+ * @remarks
+ * 1. 宿主隔离：显式声明 appearance: none 并覆写背景与边框，隔离 SillyTavern 全局 input[type="checkbox"] 样式（避免深色模式下出现刺眼白底方块）；
+ * 2. 双模对比：勾选图标色值自动跟随 var(--da-text-on-accent)，兼顾深色高饱和/浅紫强调色与浅色主题对比度；
+ * 3. 无障碍反馈：支持悬停、键盘 :focus-visible 高亮环与禁用态。
+ */
+
+.st-da-root input[type="checkbox"].da-checkbox,
+.da-modal-backdrop input[type="checkbox"].da-checkbox,
+input[type="checkbox"].da-checkbox {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    min-height: 16px;
+    margin: 0;
+    padding: 0;
+    appearance: none;
+    -webkit-appearance: none;
+    border-radius: var(--da-radius-xs, 4px);
+    border: 1.5px solid var(--da-border-highlight, var(--da-border-color));
+    background-color: var(--da-bg-input);
+    background-image: none;
+    box-shadow: none;
+    cursor: pointer;
+    outline: none;
+    box-sizing: border-box;
+    transition:
+        background-color 0.14s var(--da-ease),
+        border-color 0.14s var(--da-ease),
+        box-shadow 0.14s var(--da-ease);
+}
+
+.st-da-root input[type="checkbox"].da-checkbox::before,
+.da-modal-backdrop input[type="checkbox"].da-checkbox::before,
+input[type="checkbox"].da-checkbox::before {
+    content: none;
+}
+
+.st-da-root input[type="checkbox"].da-checkbox::after,
+.da-modal-backdrop input[type="checkbox"].da-checkbox::after,
+input[type="checkbox"].da-checkbox::after {
+    content: '';
+    width: 4.5px;
+    height: 8.5px;
+    border-right: 2px solid var(--da-text-on-accent, #ffffff);
+    border-bottom: 2px solid var(--da-text-on-accent, #ffffff);
+    transform: rotate(45deg) scale(0);
+    transform-origin: center;
+    opacity: 0;
+    margin-top: -1.5px;
+    box-sizing: border-box;
+    transition: transform 0.12s var(--da-ease), opacity 0.12s var(--da-ease);
+}
+
+.st-da-root input[type="checkbox"].da-checkbox:hover:not(:disabled),
+.da-modal-backdrop input[type="checkbox"].da-checkbox:hover:not(:disabled),
+input[type="checkbox"].da-checkbox:hover:not(:disabled) {
+    border-color: var(--da-accent-color);
+    background-color: var(--da-bg-input-hover);
+}
+
+.st-da-root input[type="checkbox"].da-checkbox:focus-visible,
+.da-modal-backdrop input[type="checkbox"].da-checkbox:focus-visible,
+input[type="checkbox"].da-checkbox:focus-visible {
+    border-color: var(--da-accent-color);
+    box-shadow: var(--da-focus-visible-ring, var(--da-focus-ring));
+}
+
+.st-da-root input[type="checkbox"].da-checkbox:checked,
+.da-modal-backdrop input[type="checkbox"].da-checkbox:checked,
+input[type="checkbox"].da-checkbox:checked {
+    background-color: var(--da-accent-color);
+    border-color: var(--da-accent-color);
+}
+
+.st-da-root input[type="checkbox"].da-checkbox:checked:hover:not(:disabled),
+.da-modal-backdrop input[type="checkbox"].da-checkbox:checked:hover:not(:disabled),
+input[type="checkbox"].da-checkbox:checked:hover:not(:disabled) {
+    background-color: var(--da-accent-hover, var(--da-accent-color));
+    border-color: var(--da-accent-hover, var(--da-accent-color));
+}
+
+.st-da-root input[type="checkbox"].da-checkbox:checked::after,
+.da-modal-backdrop input[type="checkbox"].da-checkbox:checked::after,
+input[type="checkbox"].da-checkbox:checked::after {
+    opacity: 1;
+    transform: rotate(45deg) scale(1);
+}
+
+.st-da-root input[type="checkbox"].da-checkbox:disabled,
+.da-modal-backdrop input[type="checkbox"].da-checkbox:disabled,
+input[type="checkbox"].da-checkbox:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .st-da-root input[type="checkbox"].da-checkbox,
+    .da-modal-backdrop input[type="checkbox"].da-checkbox,
+    input[type="checkbox"].da-checkbox,
+    .st-da-root input[type="checkbox"].da-checkbox::after,
+    .da-modal-backdrop input[type="checkbox"].da-checkbox::after,
+    input[type="checkbox"].da-checkbox::after {
+        transition: none;
+    }
+}

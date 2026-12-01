@@ -223,7 +223,7 @@ export function openWorldbookImportModal(options: WorldbookImportModalOptions): 
 
         const cb = document.createElement('input');
         cb.type = 'checkbox';
-        cb.className = 'da-prompt-import-checkbox';
+        cb.className = 'da-checkbox da-prompt-import-checkbox';
         cb.checked = checkedStates[idx];
         cb.onchange = () => {
             checkedStates[idx] = cb.checked;

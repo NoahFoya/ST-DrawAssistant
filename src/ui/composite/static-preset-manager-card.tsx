@@ -1,11 +1,11 @@
 /**
- * 本地预设按需管理卡片 (StaticPresetManagerCard)。
+ * 内置预设库按需管理卡片 (StaticPresetManagerCard)。
  *
  * @remarks
  * 基于 Preact JSX 呈现 5 大内置预设目录的载入与卸载状态：
  * 1. 基于 `settingsStore.getStaticPresetCatalog()` 按分类折叠展示全部内置预设；
  * 2. 支持单条「载入 / 卸载」、分类级「载入本类 / 卸载本类」与全局「全部载入 / 全部卸载」；
- * 3. 直接按需写入或移除本地预设池，不影响用户自定义预设。
+ * 3. 直接按需写入或移除内置预设库条目，不影响用户自定义预设。
  */
 
 import type { VNode } from 'preact';
@@ -95,8 +95,8 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
             await refreshCatalog(false);
             Toast.show(`已载入 ${label}（${count || keys.length} 项）`, { level: 'success' });
         } catch (err) {
-            logger.error('[StaticPresetManagerCard] 载入本地预设失败:', err);
-            Toast.show('载入本地预设失败，请稍后重试', { level: 'error' });
+            logger.error('[StaticPresetManagerCard] 载入内置预设失败:', err);
+            Toast.show('载入内置预设失败，请稍后重试', { level: 'error' });
         } finally {
             busyRef.current = false;
             if (mountedRef.current) {
@@ -115,8 +115,8 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
             await refreshCatalog(false);
             Toast.show(`已卸载 ${label}（${count} 项）`, { level: 'info' });
         } catch (err) {
-            logger.error('[StaticPresetManagerCard] 卸载本地预设失败:', err);
-            Toast.show('卸载本地预设失败，请稍后重试', { level: 'error' });
+            logger.error('[StaticPresetManagerCard] 卸载内置预设失败:', err);
+            Toast.show('卸载内置预设失败，请稍后重试', { level: 'error' });
         } finally {
             busyRef.current = false;
             if (mountedRef.current) {
@@ -151,7 +151,7 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
         <div className={rootClass}>
             <div className="da-sync-card__header">
                 <div className="da-sync-card__title-wrap">
-                    <div className="da-sync-card__title">{props.title || '内置预设管理'}</div>
+                    <div className="da-sync-card__title">{props.title || '内置预设库'}</div>
                     <div className="da-sync-card__desc">
                         按分类载入或卸载内置预设；卸载仅移除对应条目，不影响你自建的预设。
                     </div>
@@ -169,7 +169,7 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
                         const keys = catalog.flatMap((c) =>
                             c.items.filter((i) => !i.loaded).map((i) => i.key)
                         );
-                        void handleLoadKeys(keys, '全部本地预设');
+                        void handleLoadKeys(keys, '全部内置预设');
                     }}
                 />
                 <ButtonControl
@@ -181,7 +181,7 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
                         const keys = catalog.flatMap((c) =>
                             c.items.filter((i) => i.loaded).map((i) => i.key)
                         );
-                        void handleUnloadKeys(keys, '全部本地预设');
+                        void handleUnloadKeys(keys, '全部内置预设');
                     }}
                 />
                 <ButtonControl
@@ -196,7 +196,7 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
             <div className="da-static-preset-categories">
                 {hasError ? (
                     <div className="da-sync-card__hint">
-                        无法读取本地预设清单，请点击「刷新」重试。
+                        无法读取内置预设清单，请点击「刷新」重试。
                     </div>
                 ) : (
                     catalog.map((cat) => {

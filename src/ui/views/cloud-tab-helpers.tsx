@@ -4,12 +4,7 @@
 
 import type { VNode } from 'preact';
 import { CardView, TextareaControl } from '../framework';
-import {
-    CustomBodyJsonController,
-    isValidCustomBodyJson,
-} from '../state/custom-body-json-state';
-
-export { CustomBodyJsonController, isValidCustomBodyJson };
+import { CustomBodyJsonController } from '../state/custom-body-json-state';
 
 export interface CustomBodyJsonCardProps {
     readonly controller: CustomBodyJsonController;

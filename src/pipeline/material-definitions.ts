@@ -24,14 +24,16 @@ import type {
 } from '@types';
 import type { DrawAssistantSettings } from '../store/settings-store';
 import {
+    collectKeywordRegexErrors,
+    findPairedAngleIndices,
+    findSingleLinePairedAngleIndices,
     hasValidUniqueRegexFlags,
     parseKeywordRegexLiteral,
+    splitCommaKeywordTokens,
+    splitKeywordTokens,
     validateKeywordRegexToken,
     type KeywordTokenSplitOptions,
-    collectKeywordRegexErrors,
-    splitKeywordTokens,
-    splitCommaKeywordTokens,
-} from '../domain/prompt/keyword-matcher';
+} from '../domain';
 import defaultMaterialExtractionsJson from '../../config/presets/material-extractions.json';
 import defaultMaterialFormatsJson from '../../config/presets/material-formats.json';
 
@@ -624,6 +626,7 @@ export function resolveOutfitIdsFromRefs(
 
 /** 按顶层逗号切分标签段，完整保留 `()` / `[]` / `{}` / `<>`、数字千分位 `,` 及 NovelAI `w::...::` 内部逗号 */
 export function splitTopLevelTags(line: string, normalizeChinesePunctuation = true): string[] {
+    const pairedAngles = findPairedAngleIndices(line);
     const parts: string[] = [];
     let current = '';
     let paren = 0;
@@ -646,9 +649,9 @@ export function splitTopLevelTags(line: string, normalizeChinesePunctuation = tr
             continue;
         }
 
-        // 检测 NovelAI 数值权重定界符 `1.2::tag1, tag2::`（同时兼容 `1.4::a::1.2::b::` 与连续重设 `0.3::a, -2::b::`）
+        // 检测 NovelAI 数值权重定界符 `1.2::tag1, tag2::`（同时兼容 `1.4::a::1.2::b::`、`}}1.4::a::` 与连续重设 `0.3::a, -2::b::`）
         if (ch === ':' && line[i + 1] === ':') {
-            const isWeightOpener = /(?:^|[,\s]|::)[-+]?\d+(?:\.\d+)?$/.test(current);
+            const isWeightOpener = /(?:^|[,\s}\])]|::)[-+]?\d+(?:\.\d+)?$/.test(current);
             if (isWeightOpener) {
                 inWeightColon = true;
             } else if (inWeightColon) {
@@ -665,8 +668,8 @@ export function splitTopLevelTags(line: string, normalizeChinesePunctuation = tr
         else if (ch === ']') square = Math.max(0, square - 1);
         else if (ch === '{') curly++;
         else if (ch === '}') curly = Math.max(0, curly - 1);
-        else if (ch === '<') angle++;
-        else if (ch === '>') angle = Math.max(0, angle - 1);
+        else if (ch === '<' && pairedAngles.has(i)) angle++;
+        else if (ch === '>' && pairedAngles.has(i)) angle = Math.max(0, angle - 1);
 
         const isThousandSeparator =
             ch === ',' && /\d/.test(line[i - 1] || '') && /\d/.test(line[i + 1] || '');
@@ -765,25 +768,40 @@ const KNOWN_LAYER_STATE_SET = new Set<string>([
     ...OUTFIT_PART_STATES,
 ]);
 
-/** 按顶层 `|` 切分字段，保留 `(...)` / `[...]` / `<...>` 内部嵌套语法 */
+/** 按顶层 `|` 切分字段，保留 `(...)` / `[...]` / `{...}` / 成对 `<...>` 内部嵌套语法 */
 function splitTopLevelPipes(rawText: string): string[] {
     if (!rawText) return [];
+    const pairedAngles = findSingleLinePairedAngleIndices(rawText);
     const segments: string[] = [];
     let current = '';
     let paren = 0;
     let square = 0;
+    let curly = 0;
     let angle = 0;
+    let escaped = false;
 
     for (let i = 0; i < rawText.length; i++) {
         const ch = rawText[i];
+        if (escaped) {
+            current += ch;
+            escaped = false;
+            continue;
+        }
+        if (ch === '\\') {
+            current += ch;
+            escaped = true;
+            continue;
+        }
         if (ch === '(') paren++;
         else if (ch === ')') paren = Math.max(0, paren - 1);
         else if (ch === '[') square++;
         else if (ch === ']') square = Math.max(0, square - 1);
-        else if (ch === '<') angle++;
-        else if (ch === '>') angle = Math.max(0, angle - 1);
+        else if (ch === '{') curly++;
+        else if (ch === '}') curly = Math.max(0, curly - 1);
+        else if (ch === '<' && pairedAngles.has(i)) angle++;
+        else if (ch === '>' && pairedAngles.has(i)) angle = Math.max(0, angle - 1);
 
-        if (ch === '|' && paren === 0 && square === 0 && angle === 0) {
+        if (ch === '|' && paren === 0 && square === 0 && curly === 0 && angle === 0) {
             segments.push(current.trim());
             current = '';
             continue;

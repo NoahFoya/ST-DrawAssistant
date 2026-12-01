@@ -39,7 +39,6 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
     const hideButtonOnDone = Boolean(s.ui?.floorButton?.hideOnDone);
     const imageActionPanelEnabled = s.ui?.imageActionPanel?.enabled ?? true;
     const lightboxEnabled = s.ui?.lightbox?.enabled ?? true;
-    const cleanPrompt = s.cleanPrompt ?? true;
     const cleanPromptPunctuation = s.cleanPromptPunctuation ?? true;
     const normalizeChinesePunctuation = Boolean(s.normalizeChinesePunctuation);
     const thinkingMode: ThinkingDisplayMode = s.thinkingDisplayMode || 'collapse';
@@ -150,13 +149,6 @@ export function QuickGeneralTab(props: QuickPanelSubViewProps): VNode {
                         value={lightboxEnabled}
                         disabled={!enabled}
                         onChange={(val) => state.updateUiLightboxEnabled(val)}
-                    />
-                </QuickFormRow>
-                <QuickFormRow label="提示词 Tags 自动去重" disabled={!enabled}>
-                    <SwitchControl
-                        value={cleanPrompt}
-                        disabled={!enabled}
-                        onChange={(val) => state.setSetting('cleanPrompt', val)}
                     />
                 </QuickFormRow>
                 <QuickFormRow label="标点与空行自动整理" disabled={!enabled}>

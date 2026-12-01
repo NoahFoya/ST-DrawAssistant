@@ -11,6 +11,7 @@
  */
 
 import type { VNode } from 'preact';
+import { PROVIDER_SELECT_OPTIONS } from '../../domain';
 import {
     createPreactSettingsView,
     TextInputControl,
@@ -25,12 +26,7 @@ import { renderIcon } from '../components/icons';
 
 const ENGINE_FILTER_OPTIONS = [
     { label: '全部服务', value: 'all' },
-    { label: 'ComfyUI', value: 'comfyui' },
-    { label: 'SD-WebUI / Forge', value: 'sdwebui' },
-    { label: 'NovelAI', value: 'novelai' },
-    { label: 'OpenAI 兼容', value: 'openai' },
-    { label: 'Google Gemini', value: 'gemini' },
-    { label: 'xAI Grok', value: 'grok' },
+    ...PROVIDER_SELECT_OPTIONS,
 ];
 
 const SORT_MODE_OPTIONS = [

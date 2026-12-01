@@ -53,6 +53,7 @@ import {
 } from '../domain';
 import { getHostContext } from '../host';
 import { logger } from '../util/logger';
+import { isPlainObject } from '../util/object-safety';
 
 export { matchKeywordToken };
 
@@ -231,10 +232,6 @@ export interface ComputePromptInjectionsOptions {
     readonly ignoreChannelEnabled?: boolean;
     /** 仅计算指定的预设类型子集（缺省计算全部四类） */
     readonly channels?: PromptChannelId[];
-}
-
-function isPlainObject(val: unknown): val is Record<string, unknown> {
-    return Boolean(val && typeof val === 'object' && !Array.isArray(val));
 }
 
 export { stripThinkingAndComments, type StripThinkingOptions };

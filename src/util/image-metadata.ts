@@ -149,8 +149,10 @@ function concatUint8Arrays(parts: readonly Uint8Array[]): Uint8Array {
     return merged;
 }
 
-/** 按魔数识别图像实际 MIME 类型 */
-export function detectImageMimeFromHeader(bytes: Uint8Array): 'image/png' | 'image/webp' | 'image/jpeg' | 'image/gif' | undefined {
+/**
+ * 依据二进制头部魔数识别图像实际 MIME 类型（支持 PNG、WebP、JPEG、GIF、BMP、AVIF）。
+ */
+export function detectImageMimeFromBytes(bytes: Uint8Array): string | undefined {
     if (bytes.length >= 8) {
         let isPng = true;
         for (let i = 0; i < 8; i++) {
@@ -182,9 +184,36 @@ export function detectImageMimeFromHeader(bytes: Uint8Array): 'image/png' | 'ima
         bytes[0] === 0x47 &&
         bytes[1] === 0x49 &&
         bytes[2] === 0x46 &&
-        bytes[3] === 0x38
+        bytes[3] === 0x38 &&
+        (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+        bytes[5] === 0x61
     ) {
         return 'image/gif';
+    }
+    if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) {
+        return 'image/bmp';
+    }
+    if (
+        bytes.length >= 12 &&
+        bytes[4] === 0x66 &&
+        bytes[5] === 0x74 &&
+        bytes[6] === 0x79 &&
+        bytes[7] === 0x70 &&
+        bytes[8] === 0x61 &&
+        bytes[9] === 0x76 &&
+        bytes[10] === 0x69 &&
+        bytes[11] === 0x66
+    ) {
+        return 'image/avif';
+    }
+    return undefined;
+}
+
+/** 按魔数识别常见基础图像 MIME 类型（PNG / WebP / JPEG / GIF） */
+export function detectImageMimeFromHeader(bytes: Uint8Array): 'image/png' | 'image/webp' | 'image/jpeg' | 'image/gif' | undefined {
+    const mime = detectImageMimeFromBytes(bytes);
+    if (mime === 'image/png' || mime === 'image/webp' || mime === 'image/jpeg' || mime === 'image/gif') {
+        return mime;
     }
     return undefined;
 }

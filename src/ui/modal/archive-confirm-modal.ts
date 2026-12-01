@@ -631,7 +631,7 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
 
     const autoActivateCheckbox = document.createElement('input');
     autoActivateCheckbox.type = 'checkbox';
-    autoActivateCheckbox.className = 'da-archive-auto-activate-checkbox';
+    autoActivateCheckbox.className = 'da-checkbox da-archive-auto-activate-checkbox';
     autoActivateCheckbox.checked = true;
 
     const autoActivateText = document.createElement('span');

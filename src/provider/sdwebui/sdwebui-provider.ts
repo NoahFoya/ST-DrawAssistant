@@ -546,7 +546,7 @@ export class SdWebUIProvider extends BaseGenerationProvider {
             denoiseStrength: isInpaintMode ? (params.denoiseStrength ?? 0.75) : undefined,
             maskBlur: isInpaintMode ? (params.maskBlur ?? 4) : undefined,
             parentImageId: (params as { parentImageId?: string }).parentImageId,
-            enableHires: enableHires || undefined,
+            enableHires: isInpaintMode ? undefined : enableHires,
             hiresUpscaler: enableHires ? resolvedHiresUpscaler : undefined,
             hiresScale: enableHires ? resolvedHiresScale : undefined,
             hiresSteps: enableHires ? resolvedHiresSteps : undefined,

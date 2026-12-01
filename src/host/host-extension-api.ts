@@ -97,7 +97,10 @@ export async function discoverHostExtensionTargets(
                 }
             }
         }
-    } catch {
+    } catch (err) {
+        if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+            throw err;
+        }
         // 宿主未提供 discover 接口或请求失败时回退默认候选清单
     }
 

@@ -15,6 +15,7 @@ import type {
     PromptInjectionEntry,
     PromptChannelPresetData,
 } from '@types';
+import { isPlainObject } from '../util/object-safety';
 import { splitCommaKeywordTokens, splitKeywordTokens } from './material-definitions';
 
 /** 导入 JSON 文件结构识别结果 */
@@ -36,10 +37,6 @@ export interface ParsedStWorldbookResult {
     readonly entries: PromptInjectionEntry[];
     /** 附带原始 uid 的解析明细 */
     readonly items: ParsedStWorldbookItem[];
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
 /**

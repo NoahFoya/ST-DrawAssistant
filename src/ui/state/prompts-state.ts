@@ -24,9 +24,12 @@ import { readFileAsText } from '../../util/browser-io';
 import { presetTransferService } from '../../pipeline/preset-transfer-service';
 import {
     PresetController,
-    resolveUniquePresetName,
     evaluatePresetDataDirty,
 } from './preset-controller';
+import {
+    generateUniquePresetId,
+    resolveUniquePresetName,
+} from './preset-crud-ops';
 import { settingsStore, type DrawAssistantSettings } from '../../store/settings-store';
 import { getCachedOfficialPresets } from '../../store/static-preset-loader';
 import { eventBus } from '../../util/event-bus';
@@ -487,11 +490,10 @@ export class PromptsState implements Disposable {
             return;
         }
 
-        const existingIds = new Set(list.map((p) => p.id));
-        let newId = `${meta.category}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-        while (existingIds.has(newId)) {
-            newId = `${meta.category}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-        }
+        const newId = generateUniquePresetId(
+            list.map((p) => p.id),
+            `${meta.category}_`
+        );
         const newPreset: PresetItem<PromptChannelPresetData> = {
             id: newId,
             name: finalName,

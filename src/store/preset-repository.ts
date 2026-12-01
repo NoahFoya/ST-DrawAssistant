@@ -21,7 +21,8 @@ import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
 import { normalizePresetNameKey } from '../domain/preset/preset-validation';
 import { eventBus } from '../util/event-bus';
 import { EMBEDDED_AVATAR_FIELD, materialImageStorage } from './material-image-storage';
-import { isPlainObject, type SettingsRepository } from './settings-repository';
+import { isPlainObject } from '../util/object-safety';
+import { type SettingsRepository } from './settings-repository';
 import type {
     DrawAssistantSettings,
     ResolveDrawingPresetOptions,
@@ -169,7 +170,7 @@ function upsertPresetItem<P>(
         id: stableId,
         name: enforceUniqueName && rawIncomingName ? rawIncomingName : item.name,
         data: safeData,
-        updatedAt: item.updatedAt || Date.now(),
+        updatedAt: index >= 0 ? Date.now() : item.updatedAt || Date.now(),
     };
 
     if (index >= 0) {
@@ -689,10 +690,16 @@ export class PresetRepository {
                     ...(category === 'prompts' ? { drawing: updatedDrawingPresets } : {}),
                 },
             });
-            this.reconcileActivePresetPointers();
+            const pointerReconciled = this.reconcileActivePresetPointers();
             eventBus.emit('settings:updated', {
                 key: `presets.${category}`,
                 value: { deletedId: id },
+                keys: [
+                    'presets',
+                    ...(pointerReconciled
+                        ? ['activeThemePresetId', 'promptInjection', 'materialConfig', 'providers']
+                        : []),
+                ],
             });
             this.repo.saveToHost();
             return true;
@@ -746,7 +753,7 @@ export class PresetRepository {
                     : {}),
             },
         });
-        this.reconcileActivePresetPointers();
+        const pointerReconciled = this.reconcileActivePresetPointers();
 
         if (removedAvatarId) {
             this.cleanupUnusedMaterialAvatars([removedAvatarId]);
@@ -755,6 +762,12 @@ export class PresetRepository {
         eventBus.emit('settings:updated', {
             key: `presets.${category}`,
             value: { deletedId: id },
+            keys: [
+                'presets',
+                ...(pointerReconciled
+                    ? ['activeThemePresetId', 'promptInjection', 'materialConfig', 'providers']
+                    : []),
+            ],
         });
         this.repo.saveToHost();
         return true;

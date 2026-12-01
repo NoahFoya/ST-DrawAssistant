@@ -68,8 +68,6 @@ export interface PromptPresetCardProps {
     className?: string;
 }
 
-export type PromptPresetCardOptions = PromptPresetCardProps;
-
 export function clonePromptCardData(data?: Partial<PromptCardData>): PromptCardData {
     return {
         positivePrefix: data?.positivePrefix || '',

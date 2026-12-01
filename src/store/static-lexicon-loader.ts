@@ -9,6 +9,7 @@
  */
 
 import type { StaticLexiconManifest } from '@types';
+import { readStaticConfigText } from './static-config-reader';
 
 /**
  * 预置静态词库加载异常。
@@ -34,10 +35,6 @@ export interface LoadStaticLexiconOptions {
     readonly forceReload?: boolean;
 }
 
-interface NodeFsPromisesLike {
-    readFile(path: URL, encoding: 'utf-8'): Promise<string>;
-}
-
 const MANIFEST_FILE_NAME = 'manifest.json';
 
 let cachedManifest: StaticLexiconManifest | null = null;
@@ -51,89 +48,17 @@ export function clearStaticLexiconManifestCache(): void {
     inflightManifestPromise = null;
 }
 
-/**
- * 根据模块所在路径推导 `config/lexicon/` 的相对路径前缀。
- *
- * @remarks
- * 打包文件位于 `dist/index.js`（距根目录 1 层），源码测试位于 `src/store/*.ts`（距根目录 2 层）。
- */
-export function resolveStaticLexiconUrl(fileName: string, baseUrl?: string): URL {
-    const anchorUrl = baseUrl || import.meta.url;
-    const normalized = anchorUrl.replace(/\\/g, '/');
-    let pathname: string;
-    try {
-        pathname = new URL(normalized).pathname;
-    } catch {
-        pathname = normalized.replace(/[?#].*$/, '');
-    }
-    const relativePrefix = /\/src\/store\/[^/]+$/i.test(pathname)
-        ? '../../config/lexicon/'
-        : '../config/lexicon/';
-    return new URL(`${relativePrefix}${fileName}`, anchorUrl);
-}
-
 async function readStaticLexiconText(
     fileName: string,
     options?: LoadStaticLexiconOptions
 ): Promise<string> {
-    const targetUrl = resolveStaticLexiconUrl(fileName, options?.baseUrl);
-    const isNode = typeof process !== 'undefined' && Boolean(process.versions?.node);
-
-    if (!options?.fetcher && targetUrl.protocol === 'file:') {
-        if (!isNode) {
-            throw new StaticLexiconLoadError(
-                fileName,
-                '浏览器环境中无法通过 file: 协议读取词库文件，请检查扩展加载环境'
-            );
-        }
-
-        try {
-            const nodeFsModuleId = 'node:fs/promises';
-            const fsPromises = (await import(
-                /* webpackIgnore: true */ nodeFsModuleId
-            )) as unknown as NodeFsPromisesLike;
-            return await fsPromises.readFile(targetUrl, 'utf-8');
-        } catch (err) {
-            throw new StaticLexiconLoadError(
-                fileName,
-                err instanceof Error ? err.message : String(err),
-                err
-            );
-        }
-    }
-
-    const fetchFn = options?.fetcher ?? globalThis.fetch;
-    if (typeof fetchFn !== 'function') {
-        throw new StaticLexiconLoadError(fileName, '当前环境缺少 fetch 实现');
-    }
-
-    let response: Response;
-    try {
-        response = await fetchFn(targetUrl.href, { cache: 'no-cache' });
-    } catch (err) {
-        throw new StaticLexiconLoadError(
-            fileName,
-            `网络请求异常: ${err instanceof Error ? err.message : String(err)}`,
-            err
-        );
-    }
-
-    if (!response.ok) {
-        throw new StaticLexiconLoadError(
-            fileName,
-            `HTTP ${response.status} ${response.statusText}`
-        );
-    }
-
-    try {
-        return await response.text();
-    } catch (err) {
-        throw new StaticLexiconLoadError(
-            fileName,
-            `响应内容读取失败: ${err instanceof Error ? err.message : String(err)}`,
-            err
-        );
-    }
+    return readStaticConfigText(
+        'lexicon',
+        fileName,
+        options,
+        (name, msg, cause) => new StaticLexiconLoadError(name, msg, cause),
+        import.meta.url
+    );
 }
 
 function validateLexiconManifest(raw: unknown): StaticLexiconManifest {

@@ -1,5 +1,5 @@
 /**
- * 主题设置专属选项卡视图 (ThemeTabView)。
+ * 主题设置专属选项卡视图 (ThemeTab)。
  *
  * @remarks
  * 主题设置面板：

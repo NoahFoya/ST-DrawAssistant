@@ -18,29 +18,13 @@ import { bindDelegatedTagAutocomplete } from '../composite/tag-autocomplete';
 import {
     MaterialsState,
     type MaterialsSubTab,
-    DEFAULT_SANDBOX_SAMPLE,
-    createEmptyActivationTemplate,
 } from '../state/materials-state';
-import { evaluatePresetDataDirty } from '../state/preset-controller';
-import {
-    CHAR_PART_GROUPS,
-    OUTFIT_PART_GROUPS,
-} from './materials/material-types';
 import { promptInjector } from '../../pipeline/prompt-injector';
 import { CharacterPanel } from './materials/character-panel';
 import { OutfitPanel } from './materials/outfit-panel';
 import { ActivationPanel } from './materials/activation-panel';
 import { ExtractionPanel } from './materials/extraction-panel';
 import { FormatPanel } from './materials/format-panel';
-
-export {
-    type MaterialsSubTab,
-    CHAR_PART_GROUPS,
-    OUTFIT_PART_GROUPS,
-    DEFAULT_SANDBOX_SAMPLE,
-    createEmptyActivationTemplate,
-    evaluatePresetDataDirty,
-};
 
 export function MaterialsTab(props: { state: MaterialsState }): VNode {
     const { state } = props;
@@ -168,5 +152,16 @@ export function createMaterialsTabView(): StatefulSettingsView<MaterialsState> {
         hasUnsavedChanges: () => state.hasUnsavedChanges(),
         saveUnsavedChanges: () => state.saveUnsavedChanges(),
         discardUnsavedChanges: () => state.discardUnsavedChanges(),
+        onNavigateSubTab: (sub) => {
+            if (
+                sub === 'characters' ||
+                sub === 'outfits' ||
+                sub === 'activation' ||
+                sub === 'extraction' ||
+                sub === 'format'
+            ) {
+                state.subTab.value = sub;
+            }
+        },
     });
 }

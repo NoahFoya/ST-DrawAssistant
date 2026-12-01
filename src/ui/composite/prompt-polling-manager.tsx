@@ -242,7 +242,7 @@ export function PromptPollingManagerView(props: PromptPollingManagerViewProps): 
                                     <div className="da-polling-item__preview">
                                         {matched
                                             ? summarizePromptPreset(matched)
-                                            : '该提示词预设已不存在，建议移除或重新载入本地预设'}
+                                            : '该提示词预设已不存在，建议移除或重新载入内置预设'}
                                     </div>
                                 </div>
                                 <button

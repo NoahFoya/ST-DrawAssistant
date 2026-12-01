@@ -33,6 +33,7 @@
 @import url('./controls/inputs/select.css');
 @import url('./controls/inputs/segmented-control.css');
 @import url('./controls/inputs/toggle.css');
+@import url('./controls/inputs/checkbox.css');
 
 /* (2) 按钮控件族 (Buttons) */
 @import url('./controls/buttons.css');
@@ -65,6 +66,7 @@
 @import url('./features/prompts.css');
 @import url('./features/materials.css');
 @import url('./features/lexicon.css');
+@import url('./features/presets.css');
 @import url('./features/terminal.css');
 @import url('./features/workflow.css');
 @import url('./features/onboarding.css');

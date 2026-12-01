@@ -5,7 +5,7 @@
  * 基于 Preact JSX 与 AboutState 构建：
  * 1. 顶栏产品身份标识、版本状态胶囊与独立操作工具行；
  * 2. 运行环境与系统诊断（支持生成并复制 Issue 诊断报告）；
- * 3. 本地预设按需管理（按分类折叠展示内置预设，支持逐条/整类载入与卸载）；
+ * 3. 友情链接与常用工具（内置魔法咒语解析、标签超市等快速访问，支持自定义增删改）；
  * 4. 配置备份导入与恢复出厂设置。
  */
 
@@ -16,9 +16,9 @@ import {
     ButtonControl,
     type StatefulSettingsView,
 } from '../framework';
-import { StaticPresetManagerCard } from '../composite';
 import { openChangelogModal } from '../modal/changelog-modal';
 import { EXTENSION_TITLE, EXTENSION_VERSION } from '../../config/constants';
+import { extractUrlHostLabel, normalizeSafeHttpUrl } from '../../util/browser-io';
 import { AboutState } from '../state';
 
 export function AboutTab(props: { state: AboutState }): VNode {
@@ -278,10 +278,189 @@ export function AboutTab(props: { state: AboutState }): VNode {
                     </div>
                 </div>
 
-                {/* 分组 2: 内置预设管理 */}
-                <div id="da-about-static-presets" className="da-settings-section">
-                    <h3 className="da-settings-section__title">内置预设管理</h3>
-                    <StaticPresetManagerCard />
+                {/* 分组 2: 友情链接与常用工具 */}
+                <div id="da-about-friend-links" className="da-settings-section">
+                    <div className="da-settings-section__header">
+                        <h3 className="da-settings-section__title">友情链接与常用工具</h3>
+                        <div className="da-settings-section__actions">
+                            <ButtonControl
+                                label={state.linkFormOpen.value ? '收起表单' : '+ 添加链接'}
+                                variant="secondary"
+                                size="sm"
+                                onClick={() =>
+                                    state.linkFormOpen.value
+                                        ? state.cancelFriendLinkForm()
+                                        : state.openAddFriendLink()
+                                }
+                            />
+                            {state.isCustomizedLinks.value && (
+                                <ButtonControl
+                                    label="恢复默认"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => void state.resetFriendLinksToDefault()}
+                                />
+                            )}
+                        </div>
+                    </div>
+
+                    {state.linkFormOpen.value && (
+                        <div className="da-friend-link-editor">
+                            <div className="da-friend-link-editor__title">
+                                {state.editingLinkId.value ? '编辑友情链接' : '添加友情链接'}
+                            </div>
+                            <div className="da-friend-link-editor__grid">
+                                <label className="da-friend-link-editor__field">
+                                    <span>站点名称 *</span>
+                                    <input
+                                        type="text"
+                                        className="da-input"
+                                        placeholder="例如: 魔法咒语解析"
+                                        value={state.linkDraftTitle.value}
+                                        onInput={(e) => {
+                                            state.linkDraftTitle.value = (
+                                                e.currentTarget as HTMLInputElement
+                                            ).value;
+                                            state.linkFormError.value = null;
+                                        }}
+                                    />
+                                </label>
+                                <label className="da-friend-link-editor__field">
+                                    <span>分类标签（可选）</span>
+                                    <input
+                                        type="text"
+                                        className="da-input"
+                                        placeholder="例如: 标签超市 / 解析工具"
+                                        value={state.linkDraftCategory.value}
+                                        onInput={(e) => {
+                                            state.linkDraftCategory.value = (
+                                                e.currentTarget as HTMLInputElement
+                                            ).value;
+                                        }}
+                                    />
+                                </label>
+                                <label className="da-friend-link-editor__field da-friend-link-editor__field--full">
+                                    <span>网址 *</span>
+                                    <input
+                                        type="url"
+                                        className="da-input"
+                                        placeholder="https://looyun.github.io/spell/"
+                                        value={state.linkDraftUrl.value}
+                                        onInput={(e) => {
+                                            state.linkDraftUrl.value = (
+                                                e.currentTarget as HTMLInputElement
+                                            ).value;
+                                            state.linkFormError.value = null;
+                                        }}
+                                    />
+                                </label>
+                                <label className="da-friend-link-editor__field da-friend-link-editor__field--full">
+                                    <span>简短说明（可选）</span>
+                                    <input
+                                        type="text"
+                                        className="da-input"
+                                        placeholder="一句话说明该网站或工具的用途"
+                                        value={state.linkDraftDescription.value}
+                                        onInput={(e) => {
+                                            state.linkDraftDescription.value = (
+                                                e.currentTarget as HTMLInputElement
+                                            ).value;
+                                        }}
+                                    />
+                                </label>
+                            </div>
+                            {state.linkFormError.value && (
+                                <div className="da-friend-link-editor__error">
+                                    {state.linkFormError.value}
+                                </div>
+                            )}
+                            <div className="da-friend-link-editor__actions">
+                                <ButtonControl
+                                    label="取消"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => state.cancelFriendLinkForm()}
+                                />
+                                <ButtonControl
+                                    label="保存链接"
+                                    variant="primary"
+                                    size="sm"
+                                    onClick={() => {
+                                        state.saveFriendLinkForm();
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    )}
+
+                    {state.friendLinks.value.length === 0 ? (
+                        <div className="da-friend-links-empty">
+                            <span>
+                                暂无友情链接，可点击「+ 添加链接」自建收藏或点击「恢复默认」载入推荐工具站。
+                            </span>
+                        </div>
+                    ) : (
+                        <div className="da-friend-links-grid">
+                            {state.friendLinks.value.map((link) => {
+                                const safeHref = normalizeSafeHttpUrl(link.url) || '#';
+                                const hostLabel = extractUrlHostLabel(link.url);
+                                return (
+                                    <div key={link.id} className="da-friend-link-card">
+                                        <a
+                                            className="da-friend-link-card__anchor"
+                                            href={safeHref}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title={link.url}
+                                        >
+                                            <div className="da-friend-link-card__top">
+                                                <span className="da-friend-link-card__title">
+                                                    {link.title}
+                                                </span>
+                                                <div className="da-friend-link-card__badges">
+                                                    {link.category && (
+                                                        <span className="da-tag-chip">
+                                                            {link.category}
+                                                        </span>
+                                                    )}
+                                                    <span
+                                                        className="da-friend-link-card__arrow"
+                                                        aria-hidden="true"
+                                                    >
+                                                        ↗
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            {hostLabel && (
+                                                <div className="da-friend-link-card__host">
+                                                    {hostLabel}
+                                                </div>
+                                            )}
+                                            {link.description && (
+                                                <div className="da-friend-link-card__desc">
+                                                    {link.description}
+                                                </div>
+                                            )}
+                                        </a>
+                                        <div className="da-friend-link-card__actions">
+                                            <ButtonControl
+                                                label="编辑"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => state.openEditFriendLink(link)}
+                                            />
+                                            <ButtonControl
+                                                label="移除"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => void state.deleteFriendLink(link.id)}
+                                            />
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
 
                 {/* 分组 3: 配置备份与恢复 */}

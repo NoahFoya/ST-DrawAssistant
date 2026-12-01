@@ -8,6 +8,7 @@
 
 import type { ImageGenerationMetadata } from './st/chat';
 import type { PresetCategory, PresetItem } from './preset';
+import type { NovelAIUcPreset, NovelAIV5Effort } from './providers/novelai';
 
 /** 绘图服务提供方类型标识 */
 export type ProviderType = 'sdwebui' | 'comfyui' | 'novelai' | 'openai' | 'gemini' | 'grok';
@@ -39,6 +40,8 @@ export interface GenerationParameters {
     workflowId?: string;
     /** 主模型覆盖 */
     baseModel?: string;
+    /** 自定义模型标识覆盖（优先于 baseModel，适用于 NovelAI 与云端接口） */
+    customModel?: string;
     /** 分立 CLIP 模型覆盖 */
     clipName?: string;
     /** VAE 模型覆盖 */
@@ -54,10 +57,14 @@ export interface GenerationParameters {
     hiresSteps?: number;
     hiresDenoise?: number;
     /** NovelAI 专属参数覆盖 */
+    qualityToggle?: boolean;
+    ucPreset?: NovelAIUcPreset;
     cfgRescale?: number;
     smeaMode?: string;
     decrisper?: boolean;
-    convertSyntax?: boolean;
+    variety?: boolean;
+    v5Effort?: NovelAIV5Effort;
+    straightAlpha?: boolean;
     /** 云端服务规格覆盖 */
     aspectRatio?: string;
     imageSize?: string;
@@ -99,32 +106,32 @@ export interface ResolvedLoraSpec {
     readonly triggerWeight: number;
 }
 
+/** 供 NovelAI V4+ 等支持独立角色区块的提供方区分前置风格、正文与后置修饰 */
+export interface PromptSegments {
+    /** 已完成宏展开与标点整理的前置预设文本 */
+    readonly prefix?: string;
+    /** 已完成宏展开与标点整理的正文（完整保留原有标签与权重语法，可能含 [Base]/[Char] 区块标记） */
+    readonly body: string;
+    /** 已完成宏展开与标点整理的后置预设文本 */
+    readonly suffix?: string;
+}
+
 /**
  * 主流程发起的通用绘图请求数据。
  *
  * @remarks
- * 聚焦承载单次生图的核心即时意图（提示词、触发的 LoRA、可选底图与蒙版等）。
+ * 用于封装单次生图的即时请求内容（提示词、触发的 LoRA、可选底图与蒙版等）。
  * 尺寸、步数、采样器、模型及工作流模板等常规超参数由各 Provider 每次生成时从配置中心加载其激活的参数预设；
  * parameters 仅用于指令中极少数的单次覆盖项（如指定种子、局部重绘等），无需传递常规超参数字典。
  */
-/** 供 NovelAI V4+ 等支持独立角色区块的提供方区分前置风格、正文与后置修饰 */
-export interface PromptSegments {
-    /** 已完成宏展开、去重与清洗的前置预设文本 */
-    readonly prefix?: string;
-    /** 已完成宏展开、权重转换与标点清洗的原始正文（可能含 [Base]/[Char] 区块标记） */
-    readonly body: string;
-    /** 已完成宏展开、去重与清洗的后置预设文本 */
-    readonly suffix?: string;
-}
-
 export interface GenerationRequest {
-    /** 正向提示词文本（已完成宏展开、预设拼接与语法转换） */
+    /** 正向提示词文本（已完成宏展开、预设拼接与标点整理） */
     readonly prompt: string;
-    /** 负向提示词文本（已完成宏展开、预设合并与语法转换） */
+    /** 负向提示词文本（已完成宏展开、预设合并与标点整理） */
     readonly negativePrompt?: string;
-    /** 预设拼接与语法转换前的原始正向提示词 */
+    /** 预设拼接与标点整理前的原始正向提示词 */
     readonly rawPrompt?: string;
-    /** 预设合并与语法转换前的原始负向提示词 */
+    /** 预设合并与标点整理前的原始负向提示词 */
     readonly rawNegativePrompt?: string;
     /** 已分段的预处理结果（用于保留前缀/正文/后缀边界，使支持角色独立区块的后端可仅将预设并入主体画面） */
     readonly promptSegments?: PromptSegments;
@@ -342,7 +349,6 @@ export interface ProviderRuntimePort {
         providerType: ProviderType,
         options?: {
             explicitPresetId?: string;
-            throwOnMissingActive?: boolean;
         }
     ): { presetId?: string; preset?: T };
     onWarning?(

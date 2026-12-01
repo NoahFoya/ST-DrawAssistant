@@ -21,10 +21,14 @@ import type {
 import {
     BaseGenerationProvider,
     type BaseProviderOptions,
-    type InFlightAssetSlot,
 } from '../base-provider';
 import {
+    buildBearerJsonHeaders,
+    CloudModelListCache,
+    fetchCloudModelsWithCache,
+    fetchSecondaryImageBlob,
     hashKeyFingerprint,
+    normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
     resolveCloudModelId,
     toCloudGenerationError,
@@ -42,7 +46,6 @@ import {
     HttpError,
     imageInputToBase64,
 } from '../../util/http-client';
-import { logger } from '../../util/logger';
 
 const GROK_DEFAULT_MODEL = 'grok-imagine-image';
 
@@ -52,24 +55,14 @@ export class GrokProvider extends BaseGenerationProvider {
     public override readonly supportsNegativePrompt = false;
     public override readonly supportsHealthPolling = false;
 
-    private static readonly ASSET_CACHE_TTL_MS = 60_000;
-
-    private _modelsCache: { data: string[]; timestamp: number; cacheKey: string } | null = null;
-    private _inFlightModels?: InFlightAssetSlot<string[]>;
-    private _assetCacheGen = 0;
+    private readonly _modelCache = new CloudModelListCache();
 
     public constructor(options: BaseProviderOptions = {}) {
         super(options);
     }
 
     public override clearAssetCache(): void {
-        this._assetCacheGen += 1;
-        this._modelsCache = null;
-        if (this._inFlightModels) {
-            const slot = this._inFlightModels;
-            this._inFlightModels = undefined;
-            slot.controller.abort(new DOMException('Asset cache cleared', 'AbortError'));
-        }
+        this._modelCache.clear();
     }
 
     private _getConfig(): GrokProviderConfig | undefined {
@@ -82,21 +75,15 @@ export class GrokProvider extends BaseGenerationProvider {
     }
 
     public getV1BaseUrl(): string {
-        const base = this.getServerUrl().replace(/\/images\/(?:generations|edits)$/i, '');
-        if (/\/v[0-9]+(?:[a-z]*)?$/i.test(base)) {
-            return base;
-        }
-        return `${base}/v1`;
+        return normalizeVersionedApiBaseUrl(
+            this.getServerUrl(),
+            /\/images\/(?:generations|edits)$/i,
+            'v1'
+        );
     }
 
     private _buildHeaders(apiKey?: string): Record<string, string> {
-        const headers: Record<string, string> = {
-            'Content-Type': 'application/json',
-        };
-        if (apiKey) {
-            headers['Authorization'] = `Bearer ${apiKey}`;
-        }
-        return headers;
+        return buildBearerJsonHeaders(apiKey);
     }
 
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
@@ -127,69 +114,41 @@ export class GrokProvider extends BaseGenerationProvider {
         const v1Base = this.getV1BaseUrl();
         const config = this._getConfig();
         const transport = this.getTransport();
-        const keyFingerprint = hashKeyFingerprint(config?.apiKey);
-        const cacheKey = `${v1Base}::${transport}::${keyFingerprint}`;
-        const now = Date.now();
-
-        if (
-            !forceRefresh &&
-            this._modelsCache &&
-            this._modelsCache.cacheKey === cacheKey &&
-            now - this._modelsCache.timestamp < GrokProvider.ASSET_CACHE_TTL_MS
-        ) {
-            return this._modelsCache.data;
-        }
-
-        const reqGen = this._assetCacheGen;
+        const buildKey = (base: string, tr: typeof transport, apiKey?: string) =>
+            `${base}::${tr}::${hashKeyFingerprint(apiKey)}`;
+        const cacheKey = buildKey(v1Base, transport, config?.apiKey);
         const url = `${v1Base}/models`;
-        return this.shareInFlightAsset(
-            () => this._inFlightModels,
-            (slot) => {
-                this._inFlightModels = slot;
-            },
-            cacheKey,
-            forceRefresh,
-            async (internalSignal) => {
-                try {
-                    const response = await this.fetchWithTransport(
-                        url,
-                        {
-                            method: 'GET',
-                            headers: this._buildHeaders(config?.apiKey),
-                            timeoutMs: 10000,
-                            signal: internalSignal,
-                        },
-                        transport
-                    );
 
-                    const data = (await response.json()) as
-                        | { data?: Array<{ id?: string }> }
-                        | Array<{ id?: string }>;
-                    const rawModels = Array.isArray(data) ? data : data.data ?? [];
-                    const filtered = filterGrokImageModels(rawModels);
-                    const latestKey = `${this.getV1BaseUrl()}::${this.getTransport()}::${hashKeyFingerprint(this._getConfig()?.apiKey)}`;
-                    if (reqGen === this._assetCacheGen && latestKey === cacheKey) {
-                        this._modelsCache = { data: filtered, timestamp: Date.now(), cacheKey };
-                    }
-                    return filtered;
-                } catch (err: unknown) {
-                    if (
-                        internalSignal.aborted ||
-                        (err instanceof DOMException && err.name === 'AbortError')
-                    ) {
-                        throw err;
-                    }
-                    this.rethrowTransportDiagnostic(err);
-                    if (err instanceof HttpError && (err.status === 404 || err.status === 405 || err.status === 501)) {
-                        logger.debug(`[GrokProvider] 服务端未实现 /models 接口 (HTTP ${err.status})，跳过模型枚举`);
-                    } else {
-                        logger.warn(`[GrokProvider] 拉取模型列表 (${url}) 失败:`, err);
-                    }
-                    return [];
-                }
+        return fetchCloudModelsWithCache({
+            cache: this._modelCache,
+            cacheKey,
+            getLatestCacheKey: () =>
+                buildKey(this.getV1BaseUrl(), this.getTransport(), this._getConfig()?.apiKey),
+            forceRefresh,
+            signal,
+            logPrefix: '[GrokProvider]',
+            urlForLog: url,
+            rethrowTransportDiagnostic: (e) => this.rethrowTransportDiagnostic(e),
+            shareInFlight: (getSlot, setSlot, key, force, fetcher, sig) =>
+                this.shareInFlightAsset(getSlot, setSlot, key, force, fetcher, sig),
+            loadModels: async (internalSignal) => {
+                const response = await this.fetchWithTransport(
+                    url,
+                    {
+                        method: 'GET',
+                        headers: this._buildHeaders(config?.apiKey),
+                        timeoutMs: 10000,
+                        signal: internalSignal,
+                    },
+                    transport
+                );
+                const data = (await response.json()) as
+                    | { data?: Array<{ id?: string }> }
+                    | Array<{ id?: string }>;
+                const rawModels = Array.isArray(data) ? data : data.data ?? [];
+                return filterGrokImageModels(rawModels);
             },
-            signal
-        );
+        });
     }
 
     public async generate(
@@ -307,25 +266,35 @@ export class GrokProvider extends BaseGenerationProvider {
         if (typeof firstImage.b64_json === 'string' && firstImage.b64_json.trim()) {
             blob = base64ToBlob(firstImage.b64_json, 'image/png');
         } else if (firstImage.url) {
-            let imgResponse: Response;
-            try {
-                imgResponse = await this.fetchWithTransport(
-                    firstImage.url,
-                    { method: 'GET', timeoutMs: maxTimeoutMs, signal, retries: 0 },
-                    transport
-                );
-            } catch (err: unknown) {
-                if (err instanceof HttpError) {
-                    throw this.formatProviderHttpError(err, '图像 URL 下载失败');
-                }
-                throw err;
-            }
-            blob = await imgResponse.blob();
+            blob = await fetchSecondaryImageBlob({
+                imageUrl: firstImage.url,
+                startTime,
+                maxTimeoutMs,
+                serviceLabel: 'xAI Grok',
+                transport,
+                signal,
+                fetchWithTransport: (u, init, t) => this.fetchWithTransport(u, init, t),
+                onHttpError: (err) =>
+                    this.formatProviderHttpError(err, 'xAI Grok 图像 URL 下载失败'),
+            });
         } else {
             throw new Error('xAI Grok 响应中不含有效图像字段（b64_json 或 url）');
         }
 
         blob = await ensureValidImageBlob(blob, 'xAI Grok 服务');
+
+        const finalModel =
+            typeof requestBody['model'] === 'string' && requestBody['model'].trim()
+                ? requestBody['model'].trim()
+                : resolvedModel;
+        const finalAspectRatio =
+            typeof requestBody['aspect_ratio'] === 'string' && requestBody['aspect_ratio'].trim()
+                ? requestBody['aspect_ratio'].trim()
+                : resolvedAspectRatio;
+        const finalResolution =
+            typeof requestBody['resolution'] === 'string' && requestBody['resolution'].trim()
+                ? requestBody['resolution'].trim()
+                : resolvedResolution;
 
         const durationMs = Date.now() - startTime;
         const metadata: ImageGenerationMetadata = {
@@ -334,9 +303,9 @@ export class GrokProvider extends BaseGenerationProvider {
             engine: 'grok',
             mode: isEdit ? 'inpaint' : 'txt2img',
             durationMs,
-            baseModel: resolvedModel,
-            aspectRatio: resolvedAspectRatio,
-            resolution: resolvedResolution,
+            baseModel: finalModel,
+            aspectRatio: finalAspectRatio,
+            resolution: finalResolution,
         };
 
         return { blob, metadata };

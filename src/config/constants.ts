@@ -2,10 +2,10 @@
  * ST-DrawAssistant 全局基础常量定义。
  */
 
-import type { ThemePresetData } from '@types';
+import type { FriendLinkItem, ThemePresetData } from '@types';
 
 export const EXTENSION_TITLE = 'ST-DrawAssistant 绘画助手';
-export const EXTENSION_VERSION = '1.6.3';
+export const EXTENSION_VERSION = '1.7.0';
 
 /** 插件 GitHub 仓库与更新检测配置 */
 export const GITHUB_REPO = 'NoahFoya/ST-DrawAssistant';
@@ -66,3 +66,49 @@ export const SAFE_FALLBACK_THEME: Readonly<ThemePresetData> = Object.freeze({
     borderHighlight: 'rgba(203, 166, 247, 0.34)',
     borderSubtle: 'rgba(205, 214, 244, 0.05)',
 });
+
+/** 「关于」页面默认友情链接与常用外部绘画工具列表 */
+export const DEFAULT_FRIEND_LINKS: ReadonlyArray<FriendLinkItem> = Object.freeze([
+    {
+        id: 'link_spell_looyun',
+        title: '魔法咒语解析',
+        url: 'https://looyun.github.io/spell/',
+        category: '解析工具',
+        description: '本地提取图片 EXIF / Stealth 元数据、画师串与生成参数',
+    },
+    {
+        id: 'link_spell_novelai_dev',
+        title: '法术解析 (Spell)',
+        url: 'https://spell.novelai.dev/',
+        category: '解析工具',
+        description: '支持 NovelAI / SD-WebUI / ComfyUI 的图片生成参数与提示词反查工具',
+    },
+    {
+        id: 'link_booru_tag_cart',
+        title: 'BooruTagCart 标签超市',
+        url: 'https://xhoxye.github.io/BooruTagCart/',
+        category: '标签超市',
+        description: 'Danbooru 标签分类检索、购物车拼词与 NAI / SD 权重切换',
+    },
+    {
+        id: 'link_novelai_tag_book',
+        title: 'NovelAI 魔导书',
+        url: 'https://thereisnospon.github.io/NovelAiTag/',
+        category: '标签超市',
+        description: '结构化常用提示词、画风与角色特征标签速查手册',
+    },
+    {
+        id: 'link_danbooru_wiki',
+        title: 'Danbooru 标签维基',
+        url: 'https://danbooru.donmai.us/wiki_pages/tag_groups',
+        category: '词表参考',
+        description: 'Danbooru 官方标签分组索引与英文词条释义来源',
+    },
+    {
+        id: 'link_civitai',
+        title: 'Civitai 模型社区',
+        url: 'https://civitai.com/',
+        category: '模型社区',
+        description: 'SD / Flux / Illustrious 底模、LoRA 与参考样张检索',
+    },
+]);

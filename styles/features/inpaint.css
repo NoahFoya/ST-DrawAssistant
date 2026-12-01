@@ -313,6 +313,10 @@
     gap: 16px;
 }
 
+.da-inpaint-inspector-content > * {
+    flex-shrink: 0;
+}
+
 .da-inpaint-section {
     display: flex;
     flex-direction: column;

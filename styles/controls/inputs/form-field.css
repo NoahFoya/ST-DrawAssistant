@@ -199,10 +199,6 @@
     flex-shrink: 0 !important;
 }
 
-.st-da-root .da-field-label::after {
-    content: none !important;
-}
-
 .da-field-required {
     color: var(--da-color-error, #f43f5e);
     font-weight: 700;

@@ -3,7 +3,7 @@
  *
  * @remarks
  * 1. 结构形式：维护行内状态微标（.da-badge）。
- * 2. 语义色彩：提供 success / accent / muted / warn / error 色彩变体。
+ * 2. 语义色彩：提供 primary / success / warning / danger / info / neutral 色彩变体。
  */
 
 /* 1. 通用语义状态微标族 */
@@ -36,7 +36,6 @@
     box-shadow: 0 0 4px var(--da-color-success);
 }
 
-.da-badge--accent .da-badge__dot,
 .da-badge--primary .da-badge__dot {
     background-color: var(--da-accent-color);
     box-shadow: 0 0 4px var(--da-accent-color);
@@ -47,20 +46,16 @@
     box-shadow: 0 0 4px var(--da-color-info);
 }
 
-.da-badge--muted .da-badge__dot,
 .da-badge--neutral .da-badge__dot {
     background-color: var(--da-text-muted);
 }
 
-.da-badge--warn .da-badge__dot,
 .da-badge--warning .da-badge__dot {
     background-color: var(--da-color-warn);
     box-shadow: 0 0 4px var(--da-color-warn);
 }
 
-.da-badge--danger .da-badge__dot,
-.da-badge--error .da-badge__dot,
-.da-badge--invalid .da-badge__dot {
+.da-badge--danger .da-badge__dot {
     background-color: var(--da-color-error);
     box-shadow: 0 0 4px var(--da-color-error);
 }
@@ -77,7 +72,6 @@
 }
 
 /* 品牌强调 / 活跃状态 */
-.da-badge--accent,
 .da-badge--primary {
     background: rgba(var(--da-accent-rgb), 0.15) !important;
     border-color: rgba(var(--da-accent-rgb), 0.35) !important;
@@ -92,7 +86,6 @@
 }
 
 /* 次级弱化 / 离线 / 默认状态 */
-.da-badge--muted,
 .da-badge--neutral {
     background: var(--da-bg-input);
     border-color: var(--da-border-color);
@@ -107,18 +100,14 @@
 }
 
 /* 警告 / 待处理 / 连通延迟告警 */
-.da-badge--warn,
 .da-badge--warning {
     background: rgba(var(--da-color-warn-rgb), 0.15) !important;
     color: var(--da-color-warn) !important;
     border: 1px solid rgba(var(--da-color-warn-rgb), 0.35) !important;
 }
 
-/* 异常 / 错误 / 依赖模型失效告警 */
-.da-badge--danger,
-.da-badge--error,
-.da-badge--invalid,
-.da-badge--missing {
+/* 异常 / 错误告警 */
+.da-badge--danger {
     background: rgba(var(--da-color-error-rgb), 0.15) !important;
     color: var(--da-color-error) !important;
     border: 1px solid rgba(var(--da-color-error-rgb), 0.35) !important;

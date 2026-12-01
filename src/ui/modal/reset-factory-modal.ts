@@ -61,7 +61,7 @@ interface ResetGroupDef {
 const RESET_GROUPS: ResetGroupDef[] = [
     {
         title: '核心配置与预设',
-        subtitle: '选定项目将恢复为默认值并重载对应本地预设',
+        subtitle: '选定项目将恢复为默认值并重载对应内置默认预设',
         options: [
             {
                 key: 'general',
@@ -332,7 +332,7 @@ export function openResetFactoryModal(options: ResetFactoryModalOptions = {}): D
 
             const cb = document.createElement('input');
             cb.type = 'checkbox';
-            cb.className = 'da-reset-factory-option__checkbox';
+            cb.className = 'da-checkbox da-reset-factory-option__checkbox';
             cb.checked = stateMap.get(opt.key) ?? false;
             cb.onchange = () => {
                 stateMap.set(opt.key, cb.checked);

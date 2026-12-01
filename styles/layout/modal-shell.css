@@ -20,6 +20,7 @@ html.da-has-active-modal body {
     html.da-has-active-modal,
     html.da-has-active-modal body {
         overflow: hidden;
+        overflow: clip;
     }
 }
 
@@ -43,6 +44,7 @@ html.da-has-active-modal body {
     padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
         max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
     overflow-x: hidden;
+    overflow-x: clip;
     overflow-y: auto;
     overscroll-behavior: contain;
     animation: da-backdrop-fade 0.18s var(--da-ease);
@@ -56,6 +58,7 @@ html.da-has-active-modal body {
     .da-modal-backdrop.da-modal-backdrop--fullscreen {
         padding: 0;
         overflow: hidden;
+        overflow: clip;
     }
 
     .da-modal-backdrop.da-modal-backdrop--fullscreen > * {
@@ -66,6 +69,7 @@ html.da-has-active-modal body {
         align-items: flex-end;
         padding: max(24px, env(safe-area-inset-top)) 0 0 0;
         overflow: hidden;
+        overflow: clip;
     }
 
     .da-modal-backdrop.da-modal-backdrop--sheet > * {
@@ -84,6 +88,7 @@ html.da-has-active-modal body {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    overflow: clip;
     background: var(--da-bg-modal);
     border: 1px solid var(--da-border-color);
     border-radius: var(--da-radius-modal, 16px);
@@ -96,7 +101,7 @@ html.da-has-active-modal body {
 
 /* 3. 弹窗主体水平分栏容器 (.da-modal-body)
    承载左侧导航侧边栏（.da-sidebar-tabs）与右侧内容滚动区（.da-modal-content）的水平弹性容器；
-   overflow: hidden 与 min-height: 0 保证内部各子容器建立局部独立滚动区域，防止内容溢出容器。 */
+   overflow: clip 与 min-height: 0 保证内部各子容器建立局部独立滚动区域，防止内容溢出或连带偏移。 */
 .st-da-root .da-modal-body {
     display: flex;
     flex-direction: row;
@@ -106,6 +111,7 @@ html.da-has-active-modal body {
     min-width: 0;
     width: 100%;
     overflow: hidden;
+    overflow: clip;
     box-sizing: border-box;
     background: var(--da-bg-primary);
 }
@@ -199,6 +205,10 @@ html.da-has-active-modal body {
     overscroll-behavior: contain;
 }
 
+.da-reset-factory-body > * {
+    flex-shrink: 0;
+}
+
 .da-reset-factory-toolbar {
     display: flex;
     align-items: center;
@@ -266,8 +276,9 @@ html.da-has-active-modal body {
     background-color: var(--da-bg-hover, rgba(255, 255, 255, 0.05));
 }
 
-.da-reset-factory-option__checkbox {
-    margin-top: 3px;
+.st-da-root input[type="checkbox"].da-reset-factory-option__checkbox,
+.da-modal-backdrop input[type="checkbox"].da-reset-factory-option__checkbox {
+    margin-top: 2px;
     cursor: pointer;
 }
 
@@ -464,6 +475,9 @@ html.da-has-active-modal body {
 }
 
 .da-floating-menu-item__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
     font-size: 14px;
     line-height: 1;
@@ -525,6 +539,7 @@ html.da-has-active-modal body {
     border: 1px solid var(--da-border-color);
     box-shadow: var(--da-shadow-modal);
     overflow: hidden;
+    overflow: clip;
     box-sizing: border-box;
     animation: da-modal-slide-in 0.2s var(--da-ease);
 }
@@ -604,6 +619,10 @@ html.da-has-active-modal body {
     flex: 1 1 auto;
     min-height: 0;
     box-sizing: border-box;
+}
+
+.da-submodal-body:not(.da-prompt-import-body) > * {
+    flex-shrink: 0;
 }
 
 .da-submodal-footer {

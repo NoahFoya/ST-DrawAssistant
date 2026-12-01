@@ -3,7 +3,7 @@
  *
  * @remarks
  * 作为图库重新生成与楼层编辑重绘共用的纯业务调度规划模块，遵循「单一 raw 管线、单一事实源、缺失即报错」原则：
- * 1. 楼层与图库在编辑重绘时统一只面向原始提示词 (`rawPrompt` / `rawNegativePrompt`)，「元信息」弹窗独立展示最终提示词；
+ * 1. 楼层与图库在编辑重绘时统一只面向原始提示词 (`rawPrompt` / `rawNegativePrompt`)，「生图信息与参数」弹窗独立展示最终提示词；
  * 2. 「复现原参数 ('original')」强依赖记录保存的原参数与关联预设 ID（生图预设、提示词预设、ComfyUI 同/跨模式工作流），
  *    任意前置预设丢失或原图缺少 `rawPrompt` 时均直接报错阻断，不做静默降级或兼容回退；
  * 3. 「按当前配置 ('current')」使用当前激活服务与预设对编辑框内原始提示词执行标准 raw 管线编译。
@@ -20,6 +20,11 @@ import type {
     StoredImageRecord,
     WorkflowPresetData,
 } from '@types';
+import {
+    isNovelAIUcPreset,
+    resolveGeminiModelCapabilities,
+    resolveNovelAIModelCapabilities,
+} from '../domain';
 import { providerRegistry } from '../provider/registry';
 import { settingsStore, type SettingsStore } from '../store/settings-store';
 import type { SubmitTaskOptions } from './generation-orchestrator';
@@ -512,6 +517,8 @@ function buildOriginalParameterOverrides(
     } else {
         if (typeof meta.baseModel === 'string' && meta.baseModel.trim()) {
             params.baseModel = meta.baseModel.trim();
+            // 显式置空 customModel 覆盖当前预设自定义模型，确保复现原图模型而不被后续预设劫持
+            params.customModel = '';
         }
         if (providerType === 'sdwebui') {
             if (typeof meta.vaeName === 'string' && meta.vaeName.trim()) {
@@ -520,32 +527,69 @@ function buildOriginalParameterOverrides(
             if (typeof meta.clipSkip === 'number' && Number.isFinite(meta.clipSkip)) {
                 params.clipSkip = meta.clipSkip;
             }
-            if (meta.enableHires !== undefined) {
-                params.enableHires = Boolean(meta.enableHires);
-                if (meta.hiresUpscaler) params.hiresUpscaler = String(meta.hiresUpscaler);
-                if (typeof meta.hiresScale === 'number') params.hiresScale = meta.hiresScale;
-                if (typeof meta.hiresSteps === 'number') params.hiresSteps = meta.hiresSteps;
-                if (typeof meta.hiresDenoise === 'number') params.hiresDenoise = meta.hiresDenoise;
+            if (!inpaint) {
+                if (meta.enableHires !== undefined) {
+                    params.enableHires = Boolean(meta.enableHires);
+                    if (meta.hiresUpscaler) params.hiresUpscaler = String(meta.hiresUpscaler);
+                    if (typeof meta.hiresScale === 'number') params.hiresScale = meta.hiresScale;
+                    if (typeof meta.hiresSteps === 'number') params.hiresSteps = meta.hiresSteps;
+                    if (typeof meta.hiresDenoise === 'number') params.hiresDenoise = meta.hiresDenoise;
+                } else {
+                    params.enableHires = false;
+                }
             }
         } else if (providerType === 'novelai') {
+            const naiCaps =
+                typeof meta.baseModel === 'string' && meta.baseModel.trim()
+                    ? resolveNovelAIModelCapabilities(meta.baseModel.trim(), meta.v5Effort ?? 'high')
+                    : undefined;
+            if (typeof meta.qualityToggle === 'boolean') {
+                params.qualityToggle = meta.qualityToggle;
+            }
+            if (isNovelAIUcPreset(meta.ucPreset)) {
+                params.ucPreset = meta.ucPreset;
+            }
             if (typeof meta.cfgRescale === 'number' && Number.isFinite(meta.cfgRescale)) {
                 params.cfgRescale = meta.cfgRescale;
+            } else if (naiCaps?.supportsCfgRescale) {
+                params.cfgRescale = 0;
             }
             if (typeof meta.smeaMode === 'string' && meta.smeaMode.trim()) {
                 params.smeaMode = meta.smeaMode.trim();
             }
             if (meta.decrisper !== undefined) {
                 params.decrisper = Boolean(meta.decrisper);
+            } else if (naiCaps?.supportsDecrisper) {
+                params.decrisper = false;
+            }
+            if (meta.variety !== undefined) {
+                params.variety = Boolean(meta.variety);
+            } else if (naiCaps?.supportsVariety) {
+                params.variety = false;
+            }
+            if (meta.v5Effort === 'high' || meta.v5Effort === 'medium') {
+                params.v5Effort = meta.v5Effort;
+            }
+            if (meta.straightAlpha !== undefined) {
+                params.straightAlpha = Boolean(meta.straightAlpha);
+            } else if (naiCaps?.supportsStraightAlpha) {
+                params.straightAlpha = false;
             }
         } else {
             if (typeof meta.aspectRatio === 'string' && meta.aspectRatio.trim()) {
                 params.aspectRatio = meta.aspectRatio.trim();
-            } else if (!inpaint && params.width && params.height) {
-                // 固定像素历史记录缺乏 aspectRatio 字段时显式锁定 custom，防止被预设默认值 'auto' 覆盖
+            } else if (providerType === 'openai' && !inpaint && params.width && params.height) {
+                // OpenAI 固定像素历史记录缺乏 aspectRatio 字段时显式锁定 custom，防止被预设默认值 'auto' 覆盖
                 params.aspectRatio = 'custom';
             }
             if (typeof meta.imageSize === 'string' && meta.imageSize.trim()) {
                 params.imageSize = meta.imageSize.trim();
+            } else if (
+                providerType === 'gemini' &&
+                meta.baseModel &&
+                resolveGeminiModelCapabilities(meta.baseModel).supportsImageSize
+            ) {
+                params.imageSize = 'auto';
             }
             if (typeof meta.resolution === 'string' && meta.resolution.trim()) {
                 params.resolution = meta.resolution.trim();

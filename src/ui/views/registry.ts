@@ -20,6 +20,7 @@ import { createThemeTabView } from './theme-tab';
 import { createMaterialsTabView } from './materials-tab';
 import { createPromptsTabView } from './prompts-tab';
 import { createLexiconTabView } from './lexicon-tab';
+import { createPresetsTabView } from './presets-tab';
 import { createGalleryTabView } from './gallery-tab';
 import { createFabTabView } from './fab-tab';
 
@@ -68,9 +69,18 @@ export function registerDefaultViews(modal: SettingsModal): void {
     // 13. 本地联想词库选项卡
     modal.registerViewFactory('lexicon', () => createLexiconTabView());
 
-    // 14. 本地图库选项卡
+    // 14. 统一预设管理选项卡
+    modal.registerViewFactory('presets', () =>
+        createPresetsTabView({
+            onNavigateToTarget: (target) => {
+                void modal.navigateToPresetTarget(target);
+            },
+        })
+    );
+
+    // 15. 本地图库选项卡
     modal.registerViewFactory('gallery', () => createGalleryTabView());
 
-    // 15. 悬浮球快捷入口选项卡
+    // 16. 悬浮球快捷入口选项卡
     modal.registerViewFactory('fab', () => createFabTabView());
 }

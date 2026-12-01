@@ -1,9 +1,11 @@
 /**
- * 浏览器端剪贴板与文件下载 IO 工具。
+ * 浏览器端剪贴板、文件读写、图片校验、下载与安全链接辅助工具。
  *
  * @remarks
- * 统一封装剪贴板文本复制（优先异步 Clipboard API，受限环境自动降级为临时 textarea）
- * 与浏览器端文本 / JSON / 图像文件下载（按真实二进制格式匹配扩展名并延迟回收临时 Object URL）。
+ * 统一封装剪贴板文本/图片复制（优先异步 Clipboard API，受限环境自动降级为临时 textarea）、
+ * 本地文本读取 (`readFileAsText`)、上传图片二进制魔数与 SVG 核验 (`verifyUploadedImageFile`)、
+ * 安全的 HTTP(S) 链接归一化与域名展示 (`normalizeSafeHttpUrl` / `extractUrlHostLabel`)，
+ * 以及浏览器端文本 / JSON / 图像文件下载（按真实二进制格式匹配扩展名并延迟回收临时 Object URL）。
  */
 
 import { detectImageMimeFromHeader } from './image-metadata';
@@ -207,11 +209,48 @@ export async function downloadImageAsset(options: DownloadImageAssetOptions): Pr
 }
 
 /**
+ * 通过二进制文件头魔数验证本地上传的图像文件真实性，防止伪装扩展名或伪造 MIME 的文本/脚本文件混入。
+ */
+export async function verifyUploadedImageFile(file: Blob): Promise<boolean> {
+    if (!file || file.size === 0) {
+        return false;
+    }
+    if (typeof file.slice === 'function' && typeof file.arrayBuffer === 'function') {
+        try {
+            const headBuffer = await file.slice(0, 256).arrayBuffer();
+            const header = new Uint8Array(headBuffer);
+            if (detectImageMimeFromHeader(header)) {
+                return true;
+            }
+            if (file.type === 'image/svg+xml') {
+                const headText = new TextDecoder('utf-8').decode(header).trimStart().toLowerCase();
+                return headText.startsWith('<svg') || (headText.startsWith('<?xml') && headText.includes('<svg'));
+            }
+            return false;
+        } catch {
+            // 部分测试 mock 环境不支持 slice/arrayBuffer 时降级校验 MIME 声明
+        }
+    }
+    return typeof file.type === 'string' && file.type.startsWith('image/');
+}
+
+/**
  * 将图像 Blob 转换为 PNG Blob（浏览器 ClipboardItem 通用要求 image/png）。
  */
 async function convertBlobToPng(blob: Blob): Promise<Blob> {
     if (blob.type === 'image/png') {
-        return blob;
+        if (typeof blob.slice === 'function' && typeof blob.arrayBuffer === 'function') {
+            try {
+                const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+                if (detectImageMimeFromHeader(header) === 'image/png') {
+                    return blob;
+                }
+            } catch {
+                return blob;
+            }
+        } else {
+            return blob;
+        }
     }
     const url = URL.createObjectURL(blob);
     try {
@@ -303,6 +342,36 @@ export function revokeBlobObjectUrl(url?: string | null): void {
         URL.revokeObjectURL(url);
     } catch {
         // 忽略临时 URL 回收异常
+    }
+}
+
+/**
+ * 校验并规范化外部 HTTP / HTTPS 链接地址，拒绝非 http(s) 协议以防伪协议注入。
+ */
+export function normalizeSafeHttpUrl(rawUrl: string): string | null {
+    const trimmed = (rawUrl || '').trim();
+    if (!trimmed) return null;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return null;
+        }
+        return parsed.href;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 提取安全 HTTP / HTTPS 链接的主机名展示文本。
+ */
+export function extractUrlHostLabel(rawUrl: string): string {
+    const safe = normalizeSafeHttpUrl(rawUrl);
+    if (!safe) return '';
+    try {
+        return new URL(safe).hostname;
+    } catch {
+        return '';
     }
 }
 

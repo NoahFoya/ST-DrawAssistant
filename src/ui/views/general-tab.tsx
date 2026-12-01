@@ -1,5 +1,5 @@
 /**
- * 插件设置选项卡视图 (GeneralTabView)。
+ * 插件设置选项卡视图 (GeneralTab)。
  *
  * @remarks
  * 基于 Preact JSX 与 SchemaForm 声明式构建常规配置卡片，
@@ -51,7 +51,6 @@ interface GeneralFormModel {
     imageActionPanelEnabled: boolean;
     lightboxEnabled: boolean;
     lightboxHistoryLimit: number;
-    cleanPrompt: boolean;
     cleanPromptPunctuation: boolean;
     normalizeChinesePunctuation: boolean;
     thinkingDisplayMode: ThinkingDisplayMode;
@@ -224,15 +223,6 @@ const GENERAL_CARDS_SCHEMA: CardSchema<GeneralFormModel>[] = [
                 disabledWhen: (m) => !m.enabled || !m.lightboxEnabled,
                 tooltip:
                     '楼层图片重新生成或局部重绘后，在放大预览中按时间顺序保留的可翻页对比历史数量（默认 10 张；设为 0 则不保留）。超出上限仅移除关联，不会删除图库中的原图。',
-            },
-            {
-                key: 'cleanPrompt',
-                label: '提示词 Tags 自动去重',
-                type: 'switch',
-                width: 'w-toggle',
-                disabledWhen: (m) => !m.enabled,
-                tooltip:
-                    '开启后仅剔除前后缀及负向预设中与原始提示词重复的英文标签，不改动原始提示词自身内容；完整保留多角色隔离标签、中英文自然句式与 <lora:...> / <wlr:...> 语法。',
             },
             {
                 key: 'cleanPromptPunctuation',
@@ -420,7 +410,6 @@ function buildGeneralFormModel(): GeneralFormModel {
             0,
             Math.min(50, Math.round(Number(lightbox?.historyLimit ?? 10)))
         ),
-        cleanPrompt: s.cleanPrompt ?? true,
         cleanPromptPunctuation: s.cleanPromptPunctuation ?? true,
         normalizeChinesePunctuation: Boolean(s.normalizeChinesePunctuation),
         thinkingDisplayMode: (s.thinkingDisplayMode || 'collapse') as ThinkingDisplayMode,
@@ -466,7 +455,6 @@ const DIRECT_BOOLEAN_SETTING_KEYS = new Set<keyof GeneralFormModel>([
     'cancelOnChatChange',
     'cancelOnSwipe',
     'autoGenerate',
-    'cleanPrompt',
     'cleanPromptPunctuation',
     'normalizeChinesePunctuation',
     'saveToServer',
@@ -497,7 +485,6 @@ function handleGeneralFieldChange<K extends keyof GeneralFormModel>(
                 | 'cancelOnChatChange'
                 | 'cancelOnSwipe'
                 | 'autoGenerate'
-                | 'cleanPrompt'
                 | 'cleanPromptPunctuation'
                 | 'normalizeChinesePunctuation'
                 | 'saveToServer',

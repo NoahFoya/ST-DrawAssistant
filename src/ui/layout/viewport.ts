@@ -187,6 +187,71 @@ export function computeAnchoredPosition(options: AnchorPositionOptions): AnchorP
 }
 
 /**
+ * 仅在指定水平滚动容器内部将子元素居中，避免原生 scrollIntoView 连带横向滚动页面根节点或父级弹窗遮罩。
+ */
+export function scrollChildIntoHorizontalCenter(
+    container: HTMLElement | null | undefined,
+    child: HTMLElement | null | undefined,
+    behavior: ScrollBehavior = 'smooth'
+): void {
+    if (!container || !child || !container.contains(child)) {
+        return;
+    }
+    const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+    if (maxScrollLeft <= 0 || container.clientWidth <= 0) {
+        return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const childRect = child.getBoundingClientRect();
+    const childCenterOffset = childRect.left - containerRect.left + childRect.width / 2;
+    const rawTarget = container.scrollLeft + childCenterOffset - container.clientWidth / 2;
+    const nextLeft = Math.max(0, Math.min(maxScrollLeft, Math.round(rawTarget)));
+
+    if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ left: nextLeft, behavior });
+    } else {
+        container.scrollLeft = nextLeft;
+    }
+}
+
+/**
+ * 仅在指定滚动容器内部将子元素纵向滚动至可见区间（模拟 block: 'nearest'），不向上传播滚动祖先视口。
+ */
+export function scrollChildIntoContainerView(
+    container: HTMLElement | null | undefined,
+    child: HTMLElement | null | undefined,
+    behavior: ScrollBehavior = 'smooth',
+    padding = 12
+): void {
+    if (!container || !child || !container.contains(child)) {
+        return;
+    }
+    const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+    if (maxScrollTop <= 0 || container.clientHeight <= 0) {
+        return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const childRect = child.getBoundingClientRect();
+
+    let nextTop: number | null = null;
+    if (childRect.top < containerRect.top + padding) {
+        nextTop = container.scrollTop - (containerRect.top + padding - childRect.top);
+    } else if (childRect.bottom > containerRect.bottom - padding) {
+        nextTop = container.scrollTop + (childRect.bottom - (containerRect.bottom - padding));
+    }
+    if (nextTop === null) {
+        return;
+    }
+
+    const clampedTop = Math.max(0, Math.min(maxScrollTop, Math.round(nextTop)));
+    if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top: clampedTop, behavior });
+    } else {
+        container.scrollTop = clampedTop;
+    }
+}
+
+/**
  * 全局视口状态同步服务。
  */
 export class ViewportService implements Disposable {

@@ -4,7 +4,7 @@
  * 基于 NovelAI HTTP API 对接官方云端 (`novelai-official`)、官方反代 (`novelai-proxy`) 与第三方兼容中转 (`custom`) 图像生成服务：
  * 1. 官方与官方反代仅在请求头携带 Authorization: Bearer 鉴权并解包 ZIP；第三方中转额外兼容请求体 token 及 JSON/图像直出响应；
  * 2. 图像宽高必须为 64 的整数倍；
- * 3. 按模型版本组装 parameters（V4/V4.5/V5 支持单串平铺与 `[Base]`/`[Char]` 多角色分块 `v4_prompt`，V3 自动展平并采用扁平参数）。
+ * 3. 严格区分 V3 / V4-V4.5 / V5 三代参数协议：独立处理 Variety+ (skip_cfg_above_sigma)、V5 Effort / straight_alpha / 可选 noise_schedule 与多角色 `[Base]`/`[Char]` 结构。
  */
 
 import type {
@@ -14,31 +14,58 @@ import type {
     ProviderType,
     ImageGenerationMetadata,
     NovelAIProviderConfig,
+    NovelAIUcPreset,
     DrawingPresetData,
 } from '@types';
 import { BaseGenerationProvider, type BaseProviderOptions } from '../base-provider';
+import { fetchSecondaryImageBlob } from '../cloud-provider-utils';
 import {
     base64ToBlob,
     detectHostRuntime,
-    detectImageMimeFromBytes,
     ensureValidImageBlob,
     HttpError,
+    resolveHttpErrorMessage,
 } from '../../util/http-client';
+import { detectImageMimeFromBytes } from '../../util/image-metadata';
 import {
+    NOVELAI_ACCOUNT_HOST,
     NOVELAI_IMAGE_HOST,
     NOVELAI_CUSTOM_SERVICE_ID,
     NOVELAI_OFFICIAL_SERVICE_ID,
     NOVELAI_PROXY_SERVICE_ID,
+    type NovelAIV5Effort,
+    type NovelAIModelFamily,
+    calculateNovelAISkipCfgAboveSigma,
     joinPromptSegment,
+    normalizeNovelAIUcPreset,
     parseNovelAISlotBlocks,
+    resolveNovelAIModelCapabilities,
     resolveNovelAIModelFamily,
     resolveNovelAIModelName,
+    resolveNovelAIUcPresetIndex,
 } from '../../domain';
+import { logger } from '../../util/logger';
 
 /** NovelAI 图像生成 API 接口路径 */
 const NOVELAI_GENERATE_ENDPOINT = '/ai/generate-image';
 /** NovelAI 第三方中转缺失后缀时的候选补全后缀 */
 const NOVELAI_CUSTOM_SUFFIX_CANDIDATES = ['/ai/generate-image', '/generate-image'] as const;
+/** NovelAI 生图接口收到空请求或方法不匹配时视为服务可达的 HTTP 状态码 */
+const NOVELAI_REACHABLE_ERROR_STATUSES = new Set([400, 405, 415, 422]);
+
+function rethrowIfAborted(err: unknown, signal?: AbortSignal): void {
+    if (!signal?.aborted) return;
+    if (signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError') {
+        throw signal.reason;
+    }
+    if (
+        err instanceof DOMException &&
+        (err.name === 'AbortError' || err.name === 'TimeoutError')
+    ) {
+        throw err;
+    }
+    throw new DOMException('Aborted', 'AbortError');
+}
 
 /**
  * 解析并构建最终的生图请求地址。
@@ -65,14 +92,417 @@ export function resolveNovelAIEndpoint(serverUrl: string): string {
     return `${trimmed}${NOVELAI_GENERATE_ENDPOINT}`;
 }
 
+const NOVELAI_SUBSCRIPTION_ENDPOINT = '/user/subscription';
+
 /**
- * 返回 NovelAI 对应模型架构下禁用内置 Undesired Content 预设（None）的 `ucPreset` 枚举值。
- *
- * @remarks
- * V3 架构中 `3` 代表 None；V4 / V4.5 / V5 架构调整为 `0 Heavy / 1 Light / 2 Furry Focus / 3 Human Focus / 4 None`。
+ * 解析 NovelAI 账户与订阅额度查询地址。
+ * 官方固定使用 `https://api.novelai.net/user/subscription`；反代移除末尾生图路径后拼接 `/user/subscription`。
  */
-export function resolveNovelAIUcPresetNone(modelFamily: 'v3' | 'v4' | 'v5'): number {
-    return modelFamily === 'v3' ? 3 : 4;
+export function resolveNovelAISubscriptionEndpoint(serverUrl: string, isOfficial: boolean): string {
+    if (isOfficial) {
+        return `${NOVELAI_ACCOUNT_HOST}${NOVELAI_SUBSCRIPTION_ENDPOINT}`;
+    }
+    const trimmed = (serverUrl || '').trim().replace(/\/+$/, '');
+    const base = trimmed.replace(/(?:\/ai\/generate-image|\/generate-image)$/i, '');
+    return `${base}${NOVELAI_SUBSCRIPTION_ENDPOINT}`;
+}
+
+/** NovelAI `/user/subscription` 订阅额度与账号状态查询结果 */
+export interface NovelAISubscriptionInfo {
+    readonly supported: boolean;
+    readonly ok: boolean;
+    readonly isAuthError?: boolean;
+    readonly corsBlocked?: boolean;
+    readonly unavailable?: boolean;
+    readonly tier?: number;
+    readonly tierLabel?: string;
+    readonly active?: boolean;
+    readonly anlasFixed?: number;
+    readonly anlasPurchased?: number;
+    readonly anlasTotal?: number;
+    readonly usagePercent?: number;
+    readonly summary: string;
+}
+
+/** `buildNovelAIRequestPayload` 输入结构 */
+export interface NovelAIRequestPayloadInput {
+    readonly resolvedModel: string;
+    readonly effectiveBasePrompt: string;
+    readonly resolvedNegative: string;
+    readonly resolvedCharCaptions: readonly string[];
+    readonly width: number;
+    readonly height: number;
+    readonly steps: number;
+    readonly cfgScale: number;
+    readonly sampler: string;
+    readonly scheduler: string;
+    readonly seed: number;
+    readonly qualityToggle?: boolean;
+    readonly ucPreset?: NovelAIUcPreset;
+    readonly cfgRescale?: number;
+    readonly smeaMode?: string;
+    readonly decrisper?: boolean;
+    readonly variety?: boolean;
+    readonly v5Effort?: NovelAIV5Effort;
+    readonly straightAlpha?: boolean;
+    readonly thirdPartyToken?: string;
+}
+
+/** `buildNovelAIRequestPayload` 输出结构（请求体与实际生效参数快照） */
+export interface BuiltNovelAIRequestPayload {
+    readonly requestBody: Record<string, unknown>;
+    readonly modelFamily: NovelAIModelFamily;
+    readonly isV4OrHigher: boolean;
+    readonly effectiveBaseModel: string;
+    readonly effectiveModelSent: string;
+    readonly effectiveSteps: number;
+    readonly effectiveSampler: string;
+    readonly effectiveScheduler?: string;
+    readonly resolvedQualityToggle: boolean;
+    readonly resolvedUcPreset: NovelAIUcPreset;
+    readonly effectiveCfgRescale?: number;
+    readonly resolvedSmeaMode?: string;
+    readonly resolvedDecrisper?: boolean;
+    readonly resolvedVariety?: boolean;
+    readonly skipCfgAboveSigma?: number;
+    readonly resolvedV5Effort?: NovelAIV5Effort;
+    readonly resolvedStraightAlpha?: boolean;
+}
+
+/**
+ * 按 V3 / V4-V4.5 / V5 三代官方协议独立组装 NovelAI 生图请求体，并输出实际生效的参数快照。
+ */
+export function buildNovelAIRequestPayload(input: NovelAIRequestPayloadInput): BuiltNovelAIRequestPayload {
+    const rawModel = input.resolvedModel;
+    const lowerModel = rawModel.toLowerCase();
+    const modelFamily = resolveNovelAIModelFamily(rawModel);
+
+    // 仅当入参本身是官方 V5 Full（含 -medium 后缀）时，回推基准模型 ID 并保持 metadata.baseModel 一致；
+    // 自定义模型（如 custom-nai-5-medium）严禁截断名称。
+    const isOfficialV5FullVariant = /^nai-diffusion-5-full(?:-medium)?$/i.test(rawModel);
+    const effectiveBaseModel =
+        isOfficialV5FullVariant && lowerModel.endsWith('-medium')
+            ? rawModel.slice(0, -'-medium'.length)
+            : rawModel;
+    const requestedEffort: NovelAIV5Effort =
+        input.v5Effort === 'medium' || (isOfficialV5FullVariant && lowerModel.endsWith('-medium'))
+            ? 'medium'
+            : 'high';
+    const capabilities = resolveNovelAIModelCapabilities(effectiveBaseModel, requestedEffort);
+
+    const resolvedV5Effort: NovelAIV5Effort | undefined = capabilities.supportsV5Effort
+        ? requestedEffort
+        : undefined;
+    const effectiveModelSent =
+        capabilities.supportsV5Effort && requestedEffort === 'medium'
+            ? `${effectiveBaseModel}-medium`
+            : rawModel;
+
+    const effectiveSteps = capabilities.locksStepsTo ?? input.steps;
+    const candidateSampler = capabilities.locksSamplerTo ?? input.sampler;
+    const effectiveSampler = capabilities.samplers.some((s) => s.value === candidateSampler)
+        ? candidateSampler
+        : capabilities.defaultSampler;
+
+    const rawScheduler = capabilities.schedulers.some((s) => s.value === input.scheduler)
+        ? input.scheduler
+        : capabilities.defaultScheduler;
+
+    const positiveCfgRescale =
+        typeof input.cfgRescale === 'number' && Number.isFinite(input.cfgRescale) && input.cfgRescale > 0
+            ? input.cfgRescale
+            : undefined;
+
+    const isV3Ddim = modelFamily === 'v3' && effectiveSampler === 'ddim_v3';
+    const effectiveScheduler = isV3Ddim ? undefined : rawScheduler;
+    const resolvedQualityToggle =
+        input.qualityToggle === undefined ? true : Boolean(input.qualityToggle);
+    const resolvedUcPreset = normalizeNovelAIUcPreset(input.ucPreset, modelFamily);
+
+    const generationParams: Record<string, unknown> = {
+        width: input.width,
+        height: input.height,
+        steps: effectiveSteps,
+        scale: input.cfgScale,
+        sampler: effectiveSampler,
+        seed: input.seed,
+        n_samples: 1,
+        ucPreset: resolveNovelAIUcPresetIndex(resolvedUcPreset, modelFamily),
+        qualityToggle: resolvedQualityToggle,
+        negative_prompt: input.resolvedNegative,
+    };
+
+    let effectiveCfgRescale: number | undefined;
+    let resolvedSmeaMode: string | undefined;
+    let resolvedDecrisper: boolean | undefined;
+    let resolvedVariety: boolean | undefined;
+    let skipCfgAboveSigma: number | undefined;
+    let resolvedStraightAlpha: boolean | undefined;
+
+    if (modelFamily === 'v3') {
+        if (effectiveScheduler) {
+            generationParams['noise_schedule'] = effectiveScheduler;
+        }
+        if (positiveCfgRescale !== undefined) {
+            effectiveCfgRescale = positiveCfgRescale;
+            generationParams['cfg_rescale'] = positiveCfgRescale;
+        }
+        if (!isV3Ddim) {
+            const smeaMode = input.smeaMode || 'smea_dyn';
+            resolvedSmeaMode = smeaMode;
+            if (smeaMode === 'smea_dyn') {
+                generationParams['sm'] = true;
+                generationParams['sm_dyn'] = true;
+            } else if (smeaMode === 'smea') {
+                generationParams['sm'] = true;
+                generationParams['sm_dyn'] = false;
+            }
+        }
+        if (input.decrisper) {
+            resolvedDecrisper = true;
+            generationParams['dynamic_thresholding'] = true;
+        }
+        resolvedVariety = Boolean(input.variety);
+        if (resolvedVariety) {
+            skipCfgAboveSigma = calculateNovelAISkipCfgAboveSigma(
+                input.width,
+                input.height,
+                effectiveBaseModel
+            );
+            generationParams['skip_cfg_above_sigma'] = skipCfgAboveSigma;
+        }
+    } else if (modelFamily === 'v4') {
+        generationParams['noise_schedule'] = rawScheduler;
+        generationParams['params_version'] = 3;
+        generationParams['autoSmea'] = false;
+        generationParams['dynamic_thresholding'] = false;
+        generationParams['controlnet_strength'] = 1;
+        generationParams['legacy'] = false;
+        generationParams['add_original_image'] = true;
+        effectiveCfgRescale = positiveCfgRescale ?? 0;
+        generationParams['cfg_rescale'] = effectiveCfgRescale;
+        generationParams['legacy_v3_extend'] = false;
+        resolvedVariety = Boolean(input.variety);
+        if (resolvedVariety) {
+            skipCfgAboveSigma = calculateNovelAISkipCfgAboveSigma(
+                input.width,
+                input.height,
+                effectiveBaseModel
+            );
+            generationParams['skip_cfg_above_sigma'] = skipCfgAboveSigma;
+        } else {
+            generationParams['skip_cfg_above_sigma'] = null;
+        }
+        if (effectiveSampler === 'k_euler_ancestral') {
+            generationParams['deliberate_euler_ancestral_bug'] = false;
+            generationParams['prefer_brownian'] = true;
+        }
+        attachNovelAIV4PromptBlocks(generationParams, input);
+    } else {
+        // V5 独立协议：使用 params_version=4、V5 tag_hint_* 与可选 noise_schedule；剔除 V3/V4 遗留字段
+        if (rawScheduler && rawScheduler !== 'none') {
+            generationParams['noise_schedule'] = rawScheduler;
+        }
+        generationParams['params_version'] = 4;
+        generationParams['controlnet_strength'] = 1;
+        generationParams['legacy'] = false;
+        generationParams['add_original_image'] = true;
+        // V5 协议默认附带 tag_hint_uc_preset=0 与 tag_hint_qt=1（不随本地预设切换联动）
+        generationParams['tag_hint_uc_preset'] = 0;
+        generationParams['tag_hint_qt'] = 1;
+        resolvedStraightAlpha = Boolean(input.straightAlpha);
+        generationParams['straight_alpha'] = resolvedStraightAlpha;
+        if (resolvedStraightAlpha) {
+            generationParams['tag_hint_transparent_background'] = true;
+        }
+        if (capabilities.supportsCfgRescale) {
+            effectiveCfgRescale = positiveCfgRescale ?? 0;
+            generationParams['cfg_rescale'] = effectiveCfgRescale;
+        }
+        if (effectiveSampler === 'k_euler_ancestral') {
+            generationParams['deliberate_euler_ancestral_bug'] = false;
+            generationParams['prefer_brownian'] = true;
+        }
+        attachNovelAIV4PromptBlocks(generationParams, input);
+    }
+
+    const requestBody: Record<string, unknown> = {
+        input: input.effectiveBasePrompt,
+        model: effectiveModelSent,
+        action: 'generate',
+        parameters: generationParams,
+    };
+    if (input.thirdPartyToken) {
+        requestBody.token = input.thirdPartyToken;
+    }
+
+    return {
+        requestBody,
+        modelFamily,
+        isV4OrHigher: modelFamily !== 'v3',
+        effectiveBaseModel,
+        effectiveModelSent,
+        effectiveSteps,
+        effectiveSampler,
+        effectiveScheduler,
+        resolvedQualityToggle,
+        resolvedUcPreset,
+        effectiveCfgRescale,
+        resolvedSmeaMode,
+        resolvedDecrisper,
+        resolvedVariety,
+        skipCfgAboveSigma,
+        resolvedV5Effort,
+        resolvedStraightAlpha,
+    };
+}
+
+function attachNovelAIV4PromptBlocks(
+    generationParams: Record<string, unknown>,
+    input: NovelAIRequestPayloadInput
+): void {
+    generationParams['use_coords'] = false;
+    generationParams['characterPrompts'] = input.resolvedCharCaptions.map((caption) => ({
+        prompt: caption,
+        uc: '',
+        center: { x: 0.5, y: 0.5 },
+        enabled: true,
+    }));
+    generationParams['v4_prompt'] = {
+        caption: {
+            base_caption: input.effectiveBasePrompt,
+            char_captions: input.resolvedCharCaptions.map((caption) => ({
+                char_caption: caption,
+                centers: [{ x: 0.5, y: 0.5 }],
+            })),
+        },
+        use_coords: false,
+        use_order: true,
+    };
+    generationParams['v4_negative_prompt'] = {
+        caption: {
+            base_caption: input.resolvedNegative,
+            char_captions: input.resolvedCharCaptions.map(() => ({
+                char_caption: '',
+                centers: [{ x: 0.5, y: 0.5 }],
+            })),
+        },
+        legacy_uc: false,
+    };
+}
+
+function resolveNovelAIRateLimitBackoffMs(attempt: number, details: unknown): number {
+    if (details && typeof details === 'object') {
+        const record = details as Record<string, unknown>;
+        const rawRetryAfter = record.retry_after ?? record.retryAfter;
+        if (typeof rawRetryAfter === 'number' && Number.isFinite(rawRetryAfter) && rawRetryAfter > 0) {
+            return Math.min(Math.max(rawRetryAfter * 1000, 500), 10000);
+        }
+    }
+    return Math.min(1500 * Math.pow(2, attempt), 6000);
+}
+
+function formatNovelAIGenerateError(
+    err: unknown,
+    formatProviderError: (
+        httpErr: HttpError,
+        prefix: string,
+        extractUpstream?: (details: unknown) => string | undefined | null
+    ) => Error
+): Error {
+    if (err instanceof HttpError) {
+        if (err.isTransportDiagnostic) {
+            return formatProviderError(err, 'NovelAI 生图请求失败', extractGatewayErrorMessage);
+        }
+        const rawDetail = resolveHttpErrorMessage(err, extractGatewayErrorMessage);
+        const detailSuffix = rawDetail ? `（${rawDetail}）` : '';
+        if (err.isAuthError || err.status === 401 || err.status === 403) {
+            const statusHint = err.status === 400 ? '，由酒馆代理从 401 改写' : '';
+            return new Error(
+                `NovelAI 鉴权失败 (HTTP ${err.status}${statusHint})：API Key 无效、已过期或当前账号无权访问，请核对密钥及服务通道${detailSuffix}`
+            );
+        }
+        if (err.status === 402) {
+            return new Error(
+                `NovelAI 额度不足或订阅受限 (HTTP 402)：Anlas 点数不足、当前订阅不支持所选模型或分辨率/步数超出免费档范围${detailSuffix}`
+            );
+        }
+        if (err.status === 429) {
+            return new Error(
+                `NovelAI 请求过于频繁 (HTTP 429)：已触发速率或并发限制且重试后仍受限，请稍等几秒再试${detailSuffix}`
+            );
+        }
+        return formatProviderError(err, 'NovelAI 生图请求失败', extractGatewayErrorMessage);
+    }
+
+    if (
+        (err instanceof DOMException && err.name === 'TimeoutError') ||
+        (err instanceof Error &&
+            (err.name === 'TimeoutError' ||
+                (err.name !== 'AbortError' && /timeout/i.test(err.message)) ||
+                (err.name === 'AbortError' && /timeout|timed out/i.test(err.message))))
+    ) {
+        return new Error(
+            'NovelAI 生图请求超时：服务端未在规定时间内返回图像，可在「插件设置 -> 请求超时」适当调大阈值或改用 V5 Medium 快速档位'
+        );
+    }
+
+    return err instanceof Error ? err : new Error(String(err));
+}
+
+function formatNovelAISubscriptionSummary(raw: Record<string, unknown>): NovelAISubscriptionInfo {
+    const tier = typeof raw.tier === 'number' ? raw.tier : undefined;
+    const tierNames: Record<number, string> = {
+        0: 'Free (免费)',
+        1: 'Tablet 会员',
+        2: 'Scroll 会员',
+        3: 'Opus 会员',
+    };
+    const tierLabel = tier !== undefined ? (tierNames[tier] ?? `Tier ${tier}`) : '未知等级';
+    const active = Boolean(raw.active);
+
+    const stepsLeft = raw.trainingStepsLeft as Record<string, unknown> | undefined;
+    const anlasFixed =
+        typeof stepsLeft?.fixedTrainingStepsLeft === 'number'
+            ? stepsLeft.fixedTrainingStepsLeft
+            : undefined;
+    const anlasPurchased =
+        typeof stepsLeft?.purchasedTrainingSteps === 'number'
+            ? stepsLeft.purchasedTrainingSteps
+            : undefined;
+    const anlasTotal =
+        anlasFixed !== undefined || anlasPurchased !== undefined
+            ? (anlasFixed ?? 0) + (anlasPurchased ?? 0)
+            : undefined;
+
+    const usage = raw.usage as Record<string, unknown> | undefined;
+    const usagePercent =
+        typeof usage?.percent === 'number'
+            ? usage.percent
+            : tier === 3
+              ? 100
+              : undefined;
+
+    const parts = [tierLabel, active ? '订阅有效' : '未激活/已过期'];
+    if (anlasTotal !== undefined) {
+        parts.push(`Anlas ${anlasTotal.toLocaleString()}`);
+    }
+    if (usagePercent !== undefined) {
+        parts.push(`能量 ${usagePercent}%`);
+    }
+
+    return {
+        supported: true,
+        ok: true,
+        tier,
+        tierLabel,
+        active,
+        anlasFixed,
+        anlasPurchased,
+        anlasTotal,
+        usagePercent,
+        summary: parts.join(' · '),
+    };
 }
 
 /** 响应体负载格式识别结果 */
@@ -509,7 +939,6 @@ export class NovelAIProvider extends BaseGenerationProvider {
         signal: AbortSignal | undefined,
         options: { readonly isProxy: boolean }
     ): Promise<ProviderHealthResult> {
-        const reachableErrorStatuses = new Set([400, 405, 415, 422]);
         const okMessage = (ms?: number): string =>
             options.isProxy
                 ? `NovelAI 反代接口可达 (${ms ?? '-'}ms)，密钥将在生图时校验`
@@ -535,7 +964,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
 
         if (
             endpointPing.ok ||
-            (endpointPing.status !== undefined && reachableErrorStatuses.has(endpointPing.status))
+            (endpointPing.status !== undefined && NOVELAI_REACHABLE_ERROR_STATUSES.has(endpointPing.status))
         ) {
             return { status: 'ok', latencyMs: endpointPing.latencyMs, message: okMessage(endpointPing.latencyMs) };
         }
@@ -583,7 +1012,8 @@ export class NovelAIProvider extends BaseGenerationProvider {
                     }
                     if (
                         candidatePing.ok ||
-                        (candidatePing.status !== undefined && reachableErrorStatuses.has(candidatePing.status))
+                        (candidatePing.status !== undefined &&
+                            NOVELAI_REACHABLE_ERROR_STATUSES.has(candidatePing.status))
                     ) {
                         return {
                             status: 'error',
@@ -620,20 +1050,156 @@ export class NovelAIProvider extends BaseGenerationProvider {
     }
 
     /**
-     * 检查 NovelAI 服务连通性。
-     *
-     * @remarks
-     * 1. 官方服务直接向生图接口 (`https://image.novelai.net/ai/generate-image`) 发送轻量连通性检查请求，
-     *    以 405 等协议响应判定接口可达（真实密钥将在生图时校验）；
-     * 2. NovelAI 反代按官方标准协议检测自填地址（404 且未以 `/ai/generate-image` 结尾时仅尝试补全 `/ai/generate-image` 返回 `suggestedUrl`）；
-     * 3. 第三方中转在 404 时依次尝试补全 `/ai/generate-image`、`/generate-image`，均不可达再补充检查站点 `/api/health`。
+     * 查询 NovelAI 账号订阅等级、Anlas 与能量额度（官方直连受 api.novelai.net CORS 限制时容错回退）。
+     */
+    public async fetchSubscriptionInfo(signal?: AbortSignal): Promise<NovelAISubscriptionInfo> {
+        if (this._isThirdParty()) {
+            return {
+                supported: false,
+                ok: false,
+                summary: '第三方兼容中转暂不支持 NovelAI 官方账户额度查询',
+            };
+        }
+
+        const config = this._getConfig();
+        if (!config?.apiKey) {
+            return {
+                supported: true,
+                ok: false,
+                summary: '未配置 NovelAI API Key',
+            };
+        }
+
+        const isOfficial = this._isOfficial();
+        const serverUrl = this.getServerUrl();
+        if (!isOfficial && !serverUrl) {
+            return {
+                supported: true,
+                ok: false,
+                summary: '未填写 NovelAI 反代地址',
+            };
+        }
+
+        const subscriptionUrl = resolveNovelAISubscriptionEndpoint(serverUrl, isOfficial);
+        const transport = this.getTransport();
+        try {
+            const response = await this.fetchWithTransport(
+                subscriptionUrl,
+                {
+                    method: 'GET',
+                    headers: {
+                        Authorization: `Bearer ${config.apiKey}`,
+                        Accept: 'application/json',
+                    },
+                    timeoutMs: 4000,
+                    retries: 0,
+                    signal,
+                },
+                transport
+            );
+
+            if (!response || typeof response.json !== 'function') {
+                return {
+                    supported: true,
+                    ok: false,
+                    unavailable: true,
+                    summary: '暂未获取到订阅额度响应',
+                };
+            }
+
+            const raw = (await response.json()) as Record<string, unknown>;
+            if (!raw || typeof raw !== 'object') {
+                return {
+                    supported: true,
+                    ok: false,
+                    unavailable: true,
+                    summary: '订阅额度返回格式异常',
+                };
+            }
+            return formatNovelAISubscriptionSummary(raw);
+        } catch (err: unknown) {
+            rethrowIfAborted(err, signal);
+            if (err instanceof HttpError) {
+                if (err.isTransportDiagnostic) {
+                    return {
+                        supported: true,
+                        ok: false,
+                        unavailable: true,
+                        summary: resolveHttpErrorMessage(err),
+                    };
+                }
+                if (err.isAuthError || err.status === 401 || err.status === 403) {
+                    return {
+                        supported: true,
+                        ok: false,
+                        isAuthError: true,
+                        summary: `NovelAI API Key 无效或已过期 (HTTP ${err.status}${err.status === 400 ? '，由酒馆代理从 401 改写' : ''})`,
+                    };
+                }
+                return {
+                    supported: true,
+                    ok: false,
+                    unavailable: true,
+                    summary: `额度接口暂不可用 (HTTP ${err.status})`,
+                };
+            }
+
+            const isTimeoutError = err instanceof DOMException && err.name === 'TimeoutError';
+            const isParseError = err instanceof SyntaxError;
+
+            // 仅当 browser direct 请求官方 https://api.novelai.net/user/subscription 且非超时/解析错误时，才归因为 CORS 限制
+            if (transport === 'direct' && isOfficial && !isTimeoutError && !isParseError) {
+                return {
+                    supported: true,
+                    ok: false,
+                    corsBlocked: true,
+                    summary:
+                        '浏览器直连受限于 api.novelai.net 跨域策略，无法读取账号额度（不影响直连出图；切至「酒馆代理」或使用支持跨域的「NovelAI 反代」可查看额度）',
+                };
+            }
+
+            return {
+                supported: true,
+                ok: false,
+                unavailable: true,
+                summary: isTimeoutError
+                    ? '订阅额度查询超时'
+                    : err instanceof Error
+                      ? err.message
+                      : '订阅额度查询失败',
+            };
+        }
+    }
+
+    private async _fetchSubscriptionSafe(
+        signal?: AbortSignal
+    ): Promise<NovelAISubscriptionInfo | { aborted: true }> {
+        try {
+            return await this.fetchSubscriptionInfo(signal);
+        } catch (err: unknown) {
+            if (
+                signal?.aborted ||
+                (err instanceof DOMException && err.name === 'AbortError')
+            ) {
+                return { aborted: true };
+            }
+            return {
+                supported: true,
+                ok: false,
+                unavailable: true,
+                summary: err instanceof Error ? err.message : '订阅额度查询失败',
+            };
+        }
+    }
+
+    /**
+     * 检查 NovelAI 服务连通性（官方与反代在连通后按通道尝试轻量校验密钥与订阅额度）。
      *
      * @param signal 中止信号
      */
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
         const config = this._getConfig();
         const transport = this.getTransport();
-        const reachableErrorStatuses = new Set([400, 405, 415, 422]);
 
         if (this._isOfficial()) {
             if (!config?.apiKey) {
@@ -646,6 +1212,9 @@ export class NovelAIProvider extends BaseGenerationProvider {
                 timeoutMs: 5000,
                 headers: { Authorization: `Bearer ${config.apiKey}` },
             });
+            if (signal?.aborted) {
+                return { status: 'error', message: '连接测试已取消' };
+            }
 
             if (
                 pingResult.isTransportDiagnostic ||
@@ -658,12 +1227,23 @@ export class NovelAIProvider extends BaseGenerationProvider {
 
             if (
                 pingResult.ok ||
-                (pingResult.status !== undefined && reachableErrorStatuses.has(pingResult.status))
+                (pingResult.status !== undefined &&
+                    NOVELAI_REACHABLE_ERROR_STATUSES.has(pingResult.status))
             ) {
+                const sub = await this._fetchSubscriptionSafe(signal);
+                if ('aborted' in sub) {
+                    return { status: 'error', message: '连接测试已取消' };
+                }
+                if (sub.isAuthError) {
+                    return { status: 'error', latencyMs: pingResult.latencyMs, message: sub.summary };
+                }
+                const message = sub.ok
+                    ? `NovelAI 官方接口可达 (${pingResult.latencyMs ?? '-'}ms) · ${sub.summary}`
+                    : `NovelAI 官方生图接口可达 (${pingResult.latencyMs ?? '-'}ms)，密钥将在生图时校验`;
                 return {
                     status: 'ok',
                     latencyMs: pingResult.latencyMs,
-                    message: `NovelAI 官方生图接口可达 (${pingResult.latencyMs ?? '-'}ms)，密钥将在生图时校验`,
+                    message,
                 };
             }
 
@@ -674,14 +1254,17 @@ export class NovelAIProvider extends BaseGenerationProvider {
                         ? '无法直连 NovelAI 官方域名（可能受跨域或网络限制，可在「插件设置」切换为“酒馆代理”或改用「NovelAI 反代」/「第三方中转」）'
                         : '无法直连 NovelAI 官方域名（可能受跨域或网络限制，当前 TauriTavern 不支持酒馆代理，请改用支持跨域的「NovelAI 反代」或「第三方中转」）';
 
+            const failureMessage =
+                pingResult.status !== undefined
+                    ? pingResult.error || `连接失败 (HTTP ${pingResult.status})`
+                    : pingResult.error
+                      ? `${unreachableHint}（${pingResult.error}）`
+                      : unreachableHint;
+
             return {
                 status: 'error',
                 latencyMs: pingResult.latencyMs,
-                message:
-                    pingResult.error ||
-                    (pingResult.status !== undefined
-                        ? `连接失败 (HTTP ${pingResult.status})`
-                        : unreachableHint),
+                message: failureMessage,
             };
         }
 
@@ -697,7 +1280,82 @@ export class NovelAIProvider extends BaseGenerationProvider {
             return { status: 'error', message: '未配置 API Key' };
         }
 
-        return this._checkRemoteEndpointHealth(serverUrl, config.apiKey, transport, signal, { isProxy });
+        const endpointResult = await this._checkRemoteEndpointHealth(
+            serverUrl,
+            config.apiKey,
+            transport,
+            signal,
+            { isProxy }
+        );
+        if (endpointResult.status === 'ok' && isProxy) {
+            const sub = await this._fetchSubscriptionSafe(signal);
+            if ('aborted' in sub) {
+                return { status: 'error', message: '连接测试已取消' };
+            }
+            if (sub.isAuthError) {
+                return { status: 'error', latencyMs: endpointResult.latencyMs, message: sub.summary };
+            }
+            if (sub.ok) {
+                return {
+                    status: 'ok',
+                    latencyMs: endpointResult.latencyMs,
+                    message: `NovelAI 反代接口可达 (${endpointResult.latencyMs ?? '-'}ms) · ${sub.summary}`,
+                };
+            }
+        }
+        return endpointResult;
+    }
+
+    private async _postGenerateWithRetry(
+        generateUrl: string,
+        apiKey: string,
+        requestBody: Record<string, unknown>,
+        startTime: number,
+        maxTimeoutMs: number,
+        transport: ReturnType<NovelAIProvider['getTransport']>,
+        signal?: AbortSignal
+    ): Promise<Response> {
+        const maxRateLimitRetries = 2;
+        for (let attempt = 0; ; attempt++) {
+            const elapsedMs = Math.max(0, Date.now() - startTime);
+            const remainingTimeoutMs = maxTimeoutMs - elapsedMs;
+            if (remainingTimeoutMs <= 0) {
+                throw formatNovelAIGenerateError(
+                    new DOMException('Timeout', 'TimeoutError'),
+                    this.formatProviderHttpError.bind(this)
+                );
+            }
+            try {
+                return await this.fetchWithTransport(
+                    generateUrl,
+                    {
+                        method: 'POST',
+                        headers: this._buildAuthHeaders(apiKey),
+                        body: JSON.stringify(requestBody),
+                        timeoutMs: Math.min(maxTimeoutMs, remainingTimeoutMs),
+                        retries: 0,
+                        signal,
+                    },
+                    transport
+                );
+            } catch (err: unknown) {
+                rethrowIfAborted(err, signal);
+                if (
+                    err instanceof HttpError &&
+                    err.status === 429 &&
+                    attempt < maxRateLimitRetries &&
+                    !err.isTransportDiagnostic
+                ) {
+                    const backoffMs = resolveNovelAIRateLimitBackoffMs(attempt, err.details);
+                    logger.warn(
+                        `NovelAI 触发速率限制 (HTTP 429)，${Math.round(backoffMs)}ms 后执行第 ${attempt + 1}/${maxRateLimitRetries} 次退避重试`
+                    );
+                    await this.sleep(backoffMs, signal);
+                    continue;
+                }
+                throw formatNovelAIGenerateError(err, this.formatProviderHttpError.bind(this));
+            }
+        }
     }
 
     /**
@@ -747,7 +1405,6 @@ export class NovelAIProvider extends BaseGenerationProvider {
 
         // 架构分流：V3 按传统扁平参数组装，其余（V4 / V4.5 / V5 及无法识别的第三方模型）按 V4+ 结构化参数组装
         const modelFamily = resolveNovelAIModelFamily(resolvedModel);
-        const isV5 = modelFamily === 'v5';
         const isV4OrHigher = modelFamily !== 'v3';
 
         // 解析 [Base] / [Char] 多角色区块；当存在 promptSegments 时仅将 preset 前后缀合并进主画面 [Base]
@@ -802,146 +1459,58 @@ export class NovelAIProvider extends BaseGenerationProvider {
         const resolvedSteps = (params.steps ?? drawingPreset?.steps ?? 28) as number;
         const resolvedCfgScale = (params.cfgScale ?? drawingPreset?.cfgScale ?? 5.0) as number;
         const resolvedSampler = (params.samplerName ?? drawingPreset?.samplerName ?? 'k_euler_ancestral') as string;
-        const rawScheduler = (params.scheduler ?? drawingPreset?.scheduler) as
-            | string
-            | undefined;
-        const resolvedScheduler =
-            typeof rawScheduler === 'string' && rawScheduler.trim()
-                ? rawScheduler.trim()
-                : 'karras';
+        const rawScheduler = (params.scheduler ?? drawingPreset?.scheduler ?? '') as string;
+        const rawSeed = params.seed ?? drawingPreset?.seed;
         const resolvedSeed =
-            typeof params.seed === 'number' && Number.isFinite(params.seed) && params.seed >= 0
-                ? Math.floor(params.seed)
-                : typeof drawingPreset?.seed === 'number' &&
-                    Number.isFinite(drawingPreset.seed) &&
-                    drawingPreset.seed >= 0
-                  ? Math.floor(drawingPreset.seed)
-                  : Math.floor(Math.random() * 2 ** 32);
+            typeof rawSeed === 'number' && Number.isFinite(rawSeed) && rawSeed >= 0
+                ? Math.floor(rawSeed)
+                : Math.floor(Math.random() * 2 ** 32);
 
-        // 5. 组装 NovelAI 专有生成参数
-        // 禁用服务端内置 UC 预设，负向词完全由本地提示词预设与指令管理
-        const generationParams: Record<string, unknown> = {
+        const rawQualityToggle = params.qualityToggle ?? drawingPreset?.qualityToggle;
+        const rawUcPreset = (params.ucPreset ?? drawingPreset?.ucPreset) as NovelAIUcPreset | undefined;
+        const rawCfgRescale = (params.cfgRescale ?? drawingPreset?.cfgRescale) as number | undefined;
+        const smeaMode = (params.smeaMode ?? drawingPreset?.smeaMode ?? 'smea_dyn') as string;
+        const decrisper = Boolean(params.decrisper ?? drawingPreset?.decrisper);
+        const variety = Boolean(params.variety ?? drawingPreset?.variety);
+        const rawV5Effort = (params.v5Effort ?? drawingPreset?.v5Effort) as NovelAIV5Effort | undefined;
+        const straightAlpha = Boolean(params.straightAlpha ?? drawingPreset?.straightAlpha);
+
+        // 5. 按 V3 / V4-V4.5 / V5 三代协议组装 NovelAI 请求体
+        const built = buildNovelAIRequestPayload({
+            resolvedModel,
+            effectiveBasePrompt,
+            resolvedNegative,
+            resolvedCharCaptions: isV4OrHigher ? resolvedCharCaptions : [],
             width: resolvedWidth,
             height: resolvedHeight,
             steps: resolvedSteps,
-            scale: resolvedCfgScale,
+            cfgScale: resolvedCfgScale,
             sampler: resolvedSampler,
-            noise_schedule: resolvedScheduler,
+            scheduler: rawScheduler.trim(),
             seed: resolvedSeed,
-            n_samples: 1,
-            ucPreset: resolveNovelAIUcPresetNone(modelFamily),
-        };
+            qualityToggle: rawQualityToggle === undefined ? undefined : Boolean(rawQualityToggle),
+            ucPreset: rawUcPreset,
+            cfgRescale: rawCfgRescale,
+            smeaMode,
+            decrisper,
+            variety,
+            v5Effort: rawV5Effort,
+            straightAlpha,
+            thirdPartyToken: this._isThirdParty() ? config.apiKey : undefined,
+        });
 
-        // 引导重缩放 (CFG Rescale)
-        const rawCfgRescale = (params.cfgRescale ?? drawingPreset?.cfgRescale) as number | undefined;
-        const resolvedCfgRescale =
-            typeof rawCfgRescale === 'number' && rawCfgRescale > 0 ? rawCfgRescale : undefined;
-
-        let resolvedSmeaMode: string | undefined;
-        let resolvedDecrisper: boolean | undefined;
-
-        // 依据模型家族分流构造核心请求体
-        if (isV4OrHigher) {
-            // V4/V4.5/V5 官方要求提供 params_version、标准采样控制标识与结构化 v4_prompt / v4_negative_prompt
-            generationParams['params_version'] = isV5 ? 4 : 3;
-            generationParams['qualityToggle'] = false;
-            generationParams['autoSmea'] = false;
-            generationParams['dynamic_thresholding'] = false;
-            generationParams['controlnet_strength'] = 1;
-            generationParams['legacy'] = false;
-            generationParams['add_original_image'] = true;
-            generationParams['cfg_rescale'] = resolvedCfgRescale ?? 0;
-            generationParams['legacy_v3_extend'] = false;
-            generationParams['skip_cfg_above_sigma'] = null;
-            generationParams['use_coords'] = false;
-            generationParams['characterPrompts'] = resolvedCharCaptions.map((caption) => ({
-                prompt: caption,
-                uc: '',
-                center: { x: 0.5, y: 0.5 },
-                enabled: true,
-            }));
-            generationParams['deliberate_euler_ancestral_bug'] = false;
-            generationParams['prefer_brownian'] = true;
-            generationParams['v4_prompt'] = {
-                caption: {
-                    base_caption: effectiveBasePrompt,
-                    char_captions: resolvedCharCaptions.map((caption) => ({
-                        char_caption: caption,
-                        centers: [{ x: 0.5, y: 0.5 }],
-                    })),
-                },
-                use_coords: false,
-                use_order: true,
-            };
-            generationParams['v4_negative_prompt'] = {
-                caption: {
-                    base_caption: resolvedNegative,
-                    char_captions: resolvedCharCaptions.map(() => ({
-                        char_caption: '',
-                        centers: [{ x: 0.5, y: 0.5 }],
-                    })),
-                },
-                legacy_uc: false,
-            };
-            generationParams['negative_prompt'] = resolvedNegative;
-        } else {
-            // V3 经典架构：扁平 negative_prompt，支持 CFG Rescale、SMEA 与 Decrisper
-            if (resolvedCfgRescale !== undefined) {
-                generationParams['cfg_rescale'] = resolvedCfgRescale;
-            }
-            generationParams['negative_prompt'] = resolvedNegative;
-
-            const smeaMode = (params.smeaMode ?? drawingPreset?.smeaMode ?? 'smea_dyn') as string;
-            resolvedSmeaMode = smeaMode;
-            if (smeaMode === 'smea_dyn') {
-                generationParams['sm'] = true;
-                generationParams['sm_dyn'] = true;
-            } else if (smeaMode === 'smea') {
-                generationParams['sm'] = true;
-                generationParams['sm_dyn'] = false;
-            }
-
-            const decrisper = Boolean(params.decrisper ?? drawingPreset?.decrisper);
-            if (decrisper) {
-                resolvedDecrisper = true;
-                generationParams['dynamic_thresholding'] = true;
-            }
-        }
-
-        const requestBody: Record<string, unknown> = {
-            input: effectiveBasePrompt,
-            model: resolvedModel,
-            action: 'generate',
-            parameters: generationParams,
-        };
-        // 仅第三方中转模式在请求体额外附带 token；官方与 NovelAI 反代均只使用 Authorization 请求头
-        if (this._isThirdParty()) {
-            requestBody.token = config.apiKey;
-        }
-
-        // 6. 发起 HTTP 生图请求
+        // 6. 发起 HTTP 生图请求（含 429 限流有限次数退避重试与明确中文报错）
         const serverUrl = this.getServerUrl();
         const generateUrl = resolveNovelAIEndpoint(serverUrl);
-        let response: Response;
-        try {
-            response = await this.fetchWithTransport(
-                generateUrl,
-                {
-                    method: 'POST',
-                    headers: this._buildAuthHeaders(config.apiKey),
-                    body: JSON.stringify(requestBody),
-                    timeoutMs: maxTimeoutMs,
-                    retries: 0,
-                    signal,
-                },
-                transport
-            );
-        } catch (err: unknown) {
-            if (err instanceof HttpError) {
-                throw this.formatProviderHttpError(err, 'NovelAI 生图请求失败', extractGatewayErrorMessage);
-            }
-            throw err;
-        }
+        const response = await this._postGenerateWithRetry(
+            generateUrl,
+            config.apiKey,
+            built.requestBody,
+            startTime,
+            maxTimeoutMs,
+            transport,
+            signal
+        );
 
         // 7. 解包响应数据（官方与官方反代仅解包 ZIP；第三方中转额外支持 JSON Base64/图片外链及直出图像二进制流）
         const arrayBuffer = await response.arrayBuffer();
@@ -985,23 +1554,17 @@ export class NovelAIProvider extends BaseGenerationProvider {
                 if (typeof imageUrl === 'string' && imageUrl.startsWith('data:image/')) {
                     blob = base64ToBlob(imageUrl, 'image/png');
                 } else if (typeof imageUrl === 'string' && imageUrl.startsWith('http')) {
-                    if (signal?.aborted) {
-                        throw new DOMException('Aborted', 'AbortError');
-                    }
-                    let imgRes: Response;
-                    try {
-                        imgRes = await this.fetchWithTransport(
-                            imageUrl,
-                            { method: 'GET', timeoutMs: maxTimeoutMs, retries: 0, signal },
-                            transport
-                        );
-                    } catch (err: unknown) {
-                        if (err instanceof HttpError) {
-                            throw this.formatProviderHttpError(err, '下载中转图片失败');
-                        }
-                        throw err;
-                    }
-                    blob = await imgRes.blob();
+                    blob = await fetchSecondaryImageBlob({
+                        imageUrl,
+                        startTime,
+                        maxTimeoutMs,
+                        serviceLabel: 'NovelAI',
+                        transport,
+                        signal,
+                        fetchWithTransport: (u, init, t) => this.fetchWithTransport(u, init, t),
+                        onHttpError: (err) =>
+                            formatNovelAIGenerateError(err, this.formatProviderHttpError.bind(this)),
+                    });
                 } else {
                     const errorMsg = extractGatewayErrorMessage(json);
                     if (errorMsg) {
@@ -1049,17 +1612,23 @@ export class NovelAIProvider extends BaseGenerationProvider {
             prompt: metadataPrompt,
             negativePrompt: resolvedNegative || undefined,
             seed: resolvedSeed,
-            sampler: resolvedSampler,
-            scheduler: resolvedScheduler,
-            steps: resolvedSteps,
+            sampler: built.effectiveSampler,
+            scheduler: built.effectiveScheduler,
+            steps: built.effectiveSteps,
             cfgScale: resolvedCfgScale,
-            cfgRescale: resolvedCfgRescale,
-            smeaMode: resolvedSmeaMode,
-            decrisper: resolvedDecrisper,
+            qualityToggle: built.resolvedQualityToggle,
+            ucPreset: built.resolvedUcPreset,
+            cfgRescale: built.effectiveCfgRescale,
+            smeaMode: built.resolvedSmeaMode,
+            decrisper: built.resolvedDecrisper,
+            variety: built.resolvedVariety,
+            skipCfgAboveSigma: built.skipCfgAboveSigma,
+            v5Effort: built.resolvedV5Effort,
+            straightAlpha: built.resolvedStraightAlpha,
             engine: 'novelai',
             mode: 'txt2img',
             durationMs,
-            baseModel: resolvedModel,
+            baseModel: built.effectiveBaseModel,
             width: resolvedWidth,
             height: resolvedHeight,
         };

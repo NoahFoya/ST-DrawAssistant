@@ -33,8 +33,6 @@ import {
 export {
     type RangeConfigItem,
     type SamplerRangeConfig,
-    DEFAULT_OFFLINE_SAMPLERS,
-    DEFAULT_OFFLINE_SCHEDULERS,
     SD_RANGE_CONFIG,
     FLUX_RANGE_CONFIG,
     NOVELAI_RANGE_CONFIG,
@@ -84,6 +82,22 @@ export interface SamplerCardProps {
     dirty?: boolean;
     /** 动态能力拉取处理函数 */
     onFetchCapabilities?: () => Promise<SamplerCapabilities>;
+    /** 是否禁用采样算法选择 */
+    disabledSampler?: boolean;
+    /** 仅用于 UI 只读展示的锁定采样算法名（不覆写受控底层预设值） */
+    lockedSamplerName?: string;
+    /** 是否禁用调度器选择 */
+    disabledScheduler?: boolean;
+    /** 是否禁用步数输入 */
+    disabledSteps?: boolean;
+    /** 仅用于 UI 只读展示的锁定步数（不覆写受控底层预设值） */
+    lockedSteps?: number;
+    /** 采样算法字段悬浮提示覆盖 */
+    samplerTooltip?: string;
+    /** 调度器字段悬浮提示覆盖 */
+    schedulerTooltip?: string;
+    /** 步数字段悬浮提示覆盖 */
+    stepsTooltip?: string;
     /** 附加 CSS 类名 */
     className?: string;
     /** 数据变更通知回调 */
@@ -175,9 +189,12 @@ export function SamplerCard(props: SamplerCardProps): VNode {
             ? props.schedulers
             : DEFAULT_OFFLINE_SCHEDULERS);
 
+    const displaySamplerName = props.lockedSamplerName ?? localData.samplerName;
+    const displaySteps = props.lockedSteps ?? localData.steps;
+
     const samplerOptions = useMemo(
-        () => mergeOptionWithCurrent(baseSamplers, localData.samplerName),
-        [baseSamplers, localData.samplerName]
+        () => mergeOptionWithCurrent(baseSamplers, displaySamplerName),
+        [baseSamplers, displaySamplerName]
     );
     const schedulerOptions = useMemo(
         () => mergeOptionWithCurrent(baseSchedulers, localData.scheduler ?? 'normal'),
@@ -232,10 +249,14 @@ export function SamplerCard(props: SamplerCardProps): VNode {
         <>
             <FormFieldView
                 label="采样算法"
-                tooltip="决定去噪迭代算法与成图质感。二次元风格推荐 Euler a、DPM++ 2S a 或 DDIM；写实风格推荐 DPM++ 2M 或 UniPC；Flux 等模型首选 Euler。"
+                tooltip={
+                    props.samplerTooltip ??
+                    '决定去噪迭代算法与成图质感。二次元风格推荐 Euler a、DPM++ 2S a 或 DDIM；写实风格推荐 DPM++ 2M 或 UniPC；Flux 等模型首选 Euler。'
+                }
             >
                 <SelectControl
-                    value={localData.samplerName}
+                    value={displaySamplerName}
+                    disabled={props.disabledSampler}
                     options={samplerOptions}
                     onChange={(val) => updateData({ samplerName: val })}
                 />
@@ -244,10 +265,14 @@ export function SamplerCard(props: SamplerCardProps): VNode {
             {showScheduler && (
                 <FormFieldView
                     label="调度器"
-                    tooltip="控制去噪过程中的步进时间曲线。Karras 适合细化中后期质感与细节；Normal 与 Simple 过程平稳均衡；SGM Uniform 适配特定扩散模型。通常首选推荐 Karras 或 Normal。"
+                    tooltip={
+                        props.schedulerTooltip ??
+                        '控制去噪过程中的步进时间曲线。Karras 适合细化中后期质感与细节；Normal 与 Simple 过程平稳均衡；SGM Uniform 适配特定扩散模型。通常首选推荐 Karras 或 Normal。'
+                    }
                 >
                     <SelectControl
                         value={localData.scheduler ?? 'normal'}
+                        disabled={props.disabledScheduler}
                         options={schedulerOptions}
                         onChange={(val) => updateData({ scheduler: val })}
                     />
@@ -256,14 +281,18 @@ export function SamplerCard(props: SamplerCardProps): VNode {
 
             <FormFieldView
                 label="采样步数"
-                tooltip="画面生成的迭代轮次。步数过低会导致画面模糊且细节未成型，过高则生成耗时倍增且可能引入杂质伪影。推荐区间：SD 1.5 为 20~28 步，SDXL 为 25~35 步，Flux Schnell 仅需 4 步，Flux Dev 为 20~28 步。"
+                tooltip={
+                    props.stepsTooltip ??
+                    '画面生成的迭代轮次。步数过低会导致画面模糊且细节未成型，过高则生成耗时倍增且可能引入杂质伪影。推荐区间：SD 1.5 为 20~28 步，SDXL 为 25~35 步，Flux Schnell 仅需 4 步，Flux Dev 为 20~28 步。'
+                }
             >
                 <NumberInputControl
-                    value={localData.steps}
+                    value={displaySteps}
                     min={stepsCfg.min}
                     max={stepsCfg.max}
                     step={stepsCfg.step}
                     precision={0}
+                    disabled={props.disabledSteps}
                     onChange={(val) => updateData({ steps: Math.round(val) })}
                 />
             </FormFieldView>

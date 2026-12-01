@@ -11,7 +11,7 @@
  * 5. 组件卸载时自动中止未完成的异步检测请求。
  */
 
-import type { VNode } from 'preact';
+import type { ComponentChildren, VNode } from 'preact';
 import { useState, useRef, useEffect } from 'preact/hooks';
 import type { ProviderHealthResult, ProviderType } from '@types';
 import type { BadgeVariant, SelectOption } from '../types';
@@ -97,11 +97,11 @@ export interface ConnectionCardProps {
     ) => Promise<AssetFetchResult>;
     /** 数据变更回调 */
     onChange?: (data: ConnectionCardData) => void;
+    /** 附加表单行内容（渲染在 API Key 下方，沿用 .da-form-row 风格） */
+    extraRows?: ComponentChildren;
     /** 附加 CSS 类名 */
     className?: string;
 }
-
-export type ConnectionCardOptions = ConnectionCardProps;
 
 interface ConnectionStatusState {
     variant: BadgeVariant;
@@ -185,32 +185,19 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
     );
     const externalJson = JSON.stringify(normalizedExternal);
 
-    const [, setTick] = useState(0);
-    const stateRef = useRef<{
-        data: ConnectionCardData;
-        status: ConnectionStatusState;
-        isTesting: boolean;
-    } | null>(null);
-    if (!stateRef.current) {
-        stateRef.current = {
-            data: normalizedExternal,
-            status: IDLE_STATUS,
-            isTesting: false,
-        };
-    }
+    const [localData, setLocalData] = useState<ConnectionCardData>(() => normalizedExternal);
+    const [statusState, setStatusState] = useState<ConnectionStatusState>(IDLE_STATUS);
+    const [isTesting, setIsTesting] = useState<boolean>(false);
 
     const isDisposedRef = useRef(false);
     const pingAbortRef = useRef<AbortController | null>(null);
     const assetAbortRef = useRef<AbortController | null>(null);
     const prevPropJsonRef = useRef<string>(externalJson);
-    const latestDataRef = useRef<ConnectionCardData>(stateRef.current.data);
+    const latestDataRef = useRef<ConnectionCardData>(normalizedExternal);
     const propsRef = useRef(props);
     propsRef.current = props;
 
-    // 当外部受控 `props.data` 发生变化时同步本地数据并重置连通性状态（直接更新 stateRef，避免在渲染期间调用 setState 破坏 Preact hooks 上下文）
-    if (props.data !== undefined && externalJson !== prevPropJsonRef.current) {
-        prevPropJsonRef.current = externalJson;
-        latestDataRef.current = normalizedExternal;
+    const abortInFlightRequests = () => {
         if (pingAbortRef.current) {
             pingAbortRef.current.abort();
             pingAbortRef.current = null;
@@ -219,48 +206,26 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
             assetAbortRef.current.abort();
             assetAbortRef.current = null;
         }
-        stateRef.current = {
-            data: normalizedExternal,
-            status: IDLE_STATUS,
-            isTesting: false,
-        };
-    }
+    };
 
-    const forceRender = () => {
-        if (!isDisposedRef.current) {
-            setTick((n) => n + 1);
+    // 当外部受控 props.data 发生变化时，在 effect 中同步本地表单状态并中止在途请求
+    useEffect(() => {
+        if (propsRef.current.data === undefined || externalJson === prevPropJsonRef.current) {
+            return;
         }
-    };
-
-    const setLocalData = (nextData: ConnectionCardData) => {
-        stateRef.current = { ...stateRef.current!, data: nextData };
-        forceRender();
-    };
-    const setStatusState = (nextStatus: ConnectionStatusState) => {
-        stateRef.current = { ...stateRef.current!, status: nextStatus };
-        forceRender();
-    };
-    const setIsTesting = (testing: boolean) => {
-        stateRef.current = { ...stateRef.current!, isTesting: testing };
-        forceRender();
-    };
-
-    const localData = stateRef.current.data;
-    const statusState = stateRef.current.status;
-    const isTesting = stateRef.current.isTesting;
+        prevPropJsonRef.current = externalJson;
+        latestDataRef.current = normalizedExternal;
+        abortInFlightRequests();
+        setIsTesting(false);
+        setLocalData(normalizedExternal);
+        setStatusState(IDLE_STATUS);
+    }, [externalJson, props.data]);
 
     useEffect(() => {
         isDisposedRef.current = false;
         return () => {
             isDisposedRef.current = true;
-            if (pingAbortRef.current) {
-                pingAbortRef.current.abort();
-                pingAbortRef.current = null;
-            }
-            if (assetAbortRef.current) {
-                assetAbortRef.current.abort();
-                assetAbortRef.current = null;
-            }
+            abortInFlightRequests();
         };
     }, []);
 
@@ -274,14 +239,7 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
     };
 
     const resetStatusToIdle = (emitEvent = true) => {
-        if (pingAbortRef.current) {
-            pingAbortRef.current.abort();
-            pingAbortRef.current = null;
-        }
-        if (assetAbortRef.current) {
-            assetAbortRef.current.abort();
-            assetAbortRef.current = null;
-        }
+        abortInFlightRequests();
         setIsTesting(false);
         setStatusState(IDLE_STATUS);
         if (emitEvent) {
@@ -621,6 +579,7 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
                     />
                 </FormFieldView>
             )}
+            {props.extraRows}
         </CardView>
     );
 }

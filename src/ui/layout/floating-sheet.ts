@@ -19,6 +19,7 @@ export interface FloatingMenuItemOption {
     readonly id?: string;
     readonly label: string;
     readonly icon?: string;
+    readonly iconHtml?: string;
     readonly badgeText?: string;
     readonly description?: string;
     readonly danger?: boolean;
@@ -168,10 +169,14 @@ export function openFloatingSurface(options: OpenFloatingSurfaceOptions): Dispos
             btn.classList.add('is-highlighted');
         }
 
-        if (entry.icon) {
+        if (entry.iconHtml || entry.icon) {
             const iconSpan = document.createElement('span');
             iconSpan.className = 'da-floating-menu-item__icon';
-            iconSpan.textContent = entry.icon;
+            if (entry.iconHtml) {
+                iconSpan.innerHTML = entry.iconHtml;
+            } else if (entry.icon) {
+                iconSpan.textContent = entry.icon;
+            }
             btn.appendChild(iconSpan);
         }
 

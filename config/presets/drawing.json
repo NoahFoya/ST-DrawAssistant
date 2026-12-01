@@ -38,7 +38,7 @@
     {
       "id": "drawing_novelai_default",
       "name": "NovelAI · 默认预设",
-      "description": "使用 nai-diffusion-4-5-full 模型（832×1216，28 步 / CFG 5 / k_euler_ancestral / karras），绑定 Heavy UC",
+      "description": "使用 nai-diffusion-4-5-full 模型（832×1216，28 步 / CFG 5 / k_euler_ancestral / karras），默认开启官方画质标签与 Heavy 负向预设",
       "data": {
         "baseModel": "nai-diffusion-4-5-full",
         "width": 832,
@@ -48,8 +48,10 @@
         "samplerName": "k_euler_ancestral",
         "scheduler": "karras",
         "cfgRescale": 0,
-        "convertSyntax": true,
-        "promptPresetId": "prompt_novelai_v45_heavy"
+        "qualityToggle": true,
+        "ucPreset": "heavy",
+        "variety": false,
+        "promptPresetId": ""
       }
     }
   ],

@@ -31,17 +31,8 @@ import {
     SECRET_FIELD_PATTERN,
     stripSecretsDeep,
 } from './secret-vault';
+import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
 import type { DrawAssistantSettings } from './settings-store';
-
-export const FORBIDDEN_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-export function isPlainObject(item: unknown): item is Record<string, unknown> {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-        return false;
-    }
-    const proto = Object.getPrototypeOf(item);
-    return proto === null || proto === Object.prototype;
-}
 
 /** 递归深度合并两个纯对象，跳过危险原型属性并隔离外部对象引用 */
 export function deepMerge<T extends object>(target: T, source?: unknown): T {
@@ -125,17 +116,9 @@ export class SettingsRepository {
 
     public readonly signals: SettingsSignals;
 
-    public constructor(options?: Partial<DrawAssistantSettings> | SettingsRepositoryOptions) {
-        const isOptions =
-            options &&
-            typeof options === 'object' &&
-            ('initialData' in options || 'onSaveToHost' in options);
-        const initialData = isOptions
-            ? (options as SettingsRepositoryOptions).initialData
-            : (options as Partial<DrawAssistantSettings> | undefined);
-        this.onSaveToHost = isOptions
-            ? (options as SettingsRepositoryOptions).onSaveToHost
-            : undefined;
+    public constructor(options: SettingsRepositoryOptions = {}) {
+        const initialData = options.initialData;
+        this.onSaveToHost = options.onSaveToHost;
         const baseDefaults = buildDefaultSettings();
         this._settings = deepMerge(baseDefaults, initialData);
 

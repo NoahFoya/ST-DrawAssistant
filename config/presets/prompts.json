@@ -82,50 +82,6 @@
   ],
   "novelai": [
     {
-      "id": "prompt_novelai_v45_heavy",
-      "name": "NovelAI · V4.5 Heavy UC (Full)",
-      "description": "NovelAI V4.5 Full 质量后缀与 Heavy 负向提示词",
-      "data": {
-        "positivePrefix": "",
-        "positiveSuffix": "location, very aesthetic, masterpiece, no text",
-        "negativePrompt": "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page",
-        "loras": []
-      }
-    },
-    {
-      "id": "prompt_novelai_v45_light",
-      "name": "NovelAI · V4.5 Light UC (Full)",
-      "description": "NovelAI V4.5 Full 质量后缀与 Light 负向提示词，约束较少以保留更多环境材质",
-      "data": {
-        "positivePrefix": "",
-        "positiveSuffix": "location, very aesthetic, masterpiece, no text",
-        "negativePrompt": "lowres, artistic error, scan artifacts, worst quality, bad quality, jpeg artifacts, multiple views, very displeasing, too many watermarks, negative space, blank page",
-        "loras": []
-      }
-    },
-    {
-      "id": "prompt_novelai_v45_human_focus",
-      "name": "NovelAI · V4.5 Human Focus (Full)",
-      "description": "NovelAI V4.5 Full Human Focus 负向提示词，强化人像肢体与瞳孔细节约束",
-      "data": {
-        "positivePrefix": "",
-        "positiveSuffix": "location, very aesthetic, masterpiece, no text",
-        "negativePrompt": "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, @_@, mismatched pupils, glowing eyes, bad anatomy",
-        "loras": []
-      }
-    },
-    {
-      "id": "prompt_novelai_v45_curated_heavy",
-      "name": "NovelAI · V4.5 Heavy UC (Curated)",
-      "description": "NovelAI V4.5 Curated 质量后缀与 Heavy 负向提示词，适配 Curated 模型",
-      "data": {
-        "positivePrefix": "",
-        "positiveSuffix": "location, masterpiece, no text, -0.8::feet::, rating:general",
-        "negativePrompt": "blurry, lowres, upscaled, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, halftone, multiple views, logo, too many watermarks, negative space, blank page",
-        "loras": []
-      }
-    },
-    {
       "id": "prompt_novelai_artist_anime_ethereal",
       "name": "NovelAI · V4.5 柔和日系平涂",
       "description": "适用于 NovelAI V4.5（V5 不支持），融合 hoshi / chen_bin / amashiro_natsuki / rurudo 等画师，呈现低饱和柔和暖调的日系平涂画风",

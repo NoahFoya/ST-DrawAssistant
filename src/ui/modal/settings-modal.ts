@@ -27,7 +27,11 @@ import { updateService } from '../../pipeline/update-service';
 import { AssetSyncCoordinator } from '../../pipeline/asset-sync-coordinator';
 import { EXTENSION_TITLE, EXTENSION_VERSION } from '../../config/constants';
 import { PROVIDER_SELECT_OPTIONS } from '../../domain';
-import { isCompactMobileViewport, viewportService } from '../layout/viewport';
+import {
+    isCompactMobileViewport,
+    scrollChildIntoHorizontalCenter,
+    viewportService,
+} from '../layout/viewport';
 import {
     openOnboardingGuideModal,
     type GuideSectionId,
@@ -35,6 +39,7 @@ import {
     type OnboardingGuideModalOptions,
 } from './onboarding-guide-modal';
 import { openChangelogModal } from './changelog-modal';
+import type { PresetEditTarget } from '../state/presets-manager-state';
 import type { ProviderHealthResult, ProviderStoredConfig, ProviderType } from '@types';
 
 /**
@@ -119,6 +124,7 @@ const NORMAL_TABS: NormalTabDefinition[] = [
     { id: 'prompts', title: '提示词' },
     { id: 'materials', title: '素材管理' },
     { id: 'lexicon', title: '词库' },
+    { id: 'presets', title: '预设管理' },
     { id: 'divider-1', title: '', isDivider: true },
     { id: 'gallery', title: '本地图库' },
     { id: 'theme', title: '主题设置' },
@@ -549,6 +555,27 @@ export class SettingsModal implements Disposable {
         }
 
         this.performTabTransition(resolvedTabId, options);
+        return true;
+    }
+
+    /**
+     * 切换至预设或指定子页签所属的目标视图。
+     */
+    public async navigateToPresetTarget(target: PresetEditTarget): Promise<boolean> {
+        const switched = await this.switchTab(target.tabId);
+        if (!switched || !this.isOpenState) {
+            return false;
+        }
+        if (target.subTab) {
+            const cachedView = this.viewsCache.get(target.tabId);
+            if (
+                cachedView &&
+                'navigateToSubTab' in cachedView &&
+                typeof cachedView.navigateToSubTab === 'function'
+            ) {
+                cachedView.navigateToSubTab(target.subTab);
+            }
+        }
         return true;
     }
 
@@ -1338,6 +1365,7 @@ export class SettingsModal implements Disposable {
     private updateSidebarHighlight(activeId: string): void {
         const activeProvider = this.getActiveProviderType();
         let activeFocusEl: HTMLElement | null = null;
+        let activePrimaryEl: HTMLElement | null = null;
 
         for (const [id, el] of this.sidebarItems) {
             let shouldBeActive = false;
@@ -1353,21 +1381,26 @@ export class SettingsModal implements Disposable {
                 if (id === activeId || !activeFocusEl) {
                     activeFocusEl = el;
                 }
+                if (this.sidebarElement?.contains(el)) {
+                    activePrimaryEl = el;
+                }
             } else {
                 el.classList.remove('da-sidebar-item--active');
             }
         }
 
-        if (
-            activeFocusEl &&
-            typeof window !== 'undefined' &&
-            isCompactMobileViewport()
-        ) {
-            activeFocusEl.scrollIntoView?.({
-                inline: 'center',
-                block: 'nearest',
-                behavior: 'smooth',
-            });
+        if (typeof window !== 'undefined' && isCompactMobileViewport()) {
+            // 仅在侧边栏横向胶囊条自身容器内居中选中项，避免 scrollIntoView 连带偏移整页根节点
+            if (activePrimaryEl) {
+                scrollChildIntoHorizontalCenter(this.sidebarElement, activePrimaryEl);
+            }
+            if (
+                activeFocusEl &&
+                this.providerSubItemsContainer &&
+                this.providerSubItemsContainer.contains(activeFocusEl)
+            ) {
+                scrollChildIntoHorizontalCenter(this.providerSubItemsContainer, activeFocusEl);
+            }
         }
     }
 
@@ -1501,7 +1534,7 @@ export class SettingsModal implements Disposable {
     }
 
     /**
-     * 按当前所在选项卡推导出所属新手引导定位参数。
+     * 按当前所在选项卡推导出所属新手引导定位参数（全量匹配 16 个页签至 6 大引导板块）。
      */
     private resolveGuideContextForTab(tabId: string): {
         readonly section: GuideSectionId;
@@ -1510,8 +1543,23 @@ export class SettingsModal implements Disposable {
         if (PROVIDER_DEFINITIONS.some((p) => p.id === tabId)) {
             return { section: 'provider', provider: tabId as ProviderType };
         }
-        if (tabId === 'prompts' || tabId === 'materials') {
+        if (tabId === 'prompts' || tabId === 'lexicon') {
             return { section: 'prompts', provider: this.getActiveProviderType() };
+        }
+        if (tabId === 'materials') {
+            return { section: 'materials', provider: this.getActiveProviderType() };
+        }
+        if (tabId === 'gallery') {
+            return { section: 'gallery', provider: this.getActiveProviderType() };
+        }
+        if (
+            tabId === 'presets' ||
+            tabId === 'fab' ||
+            tabId === 'theme' ||
+            tabId === 'logs' ||
+            tabId === 'about'
+        ) {
+            return { section: 'tools', provider: this.getActiveProviderType() };
         }
         return { section: 'plugin', provider: this.getActiveProviderType() };
     }
@@ -1563,7 +1611,7 @@ export class SettingsModal implements Disposable {
                 },
             });
             this.openOnboardingGuide({
-                section: 'prompts',
+                section: resolvedTabId === 'materials' ? 'materials' : 'prompts',
                 provider: this.getActiveProviderType(),
             });
             return;
@@ -1631,16 +1679,7 @@ export class SettingsModal implements Disposable {
                 this.activeChangelogModal = null;
             },
             onNavigateToPresetManager: () => {
-                void (async () => {
-                    const switched = await this.switchTab('about');
-                    if (switched && this.isOpenState) {
-                        requestAnimationFrame(() => {
-                            document
-                                .getElementById('da-about-static-presets')
-                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                        });
-                    }
-                })();
+                void this.navigateToPresetTarget({ tabId: 'presets', subTab: 'static' });
             },
         });
     }

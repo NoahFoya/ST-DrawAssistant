@@ -3,7 +3,7 @@
  *
  * @remarks
  * 负责从原始输入指令中提取正负向提示词、剥离思考链与代码块干扰、
- * 按配置整理连续重复标点/空行并执行跨段无损去重（保留原提示词不改动），构建含 promptSegments 的 GenerationRequest 请求对象。
+ * 按配置整理连续重复标点与多余空白行（完整保留原提示词与预设词元），构建含 promptSegments 的 GenerationRequest 请求对象。
  */
 
 import type {
@@ -22,217 +22,20 @@ import {
     DEFAULT_PROMPT_END_TAG,
     DEFAULT_PROMPT_START_TAG,
     extractPairedTagBlocks,
+    findPairedAngleIndices,
+    findSingleLinePairedAngleIndices,
     joinPromptSegment,
     normalizePresetNameKey,
-    parseNovelAISlotBlocks,
-    resolveNovelAIModelFamily,
-    resolveNovelAIModelName,
     resolvePromptTagPair,
     resolveTriggeredLoras,
     sanitizeDrawingText,
     supportsLoraSyntax,
 } from '../domain';
 import { resolvePromptMacros } from './macro-resolver';
-import { splitTopLevelTags } from './material-definitions';
 import { resolveActiveMaterialExtractionConfig } from './material-definitions';
 import { sanitizeLoraPrompts } from './lora-utils';
 import { providerRegistry } from '../provider/registry';
 import { logger } from '../util/logger';
-
-/** 找到与 startIdx 处 `(` 匹配的闭合 `)` 索引（跳过转义括号） */
-function findMatchingParen(src: string, startIdx: number): number {
-    let depth = 0;
-    let escaped = false;
-    for (let i = startIdx; i < src.length; i++) {
-        const ch = src[i];
-        if (escaped) {
-            escaped = false;
-            continue;
-        }
-        if (ch === '\\') {
-            escaped = true;
-            continue;
-        }
-        if (ch === '(') {
-            depth++;
-        } else if (ch === ')') {
-            depth--;
-            if (depth === 0) {
-                return i;
-            }
-        }
-    }
-    return -1;
-}
-
-/** 格式化权重数值为简洁字符串（最多保留 4 位小数，去除末尾无意义零） */
-function formatWeightNumber(weight: number): string {
-    return Number(weight.toFixed(4)).toString();
-}
-
-/** 计算 NovelAI V3 单层花/方括号数量（官方单层倍率约为 1.05） */
-function computeV3BracketCount(weight: number): number {
-    if (!Number.isFinite(weight) || weight <= 0 || Math.abs(weight - 1.0) < 1e-6) {
-        return 0;
-    }
-    const rawCount = Math.round(Math.abs(Math.log(weight) / Math.log(1.05)));
-    return Math.max(1, Math.min(5, rawCount));
-}
-
-/** 将内容包装为 NovelAI V3 `{...}` 或 `[...]` 语法（`weight <= 0` 时返回空串安全剔除） */
-function formatV3WeightSyntax(inner: string, weight: number): string {
-    const trimmed = inner.trim();
-    if (!trimmed || !Number.isFinite(weight)) {
-        return trimmed;
-    }
-    if (weight <= 0) {
-        return '';
-    }
-    if (Math.abs(weight - 1.0) < 1e-6) {
-        return trimmed;
-    }
-    const count = computeV3BracketCount(weight);
-    if (count === 0) {
-        return trimmed;
-    }
-    return weight > 1.0
-        ? '{'.repeat(count) + trimmed + '}'.repeat(count)
-        : '['.repeat(count) + trimmed + ']'.repeat(count);
-}
-
-/**
- * 判断起始索引处的 `(` 是否构成多层纯嵌套裸括号 `((tag))`（无 `:weight` 后缀且内外括号一一成对包拢）。
- */
-function matchNestedBareParens(
-    src: string,
-    startIdx: number,
-    outerCloseIdx: number
-): { depth: number; innerText: string } | null {
-    let depth = 0;
-    while (startIdx + depth < outerCloseIdx && src[startIdx + depth] === '(') {
-        depth++;
-    }
-    if (depth < 2) {
-        return null;
-    }
-    for (let k = 1; k < depth; k++) {
-        if (findMatchingParen(src, startIdx + k) !== outerCloseIdx - k) {
-            return null;
-        }
-    }
-    const innerText = src.slice(startIdx + depth, outerCloseIdx - depth + 1);
-    if (!innerText.trim() || /:[-+]?\d+(?:\.\d+)?$/.test(innerText.trim())) {
-        return null;
-    }
-    return { depth, innerText };
-}
-
-/**
- * 将 WebUI / SD 权重语法转换为 NovelAI 对应模型架构的原生权重语法：
- * - V4 / V4.5 / V5 默认模式：将 `(tag:1.2)`、`(tag:-1)` 与双层及以上裸括号 `((tag))` 转为 `weight::tag::`，
- *   保留单层消歧括号（如 `dino (dinoartforame)`）与既有 `weight::tag::` 区块；
- * - V3 兼容模式：将 `(tag:weight)`、`((tag))` 及 V4 `weight::tag::` 统一转换为以 1.05 倍率校准的 `{tag}` / `[tag]`。
- */
-export function convertNovelAIWeightSyntax(
-    text: string,
-    modelFamily: 'v3' | 'v4' | 'v5' = 'v4'
-): string {
-    if (!text) return '';
-
-    const isV3 = modelFamily === 'v3';
-    let out = '';
-    let i = 0;
-
-    while (i < text.length) {
-        if (text[i] === '\\' && i + 1 < text.length) {
-            out += text.slice(i, i + 2);
-            i += 2;
-            continue;
-        }
-
-        // 检测既有 `weight::...::` 权重区块（仅当前导位于边界或上一组 `::` 之后）
-        const rest = text.slice(i);
-        const colonOpenMatch = rest.match(/^([-+]?\d+(?:\.\d+)?)::/);
-        if (
-            colonOpenMatch &&
-            (i === 0 || /(?:^|[,\s]|::)$/.test(text.slice(Math.max(0, i - 2), i)))
-        ) {
-            const openLen = colonOpenMatch[0].length;
-            const closeColonIdx = text.indexOf('::', i + openLen);
-            if (closeColonIdx !== -1) {
-                const fullBlock = text.slice(i, closeColonIdx + 2);
-                if (!isV3) {
-                    out += fullBlock;
-                } else {
-                    const weight = parseFloat(colonOpenMatch[1]);
-                    const rawInner = text.slice(i + openLen, closeColonIdx);
-                    const convertedInner = convertNovelAIWeightSyntax(rawInner, 'v3').trim();
-                    out += formatV3WeightSyntax(convertedInner, weight);
-                }
-                i = closeColonIdx + 2;
-                continue;
-            }
-        }
-
-        if (text[i] === '(') {
-            const closeIdx = findMatchingParen(text, i);
-            if (closeIdx > i) {
-                const nestedBare = matchNestedBareParens(text, i, closeIdx);
-                if (nestedBare) {
-                    const weight = Number(Math.pow(1.1, nestedBare.depth).toFixed(2));
-                    const convertedInner = convertNovelAIWeightSyntax(
-                        nestedBare.innerText,
-                        modelFamily
-                    ).trim();
-                    if (convertedInner) {
-                        out += isV3
-                            ? formatV3WeightSyntax(convertedInner, weight)
-                            : `${formatWeightNumber(weight)}::${convertedInner}::`;
-                    }
-                    i = closeIdx + 1;
-                    continue;
-                }
-
-                const inner = text.slice(i + 1, closeIdx);
-                const weightMatch = inner.match(/^([\s\S]*):([-+]?\d+(?:\.\d+)?)$/);
-                if (weightMatch) {
-                    const convertedInner = convertNovelAIWeightSyntax(
-                        weightMatch[1],
-                        modelFamily
-                    ).trim();
-                    const weight = parseFloat(weightMatch[2]);
-                    if (!convertedInner) {
-                        i = closeIdx + 1;
-                        continue;
-                    }
-                    if (!Number.isFinite(weight)) {
-                        out += `(${convertNovelAIWeightSyntax(inner, modelFamily)})`;
-                        i = closeIdx + 1;
-                        continue;
-                    }
-                    if (isV3) {
-                        out += formatV3WeightSyntax(convertedInner, weight);
-                    } else if (Math.abs(weight - 1.0) < 1e-6) {
-                        out += convertedInner;
-                    } else {
-                        out += `${formatWeightNumber(weight)}::${convertedInner}::`;
-                    }
-                    i = closeIdx + 1;
-                    continue;
-                }
-
-                out += `(${convertNovelAIWeightSyntax(inner, modelFamily)})`;
-                i = closeIdx + 1;
-                continue;
-            }
-        }
-
-        out += text[i];
-        i++;
-    }
-
-    return out;
-}
 
 /** 提示词轮询候选池解析结果 */
 export interface ResolvedPromptPollingResult {
@@ -327,62 +130,6 @@ export function resolveEffectivePromptPresetsForValidation(
 }
 
 /**
- * 合并预设通用负向提示词与用户自定义负向提示词并去重。
- *
- * @param presetNegative 预设通用负向提示词
- * @param userNegative 用户特定排除负向提示词
- * @returns 合并去重后的负向提示词字符串
- */
-export function mergeNegativePrompts(
-    presetNegative?: string,
-    userNegative?: string,
-    deduplicateOrOptions: boolean | CleanPromptOptions = true,
-    normalizeChinesePunctuation = false
-): string {
-    const cleanOptions: CleanPromptOptions =
-        typeof deduplicateOrOptions === 'boolean'
-            ? {
-                  deduplicate: deduplicateOrOptions,
-                  cleanPunctuation: true,
-                  normalizeChinesePunctuation,
-              }
-            : deduplicateOrOptions;
-    const baseOptions: CleanPromptOptions = {
-        ...cleanOptions,
-        deduplicate: false,
-    };
-    const p1 = cleanPromptText(presetNegative ?? '', baseOptions);
-    const p2 = cleanPromptText(userNegative ?? '', baseOptions);
-    if (!p1 && !p2) return '';
-    if (!p1) return p2;
-    if (!p2) return p1;
-
-    // 负向去重仅从预设负向词 (p1) 剔除与用户/原负向词 (p2) 重叠的词元，保留 p2 自身原貌
-    const filteredPresetNeg = cleanOptions.deduplicate
-        ? filterPresetDuplicateTags(p1, collectAsciiDedupeTags(p2))
-        : p1;
-    if (!filteredPresetNeg) return p2;
-
-    return joinPromptSegment(filteredPresetNeg, p2);
-}
-
-/**
- * 提示词通用拼接工具函数。
- *
- * @remarks
- * 过滤空值与空白字符串，并以英文逗号及空格 (, ) 进行连接，不改动词序与大小写。
- *
- * @param parts 待拼接的文本片段列表
- * @returns 逗号连接后的提示词字符串
- */
-export function joinPromptParts(...parts: Array<string | undefined | null>): string {
-    return parts
-        .map((p) => (p ?? '').trim())
-        .filter(Boolean)
-        .join(', ');
-}
-
-/**
  * 过滤消息文本中的干扰标签。
  *
  * @remarks
@@ -403,20 +150,33 @@ function sanitizeMessageText(
     });
 }
 
-/** 在 `<...>` 语法标签外部将中文全角逗号与顿号替换为英文半角逗号 */
+/** 在成对 `<...>` 语法标签外部将中文全角逗号与顿号替换为英文半角逗号 */
 function replaceChineseCommasOutsideTags(line: string): string {
+    const pairedAngles = findPairedAngleIndices(line);
     let result = '';
     let angle = 0;
+    let escaped = false;
     for (let i = 0; i < line.length; i++) {
         const ch = line[i];
-        if (ch === '<') {
+        if (escaped) {
+            result += ch;
+            escaped = false;
+            continue;
+        }
+        if (ch === '\\') {
+            result += ch;
+            escaped = true;
+            continue;
+        }
+        if (ch === '<' && pairedAngles.has(i)) {
             angle++;
             result += ch;
-        } else if (ch === '>') {
+        } else if (ch === '>' && pairedAngles.has(i)) {
             angle = Math.max(0, angle - 1);
             result += ch;
         } else if (angle === 0 && (ch === '，' || ch === '、')) {
-            result += ', ';
+            const hasRemainingNonSpace = /[ \t]*[^\s]/.test(line.slice(i + 1));
+            result = result.replace(/[ \t]+$/, '') + (hasRemainingNonSpace ? ', ' : ',');
             while (i + 1 < line.length && (line[i + 1] === ' ' || line[i + 1] === '\t')) {
                 i++;
             }
@@ -427,10 +187,10 @@ function replaceChineseCommasOutsideTags(line: string): string {
     return result;
 }
 
-/** 仅折叠连续重复的同类分隔与句读标点（保留 `::` 权重边界与 `...`/`……` 省略号） */
+/** 仅折叠连续重复的同类分隔与句读标点（保留 `::` 权重边界、单逗号原有空格与 `...`/`……` 省略号） */
 function collapseDuplicatePunctuation(line: string): string {
     return line
-        .replace(/,[ \t]*(?:,[ \t]*)+/g, ', ')
+        .replace(/[ \t]*,[ \t]*(?:,[ \t]*)+/g, ', ')
         .replace(/，(?:[ \t]*，)+/g, '，')
         .replace(/、(?:[ \t]*、)+/g, '、')
         .replace(/。(?:[ \t]*。)+/g, '。')
@@ -442,104 +202,8 @@ function collapseDuplicatePunctuation(line: string): string {
         .trim();
 }
 
-/** 判断逗号切分后的词元是否为纯英文短标签并返回去重键，非纯英文短标签返回 null 以原样保留 */
-function getAsciiTagDedupeKey(token: string): string | null {
-    if (!token) return null;
-    if (/[^\x20-\x7E]/.test(token)) {
-        return null;
-    }
-
-    const trimmed = token.trim();
-    // 保留 NovelAI 多角色区块标头，防止误作为常规标签参与跨段或段内去重
-    if (/^\[(?:base|char)\]$/i.test(trimmed)) {
-        return null;
-    }
-
-    const isLoraTag = /^<(?:lora|wlr):/i.test(trimmed) && trimmed.endsWith('>');
-    if (isLoraTag) {
-        return trimmed.replace(/\\/g, '/').toLowerCase();
-    }
-    if (trimmed.startsWith('<') && trimmed.endsWith('>')) {
-        return trimmed;
-    }
-
-    // 保留 NovelAI 复合权重容器（含内部逗号）以及句末带句读符号的自然语言完整分句
-    if (trimmed.includes('::') && trimmed.includes(',')) {
-        return null;
-    }
-    if (/[.!?;]$/.test(trimmed) && !/[>)]$/.test(trimmed) && !trimmed.endsWith('::')) {
-        return null;
-    }
-
-    const wordCount = trimmed.split(/\s+/).length;
-    if (wordCount > 5) {
-        return null;
-    }
-    return trimmed.toLowerCase();
-}
-
-/**
- * 从只读基准文本（原正向或原负向提示词）中提取 ASCII 短标签去重键集合。
- * 绝不修改基准文本自身，确保多角色隔离标签与用户重复写法完整保留。
- */
-function collectAsciiDedupeTags(text: string): Set<string> {
-    const tags = new Set<string>();
-    if (!text) {
-        return tags;
-    }
-    const lines = text.replace(/\r\n?/g, '\n').split('\n');
-    for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line) continue;
-        for (const token of splitTopLevelTags(line, false)) {
-            const key = getAsciiTagDedupeKey(token);
-            if (key !== null) {
-                tags.add(key);
-            }
-        }
-    }
-    return tags;
-}
-
-/**
- * 仅从提示词预设片段中剔除已存在于只读基准集合的重叠短标签；
- * 保留预设自身的原有内部写法（如重复强调大括号、复合权重块与自然语言整句）。
- */
-function filterPresetDuplicateTags(presetText: string, referenceTags: ReadonlySet<string>): string {
-    if (!presetText || referenceTags.size === 0) {
-        return presetText;
-    }
-    const lines = presetText.replace(/\r\n?/g, '\n').split('\n');
-    const keptEntries: Array<{ text: string; hadTrailingComma: boolean }> = [];
-
-    for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line) continue;
-        const hadTrailingComma = line.endsWith(',');
-        const tokens = splitTopLevelTags(line, false).filter((token) => {
-            if (!token) return false;
-            const key = getAsciiTagDedupeKey(token);
-            return key === null || !referenceTags.has(key);
-        });
-        if (tokens.length === 0) continue;
-        keptEntries.push({
-            text: tokens.join(', '),
-            hadTrailingComma,
-        });
-    }
-
-    return keptEntries
-        .map((entry, idx) =>
-            idx < keptEntries.length - 1 && entry.hadTrailingComma ? `${entry.text},` : entry.text
-        )
-        .join('\n')
-        .trim();
-}
-
-/** 提示词清理与标点整理选项 */
+/** 提示词标点与空行清理选项 */
 export interface CleanPromptOptions {
-    /** 是否执行纯英文逗号标签保序去重，默认为 false */
-    readonly deduplicate?: boolean;
     /** 是否自动整理连续重复标点、多余逗号并去除多余空白行，默认为 true */
     readonly cleanPunctuation?: boolean;
     /** 是否将中文全角逗号与顿号规整为英文半角逗号，默认为 false */
@@ -547,34 +211,20 @@ export interface CleanPromptOptions {
 }
 
 /**
- * 统一规范化提示词文本：按需执行标点与空行整理（清除空白行并保留单次换行）、纯英文逗号标签去重，以及中文标点转换。
+ * 统一规范化提示词符号与空行：按需折叠连续重复标点、清理首尾悬空逗号并去除多余空白行，
+ * 不删减词元也不改写单个逗号的原有空白习惯，完整保留权重语法、自然语言与画师串写法。
  *
  * @param rawPrompt 原始提示词文本
- * @param deduplicateOrOptions 布尔值（兼容旧签名：是否去重）或清理选项对象
- * @param normalizeChinesePunctuation 是否将中文全角逗号与顿号规整为英文半角逗号，默认为 false
+ * @param options 标点整理选项对象
  * @returns 规整后的提示词文本
  */
-export function cleanPromptText(
-    rawPrompt: string,
-    deduplicateOrOptions: boolean | CleanPromptOptions = false,
-    normalizeChinesePunctuation = false
-): string {
+export function cleanPromptText(rawPrompt: string, options: CleanPromptOptions = {}): string {
     if (!rawPrompt || typeof rawPrompt !== 'string') {
         return '';
     }
 
-    const deduplicate =
-        typeof deduplicateOrOptions === 'boolean'
-            ? deduplicateOrOptions
-            : Boolean(deduplicateOrOptions?.deduplicate);
-    const cleanPunctuation =
-        typeof deduplicateOrOptions === 'boolean'
-            ? true
-            : deduplicateOrOptions?.cleanPunctuation !== false;
-    const normalizeZh =
-        typeof deduplicateOrOptions === 'boolean'
-            ? normalizeChinesePunctuation
-            : Boolean(deduplicateOrOptions?.normalizeChinesePunctuation);
+    const cleanPunctuation = options.cleanPunctuation !== false;
+    const normalizeZh = Boolean(options.normalizeChinesePunctuation);
 
     const normalizedLines = rawPrompt.replace(/\r\n?/g, '\n').split('\n');
     while (normalizedLines.length > 0 && !normalizedLines[0].trim()) {
@@ -587,14 +237,13 @@ export function cleanPromptText(
         return '';
     }
 
-    if (!deduplicate && !cleanPunctuation && !normalizeZh) {
+    if (!cleanPunctuation && !normalizeZh) {
         return normalizedLines.join('\n').trim();
     }
 
     const workingLines = cleanPunctuation
         ? normalizedLines.filter((line) => Boolean(line.trim()))
         : normalizedLines;
-    const seenAsciiTags = new Set<string>();
     const processedLines: string[] = [];
 
     for (let i = 0; i < workingLines.length; i++) {
@@ -608,42 +257,21 @@ export function cleanPromptText(
             line = replaceChineseCommasOutsideTags(line);
         }
         if (cleanPunctuation) {
-            line = collapseDuplicatePunctuation(line);
-        }
-
-        if (!deduplicate && !cleanPunctuation) {
-            processedLines.push(line);
-            continue;
-        }
-
-        const hasTrailingComma = line.endsWith(',');
-        const nextLineHasContent = i + 1 < workingLines.length && workingLines[i + 1].trim().length > 0;
-        const segments = splitTopLevelTags(line, false);
-        const keptTokens: string[] = [];
-
-        for (const token of segments) {
-            if (!token) continue;
-            if (deduplicate) {
-                const dedupeKey = getAsciiTagDedupeKey(token);
-                if (dedupeKey !== null) {
-                    if (seenAsciiTags.has(dedupeKey)) {
-                        continue;
-                    }
-                    seenAsciiTags.add(dedupeKey);
-                }
+            line = collapseDuplicatePunctuation(line).replace(/^[ \t]*,[ \t]*/, '');
+            if (!line) {
+                continue;
             }
-            keptTokens.push(token);
         }
 
-        if (keptTokens.length === 0) {
-            continue;
-        }
+        processedLines.push(line);
+    }
 
-        let formattedLine = keptTokens.join(', ');
-        if (hasTrailingComma && nextLineHasContent) {
-            formattedLine += ',';
+    if (cleanPunctuation && processedLines.length > 0) {
+        const lastIdx = processedLines.length - 1;
+        processedLines[lastIdx] = processedLines[lastIdx].replace(/,[ \t]*$/, '').trim();
+        if (!processedLines[lastIdx]) {
+            processedLines.pop();
         }
-        processedLines.push(formattedLine);
     }
 
     return processedLines.join('\n').trim();
@@ -724,6 +352,7 @@ export function extractDrawingCommands(
  */
 export function separatePromptByPipe(input: string): { positive: string; negative: string } {
     const safe = (input ?? '').trim();
+    const pairedAngles = findSingleLinePairedAngleIndices(safe);
     let paren = 0;
     let square = 0;
     let curly = 0;
@@ -747,16 +376,8 @@ export function separatePromptByPipe(input: string): { positive: string; negativ
         else if (ch === ']') square = Math.max(0, square - 1);
         else if (ch === '{') curly++;
         else if (ch === '}') curly = Math.max(0, curly - 1);
-        else if (ch === '<') {
-            // 仅当同一行内存在配对的闭合 '>' 且未跨越 '|' 时视为尖括号语法块（如 <lora:...>），防止孤立 '<3' 吞掉分隔符
-            const closeIdx = safe.indexOf('>', i + 1);
-            if (closeIdx !== -1) {
-                const segment = safe.slice(i + 1, closeIdx);
-                if (!/[\r\n|]/.test(segment)) {
-                    angle++;
-                }
-            }
-        } else if (ch === '>') angle = Math.max(0, angle - 1);
+        else if (ch === '<' && pairedAngles.has(i)) angle++;
+        else if (ch === '>' && pairedAngles.has(i)) angle = Math.max(0, angle - 1);
         else if (
             ch === '|' &&
             paren === 0 &&
@@ -816,16 +437,15 @@ export class PromptPipeline {
      * 3. 展开本地素材库宏 ($ID$ / $ID-key1-key2$)；
      * 4. 解析关联的生图参数预设与提示词预设（含轮询池）；
      * 5. 提取预设前后缀与负向词，并解析关键词触发 LoRA 列表；
-     * 6. 若为 NovelAI，按模型族转换权重语法；
+     * 6. 完整保留原有标签词元、权重语法与画师串写法，不执行隐式语法改写或去重删词；
      * 7. 对不支持 LoRA 语法的后端剥离残留 `<lora:...>` / `<wlr:...>`；
-     * 8. 先分别整理各片段标点与空行，再执行跨段无损去重（仅剔除预设前后缀与预设负向中已在原提示词出现的 ASCII 短标签；NovelAI V4+ `[Base]`/`[Char]` 分块时前后缀仅比对 `[Base]`，原提示词自身完全保留）并输出独立 `promptSegments`。
+     * 8. 分别整理各片段连续重复标点与空行，保留前/后置预设与正文边界输出独立 `promptSegments`（供 NovelAI V4+ `[Base]`/`[Char]` 分块隔离注入）。
      *
      * @param options 处理配置项
      * @returns 装配好的生图请求对象
      */
     public buildGenerationRequest(options: BuildPromptOptions): GenerationRequest {
         const currentSettings = this._settingsStore.getSettings();
-        const shouldDeduplicate = Boolean(currentSettings?.cleanPrompt);
         const shouldCleanPunctuation = currentSettings?.cleanPromptPunctuation !== false;
         const normalizeChinesePunctuation = Boolean(currentSettings?.normalizeChinesePunctuation);
         const provider = options.providerType;
@@ -903,7 +523,7 @@ export class PromptPipeline {
         }
         if (promptPresetId === PROMPT_POLLING_PRESET_ID) {
             if (!provider) {
-                throw new Error('使用提示词轮询时必须指定生图后端 (provider)');
+                throw new Error('使用提示词轮询时必须指定生图服务');
             }
             const pollingInfo = resolvePromptPollingCandidates(
                 this._settingsStore,
@@ -968,21 +588,7 @@ export class PromptPipeline {
             logger.warn(`未找到角色/服装宏定义：${uniqueUnresolved.map((m) => `$${m}$`).join(', ')}`);
         }
 
-        // 7. 若为 NovelAI，按模型族分片段转换权重语法（V4/V4.5/V5 默认转为原生 weight::tag::；V3 兼容转为 {}/[]）
-        if (provider === 'novelai') {
-            const enableConvertSyntax = (params.convertSyntax ?? drawingPreset?.convertSyntax) !== false;
-            if (enableConvertSyntax) {
-                const resolvedModel = resolveNovelAIModelName(params, drawingPreset);
-                const modelFamily = resolveNovelAIModelFamily(resolvedModel);
-                if (presetPrefix) presetPrefix = convertNovelAIWeightSyntax(presetPrefix, modelFamily);
-                if (positiveBody) positiveBody = convertNovelAIWeightSyntax(positiveBody, modelFamily);
-                if (presetSuffix) presetSuffix = convertNovelAIWeightSyntax(presetSuffix, modelFamily);
-                if (presetDefaultNeg) presetDefaultNeg = convertNovelAIWeightSyntax(presetDefaultNeg, modelFamily);
-                if (userNegative) userNegative = convertNovelAIWeightSyntax(userNegative, modelFamily);
-            }
-        }
-
-        // 8. 针对不支持 LoRA 的后端（NovelAI、OpenAI、Gemini、Grok），自动剥离残留的手写 <lora:...> 与 <wlr:...> 并显式提醒
+        // 7. 针对不支持 LoRA 的后端（NovelAI、OpenAI、Gemini、Grok），自动剥离残留的手写 <lora:...> 与 <wlr:...> 并显式提醒
         if (provider && !supportsLoraSyntax(provider)) {
             const loraOptions = {
                 allowLora: false,
@@ -1007,51 +613,16 @@ export class PromptPipeline {
             }
         }
 
-        // 9. 先对各独立片段执行标点/空行整理（关闭内部去重，原提示词与预设原有结构均完整保留）
-        const baseCleanOptions: CleanPromptOptions = {
-            deduplicate: false,
+        // 8. 按配置仅整理连续重复标点/多余空行与可选中文标点，不删减词元也不改写预设或正文的权重/逗号格式
+        const cleanOptions: CleanPromptOptions = {
             cleanPunctuation: shouldCleanPunctuation,
             normalizeChinesePunctuation,
         };
-        let cleanPrefix = presetPrefix ? cleanPromptText(presetPrefix, baseCleanOptions) : '';
-        const cleanBody = positiveBody ? cleanPromptText(positiveBody, baseCleanOptions) : '';
-        let cleanSuffix = presetSuffix ? cleanPromptText(presetSuffix, baseCleanOptions) : '';
-        let cleanDefaultNeg = presetDefaultNeg ? cleanPromptText(presetDefaultNeg, baseCleanOptions) : '';
-        const cleanUserNeg = userNegative ? cleanPromptText(userNegative, baseCleanOptions) : '';
-
-        // 10. 跨段去重：仅剔除预设前后缀与预设负向中已在原提示词出现过的 ASCII 短标签，原提示词自身完全只读不改
-        if (shouldDeduplicate) {
-            // NovelAI V4+ 多角色模式下，预设前后缀仅与 [Base] 并入 base_caption，避免误删全局氛围或质量标签
-            let positiveRefText = cleanBody;
-            if (provider === 'novelai') {
-                const novelaiFamily = resolveNovelAIModelFamily(
-                    resolveNovelAIModelName(params, drawingPreset)
-                );
-                if (novelaiFamily !== 'v3') {
-                    const slotBlocks = parseNovelAISlotBlocks(cleanBody);
-                    if (slotBlocks.hasMarkers) {
-                        positiveRefText = slotBlocks.baseCaption;
-                    }
-                }
-            }
-            const bodyTags = collectAsciiDedupeTags(positiveRefText);
-            if (cleanPrefix) {
-                cleanPrefix = filterPresetDuplicateTags(cleanPrefix, bodyTags);
-            }
-            if (cleanSuffix) {
-                const suffixRefs = new Set(bodyTags);
-                for (const tag of collectAsciiDedupeTags(cleanPrefix)) {
-                    suffixRefs.add(tag);
-                }
-                cleanSuffix = filterPresetDuplicateTags(cleanSuffix, suffixRefs);
-            }
-            if (cleanDefaultNeg && cleanUserNeg) {
-                cleanDefaultNeg = filterPresetDuplicateTags(
-                    cleanDefaultNeg,
-                    collectAsciiDedupeTags(cleanUserNeg)
-                );
-            }
-        }
+        const cleanPrefix = presetPrefix ? cleanPromptText(presetPrefix, cleanOptions) : '';
+        const cleanBody = positiveBody ? cleanPromptText(positiveBody, cleanOptions) : '';
+        const cleanSuffix = presetSuffix ? cleanPromptText(presetSuffix, cleanOptions) : '';
+        const cleanDefaultNeg = presetDefaultNeg ? cleanPromptText(presetDefaultNeg, cleanOptions) : '';
+        const cleanUserNeg = userNegative ? cleanPromptText(userNegative, cleanOptions) : '';
 
         let cleanPositive = cleanBody;
         if (cleanPrefix) {

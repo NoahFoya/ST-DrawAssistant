@@ -22,31 +22,15 @@ import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
 import { settingsStore } from '../../store/settings-store';
 import {
-    COMFYUI_VARIABLE_DEFINITIONS,
     analyzeAndReplaceWorkflowVariables,
     hasWeilinNodeInWorkflow,
-    isWorkflowFieldEligibleForVariable,
     parseComfyWorkflowInput,
-    type ComfyWorkflowVariableDefinition,
-    type ParsedComfyWorkflowError,
-    type ParsedComfyWorkflowResult,
-    type UnmatchedVariableInfo,
-    type VariableReplacementInfo,
-    type WorkflowAnalysisResult,
 } from '../../domain/provider-specs/comfyui-workflow';
 
 export {
-    COMFYUI_VARIABLE_DEFINITIONS,
     analyzeAndReplaceWorkflowVariables,
     hasWeilinNodeInWorkflow,
-    isWorkflowFieldEligibleForVariable,
     parseComfyWorkflowInput,
-    type ComfyWorkflowVariableDefinition,
-    type ParsedComfyWorkflowError,
-    type ParsedComfyWorkflowResult,
-    type UnmatchedVariableInfo,
-    type VariableReplacementInfo,
-    type WorkflowAnalysisResult,
 };
 
 /** 工作流卡片内部表单数据模型 */
@@ -88,8 +72,6 @@ export interface WorkflowCardProps {
     /** 附加 CSS 类名 */
     className?: string;
 }
-
-export type WorkflowCardOptions = WorkflowCardProps;
 
 function escapeHtml(str: string): string {
     return str

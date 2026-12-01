@@ -137,4 +137,12 @@
     display: contents;
 }
 
+/* 9. 隔离 SillyTavern 全局 label 伪元素装饰（排除自带视觉轨道的开关控件 .da-switch） */
+.st-da-root label:not(.da-switch)::before,
+.st-da-root label:not(.da-switch)::after,
+.da-modal-backdrop label:not(.da-switch)::before,
+.da-modal-backdrop label:not(.da-switch)::after {
+    content: none !important;
+}
+
 

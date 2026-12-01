@@ -125,12 +125,11 @@
     box-sizing: border-box;
 }
 
-/* 非表单通栏的内容型卡片（统计看板、存储监控、终端、关于页面、词库工作台与列表型卡片等）统一赋予标准内边距与顶部分隔线 */
+/* 非表单通栏的内容型卡片（统计看板、存储监控、终端、词库工作台与列表型卡片等）统一赋予标准内边距与顶部分隔线 */
 .da-card--padded > .da-card__header,
 .da-stat-card-panel > .da-card__header,
 .da-storage-bar > .da-card__header,
-.da-lexicon-view-container .da-card > .da-card__header,
-.da-view-about .da-card > .da-card__header {
+.da-lexicon-view-container .da-card > .da-card__header {
     border-bottom: 1px solid var(--da-separator, rgba(255, 255, 255, 0.06));
 }
 
@@ -138,8 +137,7 @@
 .da-card--padded.da-card__body,
 .da-stat-card-panel > .da-card__body,
 .da-storage-bar > .da-card__body,
-.da-lexicon-view-container .da-card > .da-card__body,
-.da-view-about .da-card > .da-card__body {
+.da-lexicon-view-container .da-card > .da-card__body {
     padding: 14px 16px 16px 16px;
     gap: 12px;
     box-sizing: border-box;
@@ -221,6 +219,40 @@
 }
 
 .da-connection-suggestion__btn {
+    flex-shrink: 0;
+}
+
+.da-nai-quota-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+}
+
+.da-nai-quota-row__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--da-font-size-xs, 0.78rem);
+    color: var(--da-text-secondary);
+    line-height: 1.4;
+    word-break: break-word;
+}
+
+.da-nai-quota-row__text.is-ok {
+    color: var(--da-color-success);
+}
+
+.da-nai-quota-row__text.is-warn {
+    color: var(--da-color-warn);
+}
+
+.da-nai-quota-row__text.is-error {
+    color: var(--da-color-error);
+}
+
+.da-nai-quota-row__btn {
     flex-shrink: 0;
 }
 

@@ -15,6 +15,7 @@
 import localforage from 'localforage';
 import type { LocalLexiconFileMeta, LocalCustomWordItem } from '@types';
 import { eventBus } from '../util/event-bus';
+import { isQuotaExceededError } from '../util/object-safety';
 
 const KEY_FILES_META = 'files_meta';
 const KEY_FILE_ENTRIES_PREFIX = 'file_entries_';
@@ -374,15 +375,6 @@ export function parseLocalLexiconFileContent(
     return { format, entries };
 }
 
-function isQuotaExceededError(err: unknown): boolean {
-    if (!err || !(err instanceof Error)) return false;
-    return (
-        err.name === 'QuotaExceededError' ||
-        err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-        /quota\s*exceeded|exceeded.*quota/i.test(err.message || '')
-    );
-}
-
 function escapeCsvCell(value: string): string {
     if (/[",\r\n]/.test(value)) {
         return `"${value.replace(/"/g, '""')}"`;
@@ -419,8 +411,11 @@ export class LocalLexiconStorage {
             if (val !== null && val !== undefined) {
                 return val;
             }
-        } catch {
-            // 非浏览器或无 IndexedDB 环境时使用内存存储
+        } catch (err) {
+            // 浏览器存在 IndexedDB 时严禁静默降级返回空，防止后续写入用空数组覆盖既有词库
+            if (typeof indexedDB !== 'undefined') {
+                throw err;
+            }
         }
         return this._memoryFallback.has(key)
             ? (structuredClone(this._memoryFallback.get(key)) as T)

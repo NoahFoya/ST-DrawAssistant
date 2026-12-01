@@ -14,3 +14,4 @@ export * from './materials-state';
 export * from './prompts-state';
 export * from './custom-body-json-state';
 export * from './quick-panel-state';
+export * from './presets-manager-state';

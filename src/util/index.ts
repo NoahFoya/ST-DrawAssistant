@@ -13,3 +13,4 @@ export * from './asset-matcher';
 export * from './browser-io';
 export * from './storage-port';
 export * from './provider-runtime';
+export * from './object-safety';

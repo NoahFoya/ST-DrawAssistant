@@ -16,9 +16,9 @@ import type { Disposable } from '../types';
 import type { PresetActionType } from '../composite';
 import {
     PresetController,
-    resolveUniquePresetName,
     evaluatePresetDataDirty,
 } from './preset-controller';
+import { resolveUniquePresetName } from './preset-crud-ops';
 import {
     buildPresetBundlePayload,
     normalizePresetNameKey,
@@ -38,8 +38,9 @@ import {
     revokeBlobObjectUrl,
 } from '../../util/browser-io';
 import {
+    attachEmbeddedAvatarToData,
+    importEmbeddedAvatarFromData,
     materialImageStorage,
-    EMBEDDED_AVATAR_FIELD,
 } from '../../store/material-image-storage';
 import {
     DEFAULT_MATERIAL_EXTRACTION_CONFIG,
@@ -710,17 +711,10 @@ export class MaterialsState implements Disposable {
             const cur = ctrl.currentPreset.value;
             if (!cur) return false;
             const exportItem = structuredClone(cur) as unknown as Record<string, unknown>;
-            const exportData = structuredClone(ctrl.draftConfig.value) as unknown as Record<
-                string,
-                unknown
-            >;
-            const avatarId = typeof exportData.avatarId === 'string' ? exportData.avatarId : '';
-            if (avatarId) {
-                const dataUrl = await materialImageStorage.exportAvatarAsDataUrl(avatarId);
-                if (dataUrl) {
-                    exportData[EMBEDDED_AVATAR_FIELD] = dataUrl;
-                }
-            }
+            const exportData = await attachEmbeddedAvatarToData(
+                structuredClone(ctrl.draftConfig.value) as unknown as Record<string, unknown>
+            );
+            if (this.disposed) return false;
             exportItem.data = exportData;
             const prefix = kind === 'character' ? 'st-draw-character-' : 'st-draw-outfit-';
             const safeName = (cur.name || cur.id).replace(/\s+/g, '_');
@@ -741,21 +735,14 @@ export class MaterialsState implements Disposable {
                 return false;
             }
             const exportedPresets = await Promise.all(
-                list.map(async (item) => {
-                    const data = structuredClone(item.data) as unknown as Record<string, unknown>;
-                    const avatarId = typeof data.avatarId === 'string' ? data.avatarId : '';
-                    if (avatarId) {
-                        const dataUrl = await materialImageStorage.exportAvatarAsDataUrl(avatarId);
-                        if (dataUrl) {
-                            data[EMBEDDED_AVATAR_FIELD] = dataUrl;
-                        }
-                    }
-                    return {
-                        ...item,
-                        data,
-                    };
-                })
+                list.map(async (item) => ({
+                    ...item,
+                    data: await attachEmbeddedAvatarToData(
+                        structuredClone(item.data) as unknown as Record<string, unknown>
+                    ),
+                }))
             );
+            if (this.disposed) return false;
             const category = kind === 'character' ? 'characters' : 'outfits';
             const bundle = buildPresetBundlePayload(category, exportedPresets);
             const prefix = kind === 'character' ? 'st-draw-character-' : 'st-draw-outfit-';
@@ -989,11 +976,6 @@ export class MaterialsState implements Disposable {
             throw new Error(validationError);
         }
 
-        const embeddedDataUrl =
-            typeof rawData[EMBEDDED_AVATAR_FIELD] === 'string'
-                ? (rawData[EMBEDDED_AVATAR_FIELD] as string)
-                : '';
-
         const ctrl = kind === 'character' ? this.charController : this.outfitController;
         if (ctrl.isDirty.value) {
             const confirmed = await ConfirmDialog.confirm({
@@ -1017,17 +999,9 @@ export class MaterialsState implements Disposable {
         const finalName = await resolveUniquePresetName(baseName, existingNames, fallbackName);
         if (!finalName || this.disposed) return;
 
-        let resolvedAvatarId = '';
-        if (embeddedDataUrl.startsWith('data:image/')) {
-            resolvedAvatarId =
-                (await materialImageStorage.importAvatarFromDataUrl(embeddedDataUrl)) ?? '';
-            if (this.disposed) {
-                if (resolvedAvatarId) {
-                    void materialImageStorage.deleteAvatar(resolvedAvatarId);
-                }
-                return;
-            }
-        }
+        const avatarRes = await importEmbeddedAvatarFromData(rawData, () => this.disposed);
+        if (avatarRes.aborted) return;
+        const resolvedAvatarId = avatarRes.avatarId;
 
         const unsavedDraftAvatar = ctrl.draftConfig.value?.avatarId || '';
         const baseDraftAvatar = ctrl.baselineSnapshot.value?.avatarId || '';
@@ -1171,28 +1145,23 @@ export class MaterialsState implements Disposable {
                 ),
             commitItem: async (candidate, finalName) => {
                 const rawData = { ...candidate.data };
-                const embeddedAvatar =
-                    typeof rawData[EMBEDDED_AVATAR_FIELD] === 'string'
-                        ? (rawData[EMBEDDED_AVATAR_FIELD] as string)
-                        : '';
-                delete rawData[EMBEDDED_AVATAR_FIELD];
-
-                let resolvedAvatarId = '';
-                if (embeddedAvatar) {
-                    try {
-                        resolvedAvatarId =
-                            (await materialImageStorage.importAvatarFromDataUrl(embeddedAvatar)) ||
-                            '';
-                    } catch {
-                        resolvedAvatarId = '';
-                    }
-                }
+                const avatarRes = await importEmbeddedAvatarFromData(rawData, () => this.disposed);
+                if (avatarRes.aborted) return;
+                const resolvedAvatarId = avatarRes.avatarId;
 
                 const newId = this.generateUniqueMaterialId(kind);
                 if (kind === 'character') {
-                    const normalized = normalizeCharacterData(rawData);
-                    normalized.name = finalName;
-                    normalized.avatarId = resolvedAvatarId;
+                    const baseChar = normalizeCharacterData(rawData);
+                    baseChar.name = finalName;
+                    baseChar.avatarId = resolvedAvatarId;
+                    const existingOutfits = settingsStore.getPresets<OutfitPresetData>('outfits');
+                    const normalized: CharacterPresetData = {
+                        ...baseChar,
+                        boundOutfitIds: resolveOutfitIdsFromRefs(
+                            baseChar.boundOutfitIds,
+                            existingOutfits
+                        ),
+                    };
                     settingsStore.savePreset('characters', {
                         id: newId,
                         name: finalName,

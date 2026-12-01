@@ -6,6 +6,8 @@
  * `StoredImageRecord` 独立于 `messageId`/`swipeId` 存在，画廊功能可直接基于其管理。
  */
 
+import type { NovelAIUcPreset, NovelAIV5Effort } from '../providers/novelai';
+
 /**
  * 写入 `message.extra.drawings[instructionIndex]`（及 `swipe_info[swipeId].extra.drawings[instructionIndex]`）的单条展示记录。
  *
@@ -84,9 +86,9 @@ export interface ImageGenerationMetadata {
     readonly prompt: string;
     /** 最终发送给后端的负向提示词文本 */
     readonly negativePrompt?: string;
-    /** 预设拼接与语法转换前的原始正向提示词（用于再次编辑与重生成） */
+    /** 预设拼接与标点整理前的原始正向提示词（用于再次编辑与重生成） */
     readonly rawPrompt?: string;
-    /** 预设合并与语法转换前的原始负向提示词（用于再次编辑与重生成） */
+    /** 预设合并与标点整理前的原始负向提示词（用于再次编辑与重生成） */
     readonly rawNegativePrompt?: string;
     /** 工作流模板标识符 */
     readonly workflowId?: string;
@@ -128,12 +130,24 @@ export interface ImageGenerationMetadata {
     readonly hiresSteps?: number;
     /** SD-WebUI 高清修复重绘幅度 */
     readonly hiresDenoise?: number;
+    /** NovelAI 是否自动追加官方画质标签 (`qualityToggle`) */
+    readonly qualityToggle?: boolean;
+    /** NovelAI 官方内置负向预设档位 (`ucPreset`) */
+    readonly ucPreset?: NovelAIUcPreset;
     /** NovelAI CFG 重缩放系数 */
     readonly cfgRescale?: number;
     /** NovelAI V3 SMEA 模式 */
     readonly smeaMode?: string;
     /** NovelAI V3 是否开启 Decrisper (Dynamic Thresholding) */
     readonly decrisper?: boolean;
+    /** NovelAI 是否开启 Variety+ 多样性增强（V3 / V4 / V4.5） */
+    readonly variety?: boolean;
+    /** NovelAI Variety+ 计算出的 skip_cfg_above_sigma 阈值 */
+    readonly skipCfgAboveSigma?: number;
+    /** NovelAI V5 推理档位 */
+    readonly v5Effort?: NovelAIV5Effort;
+    /** NovelAI V5 透明背景开关 */
+    readonly straightAlpha?: boolean;
     /** OpenAI 兼容接口生成画质选项 */
     readonly quality?: string;
     /** OpenAI 兼容接口画面风格选项 */
