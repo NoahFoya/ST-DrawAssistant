@@ -4,6 +4,19 @@
 
 ---
 
+## [1.7.0] - 2026-12-01
+
+### 变更与重构
+- **NovelAI 协议规格校准与高保真提示词保留**：依据 NovelAI 官方规范全面校对 [novelai-specs.ts](./src/domain/provider-specs/novelai-specs.ts) 与 [novelai-provider.ts](./src/provider/novelai/novelai-provider.ts)，新增 `reconcileNovelAIDraftForModel()` 统一调和三代模型/档位切换；移除已下线的 Tags 自动去重 (`cleanPrompt`) 与权重语法自动转写，完整原样保留画师串及 `(tag)` / `weight::tag::` 手写语法；扩展 `resolveNovelAIModelFamily()` 对 `v5.0`/`v4.0`/`v3.0` 与全锚定 `supportsV5Effort` 的匹配，严格限定 `-medium` 后缀仅对 `nai-diffusion-5-full` 生效，并同步清理 `@types/` 与预设校验规则的过时声明与字段隔离。
+- **跨后端工具共享与状态管理分层重构**：在 [object-safety.ts](./src/util/object-safety.ts) 与 [cloud-provider-utils.ts](./src/provider/cloud-provider-utils.ts) 提取并封装安全对象判断、版本化 BaseURL 归一化、剩余超时预算继承与二次取图、模型枚举错误与缓存助手，精简 `OpenAIProvider`、`GrokProvider`、`GeminiProvider` 及全套存储模块的重复代码；重构 `ProviderTabState`（拆分 `ProviderConnectionSync`、`ProviderAssetPresetsManager` 与共享 [preset-crud-ops.ts](./src/ui/state/preset-crud-ops.ts)），并修复 `ConnectionCard`、`LexiconTab`、`ImageActionPanel` 与 `GalleryTab` 中的状态与 Hook 设计缺陷及快捷设置文件命名（`quick-general-tab.tsx`）。
+
+### 问题修复
+- **NovelAI 界面锁定覆写、快捷面板与直连诊断修复**：重构 [sampler-card.tsx](./src/ui/composite/sampler-card.tsx) 与 [novelai-tab.tsx](./src/ui/views/novelai-tab.tsx)，在 V5 Medium 锁定档下通过只读展示值避免 `updateData` 将原预设 `steps`/`samplerName` 永久覆写为 `14`/`k_euler_ancestral`；同步修正 [quick-params-tab.tsx](./src/ui/entry/quick-panel/quick-params-tab.tsx) 的 V5 档位切换、采样器/调度器选项调和、CFG 0.1 步长及 Gemini 自定义模型尺寸兼容逻辑；修正 `fetchSubscriptionInfo` 仅在浏览器直连官方节点且非超时/解析错时报告 CORS，修复 `checkHealth` 中止态返回结构及 `TimeoutError` 保留。
+- **提示词标点解析与原图重绘规划修复**：在 [markup-parser.ts](./src/domain/prompt/markup-parser.ts) 新增 `findPairedAngleIndices()`，解决 `<3` 或 `a < b` 等孤立 `<` 导致 `<lora:...>` 后整行无法转换中文逗号或分割 Tags 的缺陷，并清理中文逗号转 `, ` 前多余空格；修复 [regeneration-planner.ts](./src/pipeline/regeneration-planner.ts) 在重绘时被默认 `customModel` 劫持或忽略 `enableHires: false` / `cfgRescale: 0` 等假值配置，以及 `SdWebUIProvider` 局部重绘误传 `enableHires`、`applyTextLoraTagsToPrompt` 同批重名 LoRA 重复注入的问题。
+- **存储并发屏障、宿主桥接安全与上传魔数校验**：[preset-lifecycle.ts](./src/store/preset-lifecycle.ts) 增加 `initializeFromHost` 并发单飞防重入、失败状态回滚与 `importSettings` 原型污染防护；[local-lexicon-storage.ts](./src/store/local-lexicon-storage.ts) 与 [image-storage.ts](./src/store/image-storage.ts) 分别修复 IDB 异常吞错与 `clearAllImages` 并发竞态；[host-event-bridge.ts](./src/host/host-event-bridge.ts) 与 [host-extension-api.ts](./src/host/host-extension-api.ts) 强化销毁后事件过滤及中止传播；[browser-io.ts](./src/util/browser-io.ts) 与 [fab-tab.tsx](./src/ui/views/fab-tab.tsx) 新增图像文件真实魔数检验。
+
+---
+
 ## [1.6.3] - 2026-12-01
 
 ### 新增特性
