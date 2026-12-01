@@ -16,6 +16,7 @@ import {
     NOVELAI_CUSTOM_SERVICE_ID,
     NOVELAI_IMAGE_HOST,
     NOVELAI_OFFICIAL_SERVICE_ID,
+    NOVELAI_PROXY_SERVICE_ID,
 } from './novelai-specs';
 import {
     OPENAI_API_BASE,
@@ -110,8 +111,14 @@ export const PROVIDER_SERVICE_PROFILE_RULES: Readonly<
                 urlEditable: false,
             },
             {
+                id: NOVELAI_PROXY_SERVICE_ID,
+                label: 'NovelAI 反代',
+                defaultUrl: '',
+                urlEditable: true,
+            },
+            {
                 id: NOVELAI_CUSTOM_SERVICE_ID,
-                label: '自定义服务',
+                label: '第三方中转',
                 defaultUrl: '',
                 urlEditable: true,
             },

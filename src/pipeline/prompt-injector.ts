@@ -336,9 +336,6 @@ function stripAiMarkupForKeywordScan(
         .trim();
 }
 
-const PURE_ASCII_TOKEN_RE = /^[A-Za-z0-9_.\s'-]+$/;
-void PURE_ASCII_TOKEN_RE;
-
 /**
  * 提取最近 N 条聊天消息的净化拼接文本（自动剥离插件与 AI 思考标签）。
  * 当 `scanDepth === 0` 时返回空字符串（禁止扫描消息记录）。

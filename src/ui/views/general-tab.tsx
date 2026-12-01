@@ -232,7 +232,7 @@ const GENERAL_CARDS_SCHEMA: CardSchema<GeneralFormModel>[] = [
                 width: 'w-toggle',
                 disabledWhen: (m) => !m.enabled,
                 tooltip:
-                    '开启后仅对英文逗号分隔的纯英文标签按首次出现保序去重，保留中英文自然句式与 <lora:...> / <wlr:...> 语法。',
+                    '开启后仅剔除前后缀及负向预设中与原始提示词重复的英文标签，不改动原始提示词自身内容；完整保留多角色隔离标签、中英文自然句式与 <lora:...> / <wlr:...> 语法。',
             },
             {
                 key: 'cleanPromptPunctuation',

@@ -1,11 +1,10 @@
 /**
  * NovelAI 绘图服务提供方适配器 (NovelAIProvider)。
  *
- * 基于 NovelAI HTTP API 对接官方云端与第三方兼容接口的图像生成服务：
- * 1. 请求头携带 Authorization: Bearer 鉴权；
+ * 基于 NovelAI HTTP API 对接官方云端 (`novelai-official`)、官方反代 (`novelai-proxy`) 与第三方兼容中转 (`custom`) 图像生成服务：
+ * 1. 官方与官方反代仅在请求头携带 Authorization: Bearer 鉴权并解包 ZIP；第三方中转额外兼容请求体 token 及 JSON/图像直出响应；
  * 2. 图像宽高必须为 64 的整数倍；
- * 3. 按模型版本组装 parameters（V4/V5 采用 v4_prompt，V3 采用扁平参数）；
- * 4. 从服务端返回的 ZIP 数据流、JSON 图片外链或 Base64 中解析并提取图片。
+ * 3. 按模型版本组装 parameters（V4/V4.5/V5 支持单串平铺与 `[Base]`/`[Char]` 多角色分块 `v4_prompt`，V3 自动展平并采用扁平参数）。
  */
 
 import type {
@@ -29,13 +28,16 @@ import {
     NOVELAI_IMAGE_HOST,
     NOVELAI_CUSTOM_SERVICE_ID,
     NOVELAI_OFFICIAL_SERVICE_ID,
+    NOVELAI_PROXY_SERVICE_ID,
+    joinPromptSegment,
+    parseNovelAISlotBlocks,
     resolveNovelAIModelFamily,
     resolveNovelAIModelName,
 } from '../../domain';
 
 /** NovelAI 图像生成 API 接口路径 */
 const NOVELAI_GENERATE_ENDPOINT = '/ai/generate-image';
-/** NovelAI 第三方自定义服务缺失后缀时的候选补全后缀 */
+/** NovelAI 第三方中转缺失后缀时的候选补全后缀 */
 const NOVELAI_CUSTOM_SUFFIX_CANDIDATES = ['/ai/generate-image', '/generate-image'] as const;
 
 /**
@@ -462,8 +464,16 @@ export class NovelAIProvider extends BaseGenerationProvider {
         return this._getConfig()?.serviceId || NOVELAI_OFFICIAL_SERVICE_ID;
     }
 
+    private _isProxy(): boolean {
+        return this.getServiceId() === NOVELAI_PROXY_SERVICE_ID;
+    }
+
+    private _isThirdParty(): boolean {
+        return this.getServiceId() === NOVELAI_CUSTOM_SERVICE_ID;
+    }
+
     private _isOfficial(): boolean {
-        return this.getServiceId() !== NOVELAI_CUSTOM_SERVICE_ID;
+        return !this._isProxy() && !this._isThirdParty();
     }
 
     /**
@@ -471,7 +481,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
      *
      * @remarks
      * 1. 官方服务商恒为官方图像服务地址 (https://image.novelai.net)，忽略配置中的地址；
-     * 2. 第三方服务读取配置中心的自填地址，未填写时返回空字符串；
+     * 2. 官方反代与第三方中转读取配置中心的自填地址，未填写时返回空字符串；
      * 3. 自动规整末尾斜杠以确保 URL 拼接的一致性。
      */
     public getServerUrl(): string {
@@ -490,15 +500,133 @@ export class NovelAIProvider extends BaseGenerationProvider {
     }
 
     /**
+     * 检查自填地址模式（官方反代或第三方中转）的服务连通性。
+     */
+    private async _checkRemoteEndpointHealth(
+        serverUrl: string,
+        apiKey: string,
+        transport: ReturnType<NovelAIProvider['getTransport']>,
+        signal: AbortSignal | undefined,
+        options: { readonly isProxy: boolean }
+    ): Promise<ProviderHealthResult> {
+        const reachableErrorStatuses = new Set([400, 405, 415, 422]);
+        const okMessage = (ms?: number): string =>
+            options.isProxy
+                ? `NovelAI 反代接口可达 (${ms ?? '-'}ms)，密钥将在生图时校验`
+                : `第三方服务接口可达 (${ms ?? '-'}ms)，密钥将在生图时校验`;
+        const pingOptions = {
+            transport,
+            signal,
+            timeoutMs: 4000,
+            headers: { Authorization: `Bearer ${apiKey}` },
+        };
+
+        // 1. 首选单点检查：先排除宿主代理/HTML 回退诊断与鉴权失败，再识别 400/405/415/422 可达状态
+        const primaryUrl = resolveNovelAIEndpoint(serverUrl);
+        const endpointPing = await this._httpClient.ping(primaryUrl, pingOptions);
+        if (
+            endpointPing.isTransportDiagnostic ||
+            endpointPing.isAuthError ||
+            endpointPing.status === 401 ||
+            endpointPing.status === 403
+        ) {
+            return this.formatPingFailure(endpointPing, 'API Key 无效或无权访问');
+        }
+
+        if (
+            endpointPing.ok ||
+            (endpointPing.status !== undefined && reachableErrorStatuses.has(endpointPing.status))
+        ) {
+            return { status: 'ok', latencyMs: endpointPing.latencyMs, message: okMessage(endpointPing.latencyMs) };
+        }
+
+        // 2. 判定是否属于底层网络连接失败（端口拒绝 ECONNREFUSED、主机无法解析 ENOTFOUND 或完全不可达）
+        const isNetworkDown =
+            !endpointPing.status ||
+            endpointPing.status >= 500 ||
+            (endpointPing.error && (
+                endpointPing.error.includes('ECONNREFUSED') ||
+                endpointPing.error.includes('ENOTFOUND') ||
+                endpointPing.error.includes('Failed to fetch')
+            ));
+
+        if (isNetworkDown) {
+            return this.formatPingFailure(endpointPing);
+        }
+
+        // 3. 原地址返回 404 时：反代仅尝试补全标准官方后缀 /ai/generate-image；第三方中转依次尝试 /ai/generate-image、/generate-image
+        if (endpointPing.status === 404 && !signal?.aborted) {
+            const trimmedBase = serverUrl.trim().replace(/\/+$/, '');
+            const suffixCandidates = options.isProxy
+                ? [NOVELAI_GENERATE_ENDPOINT]
+                : NOVELAI_CUSTOM_SUFFIX_CANDIDATES;
+            const alreadyHasSuffix = suffixCandidates.some((suffix) =>
+                trimmedBase.endsWith(suffix)
+            );
+            if (!alreadyHasSuffix) {
+                for (const suffix of suffixCandidates) {
+                    if (signal?.aborted) {
+                        break;
+                    }
+                    const candidateUrl = `${trimmedBase}${suffix}`;
+                    if (candidateUrl === primaryUrl) {
+                        continue;
+                    }
+                    const candidatePing = await this._httpClient.ping(candidateUrl, pingOptions);
+                    if (
+                        candidatePing.isTransportDiagnostic ||
+                        candidatePing.isAuthError ||
+                        candidatePing.status === 401 ||
+                        candidatePing.status === 403
+                    ) {
+                        return this.formatPingFailure(candidatePing, 'API Key 无效或无权访问');
+                    }
+                    if (
+                        candidatePing.ok ||
+                        (candidatePing.status !== undefined && reachableErrorStatuses.has(candidatePing.status))
+                    ) {
+                        return {
+                            status: 'error',
+                            latencyMs: candidatePing.latencyMs,
+                            suggestedUrl: candidateUrl,
+                            message: `检测到可用地址: ${candidateUrl}`,
+                        };
+                    }
+                }
+            }
+
+            // 4. 仅第三方中转在后缀补全未命中时回退检查 /api/health（不附带 Authorization 以减少 CORS 预检阻塞）
+            if (!options.isProxy && !signal?.aborted) {
+                try {
+                    const healthUrl = `${new URL(serverUrl).origin}/api/health`;
+                    const res = await this._httpClient.ping(healthUrl, {
+                        transport,
+                        signal,
+                        timeoutMs: 4000,
+                    });
+                    if (res.isTransportDiagnostic) {
+                        return this.formatPingFailure(res);
+                    }
+                    if (res.ok) {
+                        return { status: 'ok', latencyMs: res.latencyMs, message: okMessage(res.latencyMs) };
+                    }
+                } catch {
+                    // 忽略非标准 URL
+                }
+            }
+        }
+
+        return this.formatPingFailure(endpointPing);
+    }
+
+    /**
      * 检查 NovelAI 服务连通性。
      *
      * @remarks
      * 1. 官方服务直接向生图接口 (`https://image.novelai.net/ai/generate-image`) 发送轻量连通性检查请求，
      *    以 405 等协议响应判定接口可达（真实密钥将在生图时校验）；
-     * 2. 第三方服务向生图接口发送轻量连通性检查请求 (Ping)，优先拦截代理/传输诊断报错及 401/403（含酒馆代理从 401 改写的 400 Unauthorized）；
-     *    纯 HTTP 400 / 405 / 415 / 422 表明生图接口可达；
-     *    当生图接口返回 404 时，先依次尝试补全 `/ai/generate-image`、`/generate-image` 返回 `suggestedUrl` 供用户确认应用，
-     *    若均不可达再补充检查站点 `/api/health`。
+     * 2. NovelAI 反代按官方标准协议检测自填地址（404 且未以 `/ai/generate-image` 结尾时仅尝试补全 `/ai/generate-image` 返回 `suggestedUrl`）；
+     * 3. 第三方中转在 404 时依次尝试补全 `/ai/generate-image`、`/generate-image`，均不可达再补充检查站点 `/api/health`。
      *
      * @param signal 中止信号
      */
@@ -543,8 +671,8 @@ export class NovelAIProvider extends BaseGenerationProvider {
                 transport === 'relay'
                     ? '无法经由酒馆代理连接 NovelAI 官方服务（请确认 SillyTavern enableCorsProxy 已开启且服务端网络可访问 image.novelai.net）'
                     : detectHostRuntime().supportsRelayProxy
-                        ? '无法直连 NovelAI 官方域名（可能受跨域或网络限制，可在「插件设置」切换为“酒馆代理”或改用自定义反代）'
-                        : '无法直连 NovelAI 官方域名（可能受跨域或网络限制，当前 TauriTavern 不支持酒馆代理，请改用支持跨域的自定义反代）';
+                        ? '无法直连 NovelAI 官方域名（可能受跨域或网络限制，可在「插件设置」切换为“酒馆代理”或改用「NovelAI 反代」/「第三方中转」）'
+                        : '无法直连 NovelAI 官方域名（可能受跨域或网络限制，当前 TauriTavern 不支持酒馆代理，请改用支持跨域的「NovelAI 反代」或「第三方中转」）';
 
             return {
                 status: 'error',
@@ -557,117 +685,19 @@ export class NovelAIProvider extends BaseGenerationProvider {
             };
         }
 
+        const isProxy = this._isProxy();
         const serverUrl = this.getServerUrl();
         if (!serverUrl) {
-            return { status: 'error', message: '未填写第三方服务地址' };
+            return {
+                status: 'error',
+                message: isProxy ? '未填写 NovelAI 反代地址' : '未填写第三方服务地址',
+            };
         }
         if (!config?.apiKey) {
             return { status: 'error', message: '未配置 API Key' };
         }
 
-        const okMessage = (ms?: number): string =>
-            `第三方服务接口可达 (${ms ?? '-'}ms)，密钥将在生图时校验`;
-        const pingOptions = {
-            transport,
-            signal,
-            timeoutMs: 4000,
-            headers: { Authorization: `Bearer ${config.apiKey}` },
-        };
-
-        // 1. 首选单点检查：先排除宿主代理/HTML 回退诊断与鉴权失败，再识别 400/405/415/422 可达状态
-        const primaryUrl = resolveNovelAIEndpoint(serverUrl);
-        const endpointPing = await this._httpClient.ping(primaryUrl, pingOptions);
-        if (
-            endpointPing.isTransportDiagnostic ||
-            endpointPing.isAuthError ||
-            endpointPing.status === 401 ||
-            endpointPing.status === 403
-        ) {
-            return this.formatPingFailure(endpointPing, 'API Key 无效或无权访问');
-        }
-
-        if (
-            endpointPing.ok ||
-            (endpointPing.status !== undefined && reachableErrorStatuses.has(endpointPing.status))
-        ) {
-            return { status: 'ok', latencyMs: endpointPing.latencyMs, message: okMessage(endpointPing.latencyMs) };
-        }
-
-        // 2. 判定是否属于底层网络连接失败（端口拒绝 ECONNREFUSED、主机无法解析 ENOTFOUND 或完全不可达）
-        const isNetworkDown =
-            !endpointPing.status ||
-            endpointPing.status >= 500 ||
-            (endpointPing.error && (
-                endpointPing.error.includes('ECONNREFUSED') ||
-                endpointPing.error.includes('ENOTFOUND') ||
-                endpointPing.error.includes('Failed to fetch')
-            ));
-
-        // 若网络或端口不可达，直接返回失败，避免发起额外请求
-        if (isNetworkDown) {
-            return this.formatPingFailure(endpointPing);
-        }
-
-        // 3. 原地址返回 404 时：先尝试补全标准生图后缀，返回 suggestedUrl 由用户确认应用
-        if (endpointPing.status === 404 && !signal?.aborted) {
-            const trimmedBase = serverUrl.trim().replace(/\/+$/, '');
-            const alreadyHasSuffix = NOVELAI_CUSTOM_SUFFIX_CANDIDATES.some((suffix) =>
-                trimmedBase.endsWith(suffix)
-            );
-            if (!alreadyHasSuffix) {
-                for (const suffix of NOVELAI_CUSTOM_SUFFIX_CANDIDATES) {
-                    if (signal?.aborted) {
-                        break;
-                    }
-                    const candidateUrl = `${trimmedBase}${suffix}`;
-                    if (candidateUrl === primaryUrl) {
-                        continue;
-                    }
-                    const candidatePing = await this._httpClient.ping(candidateUrl, pingOptions);
-                    if (
-                        candidatePing.isTransportDiagnostic ||
-                        candidatePing.isAuthError ||
-                        candidatePing.status === 401 ||
-                        candidatePing.status === 403
-                    ) {
-                        return this.formatPingFailure(candidatePing, 'API Key 无效或无权访问');
-                    }
-                    if (
-                        candidatePing.ok ||
-                        (candidatePing.status !== undefined && reachableErrorStatuses.has(candidatePing.status))
-                    ) {
-                        return {
-                            status: 'error',
-                            latencyMs: candidatePing.latencyMs,
-                            suggestedUrl: candidateUrl,
-                            message: `检测到可用地址: ${candidateUrl}`,
-                        };
-                    }
-                }
-            }
-
-            // 4. 补全后缀仍未命中时，补充检查 /api/health（不附带 Authorization 以减少 CORS 预检阻塞）
-            if (!signal?.aborted) {
-                try {
-                    const healthUrl = `${new URL(serverUrl).origin}/api/health`;
-                    const res = await this._httpClient.ping(healthUrl, {
-                        transport,
-                        signal,
-                        timeoutMs: 4000,
-                    });
-                    if (res.isTransportDiagnostic) {
-                        return this.formatPingFailure(res);
-                    }
-                    if (res.ok) {
-                        return { status: 'ok', latencyMs: res.latencyMs, message: okMessage(res.latencyMs) };
-                    }
-                } catch {
-                    // 忽略非标准 URL
-                }
-            }
-        }
-
-        return this.formatPingFailure(endpointPing);
+        return this._checkRemoteEndpointHealth(serverUrl, config.apiKey, transport, signal, { isProxy });
     }
 
     /**
@@ -696,7 +726,11 @@ export class NovelAIProvider extends BaseGenerationProvider {
             throw new Error('未配置 NovelAI API Key，请在设置中填写');
         }
         if (!this._isOfficial() && !this.getServerUrl()) {
-            throw new Error('未填写第三方服务地址，请在设置中填写');
+            throw new Error(
+                this._isProxy()
+                    ? '未填写 NovelAI 反代地址，请在设置中填写'
+                    : '未填写第三方服务地址，请在设置中填写'
+            );
         }
 
         const transport = this.getTransport();
@@ -715,6 +749,49 @@ export class NovelAIProvider extends BaseGenerationProvider {
         const modelFamily = resolveNovelAIModelFamily(resolvedModel);
         const isV5 = modelFamily === 'v5';
         const isV4OrHigher = modelFamily !== 'v3';
+
+        // 解析 [Base] / [Char] 多角色区块；当存在 promptSegments 时仅将 preset 前后缀合并进主画面 [Base]
+        const slotSource = request.promptSegments?.body ?? resolvedPrompt;
+        const slotBlocks = parseNovelAISlotBlocks(slotSource);
+        const slotPrefix = request.promptSegments?.prefix || '';
+        const slotSuffix = request.promptSegments?.suffix || '';
+
+        let effectiveBasePrompt = resolvedPrompt;
+        let resolvedCharCaptions: readonly string[] = [];
+
+        if (slotBlocks.hasMarkers) {
+            if (isV4OrHigher) {
+                let mergedBase = slotBlocks.baseCaption;
+                if (request.promptSegments) {
+                    if (slotPrefix) {
+                        mergedBase = joinPromptSegment(slotPrefix, mergedBase);
+                    }
+                    if (slotSuffix) {
+                        mergedBase = joinPromptSegment(mergedBase, slotSuffix);
+                    }
+                }
+                effectiveBasePrompt = mergedBase;
+                resolvedCharCaptions = slotBlocks.charCaptions;
+            } else {
+                // V3 等不支持独立角色区块的模型：按顺序展平所有区块，避免原样传出字面 [Base]/[Char] 标记
+                const flatParts = request.promptSegments
+                    ? [slotPrefix, slotBlocks.baseCaption, ...slotBlocks.charCaptions, slotSuffix]
+                    : [slotBlocks.baseCaption, ...slotBlocks.charCaptions];
+                effectiveBasePrompt = flatParts
+                    .filter((part) => Boolean(part && part.trim()))
+                    .reduce((acc, part) => (acc ? joinPromptSegment(acc, part) : part.trim()), '');
+            }
+        }
+
+        const metadataPrompt =
+            isV4OrHigher && slotBlocks.hasMarkers && resolvedCharCaptions.length > 0
+                ? [
+                      effectiveBasePrompt ? `[Base]\n${effectiveBasePrompt}` : '',
+                      ...resolvedCharCaptions.map((caption) => `[Char]\n${caption}`),
+                  ]
+                      .filter(Boolean)
+                      .join('\n')
+                : effectiveBasePrompt;
 
         // 4. 将分辨率尺寸按 64 像素整数倍取整
         const rawWidth = (params.width ?? drawingPreset?.width ?? 832) as number;
@@ -777,13 +854,21 @@ export class NovelAIProvider extends BaseGenerationProvider {
             generationParams['legacy_v3_extend'] = false;
             generationParams['skip_cfg_above_sigma'] = null;
             generationParams['use_coords'] = false;
-            generationParams['characterPrompts'] = [];
+            generationParams['characterPrompts'] = resolvedCharCaptions.map((caption) => ({
+                prompt: caption,
+                uc: '',
+                center: { x: 0.5, y: 0.5 },
+                enabled: true,
+            }));
             generationParams['deliberate_euler_ancestral_bug'] = false;
             generationParams['prefer_brownian'] = true;
             generationParams['v4_prompt'] = {
                 caption: {
-                    base_caption: resolvedPrompt,
-                    char_captions: [],
+                    base_caption: effectiveBasePrompt,
+                    char_captions: resolvedCharCaptions.map((caption) => ({
+                        char_caption: caption,
+                        centers: [{ x: 0.5, y: 0.5 }],
+                    })),
                 },
                 use_coords: false,
                 use_order: true,
@@ -791,7 +876,10 @@ export class NovelAIProvider extends BaseGenerationProvider {
             generationParams['v4_negative_prompt'] = {
                 caption: {
                     base_caption: resolvedNegative,
-                    char_captions: [],
+                    char_captions: resolvedCharCaptions.map(() => ({
+                        char_caption: '',
+                        centers: [{ x: 0.5, y: 0.5 }],
+                    })),
                 },
                 legacy_uc: false,
             };
@@ -821,13 +909,13 @@ export class NovelAIProvider extends BaseGenerationProvider {
         }
 
         const requestBody: Record<string, unknown> = {
-            input: resolvedPrompt,
+            input: effectiveBasePrompt,
             model: resolvedModel,
             action: 'generate',
             parameters: generationParams,
         };
-        // 部分第三方中转网关从请求体提取鉴权凭据；官方服务仅使用 Authorization 请求头，不在请求体中携带密钥
-        if (!this._isOfficial()) {
+        // 仅第三方中转模式在请求体额外附带 token；官方与 NovelAI 反代均只使用 Authorization 请求头
+        if (this._isThirdParty()) {
             requestBody.token = config.apiKey;
         }
 
@@ -855,15 +943,19 @@ export class NovelAIProvider extends BaseGenerationProvider {
             throw err;
         }
 
-        // 7. 解包响应数据（支持官方/Deflate ZIP 流、JSON Base64/图片外链及直出图像二进制流）
+        // 7. 解包响应数据（官方与官方反代仅解包 ZIP；第三方中转额外支持 JSON Base64/图片外链及直出图像二进制流）
         const arrayBuffer = await response.arrayBuffer();
         const bytes = new Uint8Array(arrayBuffer);
         const contentTypeHeader = response.headers?.get ? response.headers.get('content-type') : '';
         const contentType = (contentTypeHeader || '').toLowerCase();
         const bodyType = detectResponseBodyType(bytes, contentType);
+        const isThirdParty = this._isThirdParty();
         let blob: Blob;
 
-        if (bodyType === 'json') {
+        if (bodyType === 'zip') {
+            // 兼容官方 STORE 与第三方流式 Data Descriptor + Deflate ZIP
+            blob = await extractImageFromZip(arrayBuffer, 'image/png');
+        } else if (isThirdParty && bodyType === 'json') {
             let json: NovelAIGatewayResponse;
             try {
                 const text = new TextDecoder('utf-8').decode(bytes);
@@ -872,7 +964,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
                 throw new Error('NovelAI 响应 JSON 解析失败');
             }
 
-            // 1. 优先提取 Base64 图像数据（适配部分第三方反代或聚合网关）
+            // 1. 优先提取 Base64 图像数据（仅第三方中转 custom 模式启用）
             const firstData = Array.isArray(json.data) ? json.data[0] : undefined;
             const b64Candidate =
                 json.b64_json ||
@@ -918,21 +1010,35 @@ export class NovelAIProvider extends BaseGenerationProvider {
                     throw new Error('NovelAI 响应未包含有效图像数据');
                 }
             }
-        } else if (bodyType === 'zip') {
-            // 兼容官方 STORE 与第三方流式 Data Descriptor + Deflate ZIP
-            blob = await extractImageFromZip(arrayBuffer, 'image/png');
-        } else if (bodyType === 'image') {
+        } else if (isThirdParty && bodyType === 'image') {
             // 直接返回图像二进制流 (PNG / JPEG / WebP 等)
             const mimeType = contentType.startsWith('image/') ? contentType.split(';')[0] : 'image/png';
             blob = new Blob([arrayBuffer], { type: mimeType });
         } else {
+            if (!isThirdParty && bodyType === 'json') {
+                try {
+                    const text = new TextDecoder('utf-8').decode(bytes);
+                    const errorMsg = extractGatewayErrorMessage(JSON.parse(text));
+                    if (errorMsg) {
+                        throw new Error(`NovelAI 接口异常: ${errorMsg}`);
+                    }
+                } catch (err: unknown) {
+                    if (err instanceof Error && err.message.startsWith('NovelAI 接口异常:')) {
+                        throw err;
+                    }
+                }
+            }
             const rawText = new TextDecoder('utf-8')
                 .decode(bytes.slice(0, 512))
                 .replace(/<[^>]+>/g, ' ')
                 .replace(/\s+/g, ' ')
                 .trim();
             const snippet = rawText ? `: ${rawText.slice(0, 120)}` : '';
-            throw new Error(`NovelAI 响应格式异常（非有效 ZIP 或图像数据）${snippet}`);
+            throw new Error(
+                isThirdParty
+                    ? `NovelAI 响应格式异常（非有效 ZIP 或图像数据）${snippet}`
+                    : `NovelAI 响应格式异常（非有效 ZIP 数据）${snippet}`
+            );
         }
 
         blob = await ensureValidImageBlob(blob, 'NovelAI');
@@ -940,7 +1046,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
         // 8. 装配生成元数据
         const durationMs = Date.now() - startTime;
         const metadata: ImageGenerationMetadata = {
-            prompt: resolvedPrompt,
+            prompt: metadataPrompt,
             negativePrompt: resolvedNegative || undefined,
             seed: resolvedSeed,
             sampler: resolvedSampler,

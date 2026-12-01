@@ -7,7 +7,7 @@
  */
 
 import type { ImageGenerationMetadata } from './st/chat';
-import type { ProviderType, ResolvedLoraSpec } from './provider';
+import type { PromptSegments, ProviderType, ResolvedLoraSpec } from './provider';
 
 /** 生图任务投递通道：楼层内联挂载或独立图库入库 */
 export type TaskDestination = 'floor' | 'gallery';
@@ -47,6 +47,8 @@ export interface DrawingTask {
     readonly rawPrompt?: string;
     /** 预设合并与语法转换前的原始负向提示词 */
     readonly rawNegativePrompt?: string;
+    /** 分段预处理结果（供支持独立角色区块的提供方使用） */
+    readonly promptSegments?: PromptSegments;
     /** 选用的生图提供者标识符 */
     readonly providerType: ProviderType;
     /** 任务入队时解析命中的结构化 LoRA 列表快照 */

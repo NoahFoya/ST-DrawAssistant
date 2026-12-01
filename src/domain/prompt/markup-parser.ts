@@ -902,3 +902,28 @@ export function extractPairedTagBlocks(
 
     return results;
 }
+
+/**
+ * 智能拼接两段提示词：
+ * - 若前段末尾已含句读/分隔标点且后段为多行文本（如自然语言角色定义行接场景段落），按换行拼接；
+ * - 若前段末尾已含标点（含紧邻右引号），仅补单空格；
+ * - 否则默认视为标签片段拼接，自动补全英文逗号与空格。
+ */
+export function joinPromptSegment(head: string, tail: string): string {
+    const a = head.trim();
+    const b = tail.trim();
+    if (!a) return b;
+    if (!b) return a;
+    // NovelAI 原生权重定界符 :: 不应误判为英文冒号分隔符，末尾为 :: 时仍按标签补逗号
+    if (!a.endsWith('::')) {
+        const endsWithTerminalPunct =
+            /[.!?。！？…—]$/.test(a) || /(?<=[.!?。！？])['"”’]$/.test(a);
+        if (endsWithTerminalPunct && b.includes('\n')) {
+            return `${a}\n${b}`;
+        }
+        if (/[.,;:!?\n，。、；：！？…—]$/.test(a) || /(?<=[.,!?。！？])['"”’]$/.test(a)) {
+            return `${a} ${b}`;
+        }
+    }
+    return `${a}, ${b}`;
+}
