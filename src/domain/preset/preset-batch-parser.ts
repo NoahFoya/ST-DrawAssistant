@@ -25,6 +25,7 @@ export interface PresetBundlePayload<TData = unknown> {
     readonly presets: Array<{
         readonly id?: string;
         readonly name: string;
+        readonly description?: string;
         readonly data: TData;
         readonly updatedAt?: number;
     }>;
@@ -33,6 +34,7 @@ export interface PresetBundlePayload<TData = unknown> {
 /** 从导入文本中解析出的单条预设候选 */
 export interface ParsedPresetCandidate {
     readonly name: string;
+    readonly description?: string;
     readonly data: Record<string, unknown>;
 }
 
@@ -50,9 +52,14 @@ function extractSingleCandidate(
         return null;
     }
     const rawName = typeof entry.name === 'string' ? entry.name.trim() : '';
+    const rawDescription =
+        typeof entry.description === 'string' && entry.description.trim()
+            ? entry.description.trim()
+            : undefined;
     const sanitized = sanitizeImportedObject(entry.data);
     return {
         name: rawName || fallbackName,
+        ...(rawDescription !== undefined ? { description: rawDescription } : {}),
         data: sanitized,
     };
 }
@@ -116,7 +123,7 @@ export function parsePresetBatchJson(
 }
 
 /**
- * 构建用于批量导出的合集 JSON 负载。
+ * 构建用于批量导出的合集 JSON 数据对象。
  */
 export function buildPresetBundlePayload<TData>(
     category: PresetCategory,
@@ -132,6 +139,7 @@ export function buildPresetBundlePayload<TData>(
         presets: presets.map((p) => ({
             id: p.id,
             name: p.name,
+            ...(p.description !== undefined ? { description: p.description } : {}),
             data: structuredClone(p.data),
             updatedAt: p.updatedAt,
         })),

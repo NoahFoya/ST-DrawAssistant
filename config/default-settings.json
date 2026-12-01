@@ -10,7 +10,6 @@
   "saveToServer": false,
   "imageQuality": "original",
   "autoGenerate": false,
-  "cleanPrompt": true,
   "cleanPromptPunctuation": true,
   "normalizeChinesePunctuation": false,
   "thinkingDisplayMode": "collapse",

@@ -48,7 +48,7 @@
         "samplerName": "k_euler_ancestral",
         "scheduler": "karras",
         "cfgRescale": 0,
-        "convertSyntax": true,
+        "variety": false,
         "promptPresetId": "prompt_novelai_v45_heavy"
       }
     }

@@ -43,9 +43,9 @@ export interface DrawingTask {
     readonly prompt: string;
     /** 负向提示词文本 */
     readonly negativePrompt?: string;
-    /** 预设拼接与语法转换前的原始正向提示词 */
+    /** 预设拼接与标点整理前的原始正向提示词 */
     readonly rawPrompt?: string;
-    /** 预设合并与语法转换前的原始负向提示词 */
+    /** 预设合并与标点整理前的原始负向提示词 */
     readonly rawNegativePrompt?: string;
     /** 分段预处理结果（供支持独立角色区块的提供方使用） */
     readonly promptSegments?: PromptSegments;

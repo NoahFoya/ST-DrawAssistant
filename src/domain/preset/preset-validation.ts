@@ -38,6 +38,60 @@ export function sanitizeImportedObject<T>(value: T): T {
     return result as T;
 }
 
+const OUTFIT_ONLY_PART_KEYS = ['outerwear', 'top', 'bottom', 'bra', 'panties', 'legwear', 'shoes'];
+const CHARACTER_ONLY_PART_KEYS = [
+    'appearance',
+    'hair',
+    'face',
+    'features',
+    'neck_shoulders',
+    'breasts',
+    'upper_back',
+    'abdomen',
+    'arms',
+    'hands',
+    'hips',
+    'genitals',
+    'anus',
+    'legs',
+    'feet',
+];
+
+function hasAnyKey(obj: Record<string, unknown>, keys: readonly string[]): boolean {
+    return keys.some((key) => key in obj);
+}
+
+function hasDrawingFields(data: Record<string, unknown>): boolean {
+    return (
+        'samplerName' in data ||
+        'scheduler' in data ||
+        'steps' in data ||
+        'cfgScale' in data ||
+        'aspectRatio' in data ||
+        'txt2imgWorkflowId' in data ||
+        'baseModel' in data
+    );
+}
+
+function hasPromptPresetFields(data: Record<string, unknown>): boolean {
+    return (
+        'positivePrefix' in data ||
+        'positiveSuffix' in data ||
+        'negativePrompt' in data ||
+        Array.isArray(data.loras)
+    );
+}
+
+function hasMaterialOrThemeMarkers(data: Record<string, unknown>): boolean {
+    return (
+        'parts' in data ||
+        'characterRules' in data ||
+        'characterTemplate' in data ||
+        'charStartTag' in data ||
+        ('accent' in data && 'bgPrimary' in data)
+    );
+}
+
 /**
  * 按预设分类校验导入 `data` 对象的结构特征，返回结构化 {@link AppValidationError}；合法时返回 `null`。
  */
@@ -51,15 +105,45 @@ export function validatePresetPayloadError(
         }
         return null;
     }
+    if (category === 'workflows') {
+        if (
+            Array.isArray(data.entries) ||
+            hasMaterialOrThemeMarkers(data) ||
+            hasDrawingFields(data) ||
+            hasPromptPresetFields(data)
+        ) {
+            return new AppValidationError('导入文件属于其他类别预设，与当前「工作流预设」不兼容');
+        }
+        if (!isPlainRecord(data.workflow)) {
+            return new AppValidationError('工作流预设格式错误：缺少有效的 workflow 节点图对象');
+        }
+        return null;
+    }
+    if (
+        category === 'prompt_story' ||
+        category === 'prompt_character' ||
+        category === 'prompt_vocab' ||
+        category === 'prompt_material'
+    ) {
+        if (
+            'workflow' in data ||
+            hasMaterialOrThemeMarkers(data) ||
+            hasDrawingFields(data) ||
+            hasPromptPresetFields(data)
+        ) {
+            return new AppValidationError('导入文件属于其他类别预设，与当前「提示词注入预设」不兼容');
+        }
+        if (!Array.isArray(data.entries)) {
+            return new AppValidationError('提示词注入预设格式错误：缺少有效的 entries 条目数组');
+        }
+        return null;
+    }
     if (category === 'prompts') {
         if (
             'workflow' in data ||
             Array.isArray(data.entries) ||
-            'parts' in data ||
-            'characterRules' in data ||
-            'characterTemplate' in data ||
-            'charStartTag' in data ||
-            ('accent' in data && 'bgPrimary' in data)
+            hasMaterialOrThemeMarkers(data) ||
+            hasDrawingFields(data)
         ) {
             return new AppValidationError(
                 '导入文件属于其他类别预设，与当前「提示词预设」不兼容'
@@ -71,6 +155,12 @@ export function validatePresetPayloadError(
         return null;
     }
     if (category === 'characters' || category === 'outfits') {
+        const parts = isPlainRecord(data.parts) ? data.parts : undefined;
+        const crossArchiveMismatch =
+            category === 'characters'
+                ? parts !== undefined && hasAnyKey(parts, OUTFIT_ONLY_PART_KEYS)
+                : 'boundOutfitIds' in data ||
+                  (parts !== undefined && hasAnyKey(parts, CHARACTER_ONLY_PART_KEYS));
         if (
             'workflow' in data ||
             Array.isArray(data.entries) ||
@@ -78,7 +168,10 @@ export function validatePresetPayloadError(
             'characterTemplate' in data ||
             'charStartTag' in data ||
             ('accent' in data && 'bgPrimary' in data) ||
-            (data.parts !== undefined && !isPlainRecord(data.parts))
+            hasDrawingFields(data) ||
+            hasPromptPresetFields(data) ||
+            (data.parts !== undefined && !parts) ||
+            crossArchiveMismatch
         ) {
             return new AppValidationError(
                 `导入文件与当前「${category === 'characters' ? '角色' : '服装'}档案」预设格式不兼容`
@@ -118,11 +211,8 @@ export function validatePresetPayloadError(
         if (
             'workflow' in data ||
             Array.isArray(data.entries) ||
-            'parts' in data ||
-            'characterRules' in data ||
-            'characterTemplate' in data ||
-            'charStartTag' in data ||
-            ('accent' in data && 'bgPrimary' in data)
+            hasMaterialOrThemeMarkers(data) ||
+            hasPromptPresetFields(data)
         ) {
             return new AppValidationError(
                 '导入文件属于其他类别预设，与当前「生图参数预设」不兼容'

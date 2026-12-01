@@ -98,18 +98,22 @@ export interface DrawingPresetData {
     imageSize?: string;
     /** Grok 原生图像分辨率档位 ('1k' | '2k') */
     resolution?: string;
-    /** 云端服务自定义模型标识（覆盖基础下拉选择） */
+    /** 自定义模型标识（覆盖云端及 NovelAI 基础下拉选择） */
     customModel?: string;
     /** 云端服务自定义请求体 JSON 字符串 */
     customBodyJson?: string;
-    /** NovelAI 是否启用权重语法自动转换（V4+ 转为 weight::tag::，V3 兼容转为 {}/[]） */
-    convertSyntax?: boolean;
     /** NovelAI SMEA 采样增强模式 (仅限 V3 经典模型，smea_dyn / smea / none) */
     smeaMode?: string;
     /** NovelAI 是否启用焦黑抑制 (仅限 V3 经典模型，Decrisper) */
     decrisper?: boolean;
     /** NovelAI CFG 引导重缩放系数 */
     cfgRescale?: number;
+    /** NovelAI 是否开启 Variety+ 构图多样性增强（仅限 V3 / V4 / V4.5） */
+    variety?: boolean;
+    /** NovelAI V5 推理档位（high 标准高质量 / medium 快速降步档） */
+    v5Effort?: 'high' | 'medium';
+    /** NovelAI V5 是否启用透明背景输出（straight_alpha） */
+    straightAlpha?: boolean;
     /** 引擎扩展参数通用键值 */
     [key: string]: unknown;
 }

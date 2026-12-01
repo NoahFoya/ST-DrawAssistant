@@ -31,19 +31,40 @@ export const OFFICIAL_NOVELAI_MODELS: readonly string[] = [
     'nai-diffusion-furry-3',
 ];
 
+/** NovelAI 账号与订阅查询官方根地址 */
+export const NOVELAI_ACCOUNT_HOST = 'https://api.novelai.net';
+
+/** NovelAI V5 推理档位选项 */
+export type NovelAIV5Effort = 'high' | 'medium';
+
+export const NOVELAI_V5_EFFORT_OPTIONS: ReadonlyArray<{ value: NovelAIV5Effort; label: string }> = [
+    { label: '高 (High / 标准高质量)', value: 'high' },
+    { label: '中 (Medium / 14 步快速)', value: 'medium' },
+];
+
 /** NovelAI 常用采样算法选项 */
 export const NOVELAI_SAMPLER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
     { label: 'k_euler_ancestral', value: 'k_euler_ancestral' },
     { label: 'k_euler', value: 'k_euler' },
     { label: 'k_dpmpp_2s_ancestral', value: 'k_dpmpp_2s_ancestral' },
     { label: 'k_dpmpp_2m', value: 'k_dpmpp_2m' },
+    { label: 'k_dpmpp_2m_sde', value: 'k_dpmpp_2m_sde' },
     { label: 'k_dpmpp_sde', value: 'k_dpmpp_sde' },
-    { label: 'ddim', value: 'ddim' },
+    { label: 'ddim_v3 (仅 V3)', value: 'ddim_v3' },
 ];
 
-/** NovelAI 常用调度器选项 */
+/** NovelAI V3 / V4 常用调度器选项 */
 export const NOVELAI_SCHEDULER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
     { label: 'karras (推荐)', value: 'karras' },
+    { label: 'native', value: 'native' },
+    { label: 'exponential', value: 'exponential' },
+    { label: 'polyexponential', value: 'polyexponential' },
+];
+
+/** NovelAI V5 调度器选项（默认不指定 noise_schedule） */
+export const NOVELAI_V5_SCHEDULER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+    { label: '不指定 (默认)', value: 'none' },
+    { label: 'karras', value: 'karras' },
     { label: 'native', value: 'native' },
     { label: 'exponential', value: 'exponential' },
     { label: 'polyexponential', value: 'polyexponential' },
@@ -94,10 +115,13 @@ export function resolveNovelAIModelName(
     const readTrimmed = (value: unknown): string =>
         typeof value === 'string' ? value.trim() : '';
 
+    const hasExplicitCustomModel = Boolean(params && 'customModel' in params && typeof params.customModel === 'string');
+    const explicitBase = readTrimmed(params?.baseModel);
+
     return (
         readTrimmed(params?.customModel) ||
-        readTrimmed(preset?.customModel) ||
-        readTrimmed(params?.baseModel) ||
+        explicitBase ||
+        (hasExplicitCustomModel ? '' : readTrimmed(preset?.customModel)) ||
         readTrimmed(preset?.baseModel) ||
         DEFAULT_NOVELAI_MODEL
     );
@@ -109,10 +133,153 @@ export function resolveNovelAIModelName(
 export function resolveNovelAIModelFamily(modelId: string): NovelAIModelFamily {
     const id = (modelId || '').toLowerCase();
     // 先匹配 4.5 / 4 与 3.5 / 3，避免 `-4-5` 或 `-3-5` 中的 `-5` 误命中 V5
-    if (/4[-._]5/.test(id) || /(?:^|[-_ v])4(?:$|[-_ ])/.test(id)) return 'v4';
-    if (/(?:^|[-_ v])3(?:[._]5)?(?:$|[-_ ])/.test(id)) return 'v3';
-    if (/(?:^|[-_ v])5(?:[._]5)?(?:$|[-_ ])/.test(id)) return 'v5';
+    if (/4[-._]5/.test(id) || /(?:^|[-_ v])4(?:[._]0)?(?:$|[-_ ])/.test(id)) return 'v4';
+    if (/(?:^|[-_ v])3(?:[._](?:0|5))?(?:$|[-_ ])/.test(id)) return 'v3';
+    if (/(?:^|[-_ v])5(?:[._](?:0|5))?(?:$|[-_ ])/.test(id)) return 'v5';
     return 'v4';
+}
+
+/** 根据当前模型与 V5 档位返回采样器、调度器及版本特有能力描述 */
+export interface NovelAIModelCapabilities {
+    readonly family: NovelAIModelFamily;
+    readonly isV45: boolean;
+    readonly samplers: ReadonlyArray<{ value: string; label: string }>;
+    readonly schedulers: ReadonlyArray<{ value: string; label: string }>;
+    readonly defaultSampler: string;
+    readonly defaultScheduler: string;
+    readonly supportsSmea: boolean;
+    readonly supportsDecrisper: boolean;
+    readonly supportsVariety: boolean;
+    readonly supportsV5Effort: boolean;
+    readonly supportsStraightAlpha: boolean;
+    readonly supportsMultiCharacter: boolean;
+    readonly supportsCfgRescale: boolean;
+    readonly locksStepsTo?: number;
+    readonly locksSamplerTo?: string;
+}
+
+export function getNovelAISamplersForModel(modelId: string): ReadonlyArray<{ value: string; label: string }> {
+    const family = resolveNovelAIModelFamily(modelId);
+    return family === 'v3'
+        ? NOVELAI_SAMPLER_OPTIONS
+        : NOVELAI_SAMPLER_OPTIONS.filter(item => item.value !== 'ddim_v3');
+}
+
+export function getNovelAISchedulersForModel(modelId: string): ReadonlyArray<{ value: string; label: string }> {
+    const family = resolveNovelAIModelFamily(modelId);
+    if (family === 'v5') return NOVELAI_V5_SCHEDULER_OPTIONS;
+    if (family === 'v3') return NOVELAI_SCHEDULER_OPTIONS;
+    return NOVELAI_SCHEDULER_OPTIONS.filter(item => item.value !== 'native');
+}
+
+const NOVELAI_REFERENCE_PIXEL_COUNT = 1011712;
+const NOVELAI_SKIP_CFG_SIGMA_STANDARD = 19;
+const NOVELAI_SKIP_CFG_SIGMA_V45 = 58;
+
+/**
+ * 计算 NovelAI Variety+ 对应的 skip_cfg_above_sigma 阈值
+ * 与官方参考公式一致：sqrt((width * height) / 1011712) * (V4.5 ? 58 : 19)
+ */
+export function calculateNovelAISkipCfgAboveSigma(width: number, height: number, modelId: string): number {
+    const safeWidth = Number.isFinite(width) && width > 0 ? width : 832;
+    const safeHeight = Number.isFinite(height) && height > 0 ? height : 1216;
+    const isV45 = /4[-._]5/.test((modelId || '').toLowerCase());
+    const multiplier = isV45 ? NOVELAI_SKIP_CFG_SIGMA_V45 : NOVELAI_SKIP_CFG_SIGMA_STANDARD;
+    return Math.sqrt((safeWidth * safeHeight) / NOVELAI_REFERENCE_PIXEL_COUNT) * multiplier;
+}
+
+/** 根据模型 ID 与可选的 V5 档位解析当前可用参数与版本能力 */
+export function resolveNovelAIModelCapabilities(
+    modelId: string,
+    v5Effort: NovelAIV5Effort = 'high',
+): NovelAIModelCapabilities {
+    const family = resolveNovelAIModelFamily(modelId);
+    const normalizedId = (modelId || '').toLowerCase();
+    const isV45 = family === 'v4' && /4[-._]5/.test(normalizedId);
+    const supportsV5Effort = family === 'v5' && /^nai-diffusion-5-full(?:-medium)?$/.test(normalizedId);
+    const isV5Medium = supportsV5Effort && (v5Effort === 'medium' || normalizedId.endsWith('-medium'));
+
+    return {
+        family,
+        isV45,
+        samplers: getNovelAISamplersForModel(modelId),
+        schedulers: getNovelAISchedulersForModel(modelId),
+        defaultSampler: 'k_euler_ancestral',
+        defaultScheduler: family === 'v5' ? 'none' : 'karras',
+        supportsSmea: family === 'v3',
+        supportsDecrisper: family === 'v3',
+        supportsVariety: family === 'v3' || family === 'v4',
+        supportsV5Effort,
+        supportsStraightAlpha: family === 'v5',
+        supportsMultiCharacter: family === 'v4' || family === 'v5',
+        supportsCfgRescale: !isV5Medium,
+        locksStepsTo: isV5Medium ? 14 : undefined,
+        locksSamplerTo: isV5Medium ? 'k_euler_ancestral' : undefined,
+    };
+}
+
+/**
+ * 切换 NovelAI 模型或 V5 档位后，统一调和采样器、调度器与自定义 `-medium` 状态，避免跨代不兼容项残留。
+ */
+export function reconcileNovelAIDraftForModel(
+    current: {
+        readonly baseModel?: string;
+        readonly customModel?: string;
+        readonly v5Effort?: string;
+        readonly samplerName?: string;
+        readonly scheduler?: string;
+    },
+    patch: {
+        readonly baseModel?: string;
+        readonly customModel?: string;
+        readonly v5Effort?: NovelAIV5Effort;
+    }
+): {
+    baseModel?: string;
+    customModel?: string;
+    v5Effort?: NovelAIV5Effort;
+    samplerName?: string;
+    scheduler?: string;
+} {
+    const result: {
+        baseModel?: string;
+        customModel?: string;
+        v5Effort?: NovelAIV5Effort;
+        samplerName?: string;
+        scheduler?: string;
+    } = { ...patch };
+
+    const mergedCustom = ('customModel' in patch ? patch.customModel : current.customModel) || '';
+    const mergedBase = ('baseModel' in patch ? patch.baseModel : current.baseModel) || DEFAULT_NOVELAI_MODEL;
+    let nextEffort: NovelAIV5Effort =
+        ('v5Effort' in patch ? patch.v5Effort : current.v5Effort) === 'medium' ? 'medium' : 'high';
+
+    const trimmedCustomLower = mergedCustom.trim().toLowerCase();
+    if (patch.v5Effort === 'high' && trimmedCustomLower === 'nai-diffusion-5-full-medium') {
+        result.customModel = 'nai-diffusion-5-full';
+    } else if (
+        patch.v5Effort === undefined &&
+        trimmedCustomLower === 'nai-diffusion-5-full-medium'
+    ) {
+        nextEffort = 'medium';
+        result.v5Effort = 'medium';
+    }
+
+    const effectiveModel =
+        (result.customModel ?? mergedCustom).trim() || mergedBase.trim() || DEFAULT_NOVELAI_MODEL;
+    const nextCaps = resolveNovelAIModelCapabilities(effectiveModel, nextEffort);
+
+    const curSampler = current.samplerName;
+    if (curSampler && !nextCaps.samplers.some((s) => s.value === curSampler)) {
+        result.samplerName = nextCaps.defaultSampler;
+    }
+
+    const curScheduler = current.scheduler;
+    if (!curScheduler || !nextCaps.schedulers.some((s) => s.value === curScheduler)) {
+        result.scheduler = nextCaps.defaultScheduler;
+    }
+
+    return result;
 }
 
 /** 解析 NovelAI V4+ `[Base]` / `[Char]` 多角色分块后的结构化结果 */

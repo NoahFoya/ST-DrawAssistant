@@ -84,9 +84,9 @@ export interface ImageGenerationMetadata {
     readonly prompt: string;
     /** 最终发送给后端的负向提示词文本 */
     readonly negativePrompt?: string;
-    /** 预设拼接与语法转换前的原始正向提示词（用于再次编辑与重生成） */
+    /** 预设拼接与标点整理前的原始正向提示词（用于再次编辑与重生成） */
     readonly rawPrompt?: string;
-    /** 预设合并与语法转换前的原始负向提示词（用于再次编辑与重生成） */
+    /** 预设合并与标点整理前的原始负向提示词（用于再次编辑与重生成） */
     readonly rawNegativePrompt?: string;
     /** 工作流模板标识符 */
     readonly workflowId?: string;
@@ -134,6 +134,14 @@ export interface ImageGenerationMetadata {
     readonly smeaMode?: string;
     /** NovelAI V3 是否开启 Decrisper (Dynamic Thresholding) */
     readonly decrisper?: boolean;
+    /** NovelAI 是否开启 Variety+ 多样性增强（V3 / V4 / V4.5） */
+    readonly variety?: boolean;
+    /** NovelAI Variety+ 计算出的 skip_cfg_above_sigma 阈值 */
+    readonly skipCfgAboveSigma?: number;
+    /** NovelAI V5 推理档位 */
+    readonly v5Effort?: 'high' | 'medium';
+    /** NovelAI V5 透明背景开关 */
+    readonly straightAlpha?: boolean;
     /** OpenAI 兼容接口生成画质选项 */
     readonly quality?: string;
     /** OpenAI 兼容接口画面风格选项 */

@@ -904,6 +904,34 @@ export function extractPairedTagBlocks(
 }
 
 /**
+ * 扫描单行文本中实际闭合的 `<...>` 尖括号索引集合（跳过转义 `\<` / `\>` 与不成对的孤立 `<`，如 `<3`、`a < b`）。
+ */
+export function findPairedAngleIndices(line: string): Set<number> {
+    const paired = new Set<number>();
+    const openStack: number[] = [];
+    let escaped = false;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (escaped) {
+            escaped = false;
+            continue;
+        }
+        if (ch === '\\') {
+            escaped = true;
+            continue;
+        }
+        if (ch === '<') {
+            openStack.push(i);
+        } else if (ch === '>' && openStack.length > 0) {
+            const openIdx = openStack.pop()!;
+            paired.add(openIdx);
+            paired.add(i);
+        }
+    }
+    return paired;
+}
+
+/**
  * 智能拼接两段提示词：
  * - 若前段末尾已含句读/分隔标点且后段为多行文本（如自然语言角色定义行接场景段落），按换行拼接；
  * - 若前段末尾已含标点（含紧邻右引号），仅补单空格；
