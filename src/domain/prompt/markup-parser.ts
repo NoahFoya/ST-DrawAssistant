@@ -904,20 +904,24 @@ export function extractPairedTagBlocks(
 }
 
 /**
- * 扫描单行文本中实际闭合的 `<...>` 尖括号索引集合（跳过转义 `\<` / `\>` 与不成对的孤立 `<`，如 `<3`、`a < b`）。
+ * 扫描文本中单行内实际闭合的 `<...>` 尖括号索引集合（跳过转义 `\<` / `\>` 与跨行孤立 `<`）。
  */
-export function findPairedAngleIndices(line: string): Set<number> {
+export function findSingleLinePairedAngleIndices(text: string): Set<number> {
     const paired = new Set<number>();
     const openStack: number[] = [];
     let escaped = false;
-    for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
         if (escaped) {
             escaped = false;
             continue;
         }
         if (ch === '\\') {
             escaped = true;
+            continue;
+        }
+        if (ch === '\r' || ch === '\n') {
+            openStack.length = 0;
             continue;
         }
         if (ch === '<') {
@@ -929,6 +933,13 @@ export function findPairedAngleIndices(line: string): Set<number> {
         }
     }
     return paired;
+}
+
+/**
+ * 扫描单行文本中实际闭合的 `<...>` 尖括号索引集合（跳过转义 `\<` / `\>` 与不成对的孤立 `<`，如 `<3`、`a < b`）。
+ */
+export function findPairedAngleIndices(line: string): Set<number> {
+    return findSingleLinePairedAngleIndices(line);
 }
 
 /**

@@ -272,17 +272,12 @@ html.da-has-active-modal body {
     transition: background-color 0.15s ease;
 }
 
-.da-reset-factory-option::before,
-.da-reset-factory-option::after {
-    content: none !important;
-}
-
 .da-reset-factory-option:hover {
     background-color: var(--da-bg-hover, rgba(255, 255, 255, 0.05));
 }
 
 .st-da-root input[type="checkbox"].da-reset-factory-option__checkbox,
-.da-reset-factory-option__checkbox {
+.da-modal-backdrop input[type="checkbox"].da-reset-factory-option__checkbox {
     margin-top: 2px;
     cursor: pointer;
 }

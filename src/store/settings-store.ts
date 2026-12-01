@@ -100,7 +100,7 @@ export interface SyncOfficialPresetsOptions {
     readonly loaderOptions?: LoadStaticPresetsOptions;
 }
 
-/** 静态预设目录单条目（用于关于页按需载入/卸载管理） */
+/** 静态预设目录单条目（用于「预设管理 → 内置预设库」按需载入/卸载管理） */
 export interface StaticPresetCatalogItem {
     readonly key: string;
     readonly category: OfficialPresetSyncCategory;

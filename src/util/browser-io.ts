@@ -1,12 +1,14 @@
 /**
- * 浏览器端剪贴板与文件下载 IO 工具。
+ * 浏览器端剪贴板、文件读写、图片校验、下载与安全链接辅助工具。
  *
  * @remarks
- * 统一封装剪贴板文本复制（优先异步 Clipboard API，受限环境自动降级为临时 textarea）
- * 与浏览器端文本 / JSON / 图像文件下载（按真实二进制格式匹配扩展名并延迟回收临时 Object URL）。
+ * 统一封装剪贴板文本/图片复制（优先异步 Clipboard API，受限环境自动降级为临时 textarea）、
+ * 本地文本读取 (`readFileAsText`)、上传图片二进制魔数与 SVG 核验 (`verifyUploadedImageFile`)、
+ * 安全的 HTTP(S) 链接归一化与域名展示 (`normalizeSafeHttpUrl` / `extractUrlHostLabel`)，
+ * 以及浏览器端文本 / JSON / 图像文件下载（按真实二进制格式匹配扩展名并延迟回收临时 Object URL）。
  */
 
-import { detectImageMimeFromBytes, detectImageMimeFromHeader } from './image-metadata';
+import { detectImageMimeFromHeader } from './image-metadata';
 
 /**
  * 复制文本至系统剪贴板。
@@ -217,7 +219,7 @@ export async function verifyUploadedImageFile(file: Blob): Promise<boolean> {
         try {
             const headBuffer = await file.slice(0, 256).arrayBuffer();
             const header = new Uint8Array(headBuffer);
-            if (detectImageMimeFromBytes(header)) {
+            if (detectImageMimeFromHeader(header)) {
                 return true;
             }
             if (file.type === 'image/svg+xml') {
@@ -240,7 +242,7 @@ async function convertBlobToPng(blob: Blob): Promise<Blob> {
         if (typeof blob.slice === 'function' && typeof blob.arrayBuffer === 'function') {
             try {
                 const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
-                if (detectImageMimeFromBytes(header) === 'image/png') {
+                if (detectImageMimeFromHeader(header) === 'image/png') {
                     return blob;
                 }
             } catch {

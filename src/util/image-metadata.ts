@@ -209,7 +209,7 @@ export function detectImageMimeFromBytes(bytes: Uint8Array): string | undefined 
     return undefined;
 }
 
-/** 按魔数识别常见支持内嵌/重编码的图像 MIME 类型 */
+/** 按魔数识别常见基础图像 MIME 类型（PNG / WebP / JPEG / GIF） */
 export function detectImageMimeFromHeader(bytes: Uint8Array): 'image/png' | 'image/webp' | 'image/jpeg' | 'image/gif' | undefined {
     const mime = detectImageMimeFromBytes(bytes);
     if (mime === 'image/png' || mime === 'image/webp' || mime === 'image/jpeg' || mime === 'image/gif') {

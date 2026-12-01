@@ -25,8 +25,8 @@ import {
 import {
     buildBearerJsonHeaders,
     CloudModelListCache,
+    fetchCloudModelsWithCache,
     fetchSecondaryImageBlob,
-    handleCloudModelFetchError,
     hashKeyFingerprint,
     normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
@@ -114,55 +114,41 @@ export class GrokProvider extends BaseGenerationProvider {
         const v1Base = this.getV1BaseUrl();
         const config = this._getConfig();
         const transport = this.getTransport();
-        const keyFingerprint = hashKeyFingerprint(config?.apiKey);
-        const cacheKey = `${v1Base}::${transport}::${keyFingerprint}`;
-        const cached = this._modelCache.getFresh(cacheKey, forceRefresh);
-        if (cached) {
-            return cached;
-        }
-
-        const reqGen = this._modelCache.currentGeneration;
+        const buildKey = (base: string, tr: typeof transport, apiKey?: string) =>
+            `${base}::${tr}::${hashKeyFingerprint(apiKey)}`;
+        const cacheKey = buildKey(v1Base, transport, config?.apiKey);
         const url = `${v1Base}/models`;
-        return this.shareInFlightAsset(
-            () => this._modelCache.inFlight,
-            (slot) => {
-                this._modelCache.inFlight = slot;
-            },
-            cacheKey,
-            forceRefresh,
-            async (internalSignal) => {
-                try {
-                    const response = await this.fetchWithTransport(
-                        url,
-                        {
-                            method: 'GET',
-                            headers: this._buildHeaders(config?.apiKey),
-                            timeoutMs: 10000,
-                            signal: internalSignal,
-                        },
-                        transport
-                    );
 
-                    const data = (await response.json()) as
-                        | { data?: Array<{ id?: string }> }
-                        | Array<{ id?: string }>;
-                    const rawModels = Array.isArray(data) ? data : data.data ?? [];
-                    const filtered = filterGrokImageModels(rawModels);
-                    const latestKey = `${this.getV1BaseUrl()}::${this.getTransport()}::${hashKeyFingerprint(this._getConfig()?.apiKey)}`;
-                    this._modelCache.commit(reqGen, cacheKey, latestKey, filtered);
-                    return filtered;
-                } catch (err: unknown) {
-                    return handleCloudModelFetchError(
-                        err,
-                        internalSignal,
-                        (e) => this.rethrowTransportDiagnostic(e),
-                        '[GrokProvider]',
-                        url
-                    );
-                }
+        return fetchCloudModelsWithCache({
+            cache: this._modelCache,
+            cacheKey,
+            getLatestCacheKey: () =>
+                buildKey(this.getV1BaseUrl(), this.getTransport(), this._getConfig()?.apiKey),
+            forceRefresh,
+            signal,
+            logPrefix: '[GrokProvider]',
+            urlForLog: url,
+            rethrowTransportDiagnostic: (e) => this.rethrowTransportDiagnostic(e),
+            shareInFlight: (getSlot, setSlot, key, force, fetcher, sig) =>
+                this.shareInFlightAsset(getSlot, setSlot, key, force, fetcher, sig),
+            loadModels: async (internalSignal) => {
+                const response = await this.fetchWithTransport(
+                    url,
+                    {
+                        method: 'GET',
+                        headers: this._buildHeaders(config?.apiKey),
+                        timeoutMs: 10000,
+                        signal: internalSignal,
+                    },
+                    transport
+                );
+                const data = (await response.json()) as
+                    | { data?: Array<{ id?: string }> }
+                    | Array<{ id?: string }>;
+                const rawModels = Array.isArray(data) ? data : data.data ?? [];
+                return filterGrokImageModels(rawModels);
             },
-            signal
-        );
+        });
     }
 
     public async generate(
@@ -284,11 +270,12 @@ export class GrokProvider extends BaseGenerationProvider {
                 imageUrl: firstImage.url,
                 startTime,
                 maxTimeoutMs,
-                serviceLabel: 'xAI Grok ',
+                serviceLabel: 'xAI Grok',
                 transport,
                 signal,
                 fetchWithTransport: (u, init, t) => this.fetchWithTransport(u, init, t),
-                onHttpError: (err) => this.formatProviderHttpError(err, '图像 URL 下载失败'),
+                onHttpError: (err) =>
+                    this.formatProviderHttpError(err, 'xAI Grok 图像 URL 下载失败'),
             });
         } else {
             throw new Error('xAI Grok 响应中不含有效图像字段（b64_json 或 url）');

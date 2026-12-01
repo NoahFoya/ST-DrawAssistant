@@ -323,19 +323,17 @@ export class ProviderConnectionSync {
                 this.hasFetchedLoras.value = true;
             }
             if (typeof provider.fetchSamplers === 'function') {
-                this.samplerOptions.value = (updatedCache?.samplers || []).map((s) => ({
-                    label: s,
-                    value: s,
-                }));
+                this.samplerOptions.value = updatedCache?.samplers?.length
+                    ? updatedCache.samplers.map((s) => ({ label: s, value: s }))
+                    : this.options.defaultSamplers ?? [];
             }
             const schedProvider = provider as {
                 fetchSchedulers?: (sig?: AbortSignal) => Promise<string[]>;
             };
             if (typeof schedProvider.fetchSchedulers === 'function') {
-                this.schedulerOptions.value = (updatedCache?.schedulers || []).map((s) => ({
-                    label: s,
-                    value: s,
-                }));
+                this.schedulerOptions.value = updatedCache?.schedulers?.length
+                    ? updatedCache.schedulers.map((s) => ({ label: s, value: s }))
+                    : this.options.defaultSchedulers ?? [];
             }
 
             return {

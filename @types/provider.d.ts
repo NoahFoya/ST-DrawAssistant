@@ -8,7 +8,7 @@
 
 import type { ImageGenerationMetadata } from './st/chat';
 import type { PresetCategory, PresetItem } from './preset';
-import type { NovelAIUcPreset } from './providers/novelai';
+import type { NovelAIUcPreset, NovelAIV5Effort } from './providers/novelai';
 
 /** 绘图服务提供方类型标识 */
 export type ProviderType = 'sdwebui' | 'comfyui' | 'novelai' | 'openai' | 'gemini' | 'grok';
@@ -63,7 +63,7 @@ export interface GenerationParameters {
     smeaMode?: string;
     decrisper?: boolean;
     variety?: boolean;
-    v5Effort?: 'high' | 'medium';
+    v5Effort?: NovelAIV5Effort;
     straightAlpha?: boolean;
     /** 云端服务规格覆盖 */
     aspectRatio?: string;
@@ -106,14 +106,6 @@ export interface ResolvedLoraSpec {
     readonly triggerWeight: number;
 }
 
-/**
- * 主流程发起的通用绘图请求数据。
- *
- * @remarks
- * 聚焦承载单次生图的核心即时意图（提示词、触发的 LoRA、可选底图与蒙版等）。
- * 尺寸、步数、采样器、模型及工作流模板等常规超参数由各 Provider 每次生成时从配置中心加载其激活的参数预设；
- * parameters 仅用于指令中极少数的单次覆盖项（如指定种子、局部重绘等），无需传递常规超参数字典。
- */
 /** 供 NovelAI V4+ 等支持独立角色区块的提供方区分前置风格、正文与后置修饰 */
 export interface PromptSegments {
     /** 已完成宏展开与标点整理的前置预设文本 */
@@ -124,6 +116,14 @@ export interface PromptSegments {
     readonly suffix?: string;
 }
 
+/**
+ * 主流程发起的通用绘图请求数据。
+ *
+ * @remarks
+ * 用于封装单次生图的即时请求内容（提示词、触发的 LoRA、可选底图与蒙版等）。
+ * 尺寸、步数、采样器、模型及工作流模板等常规超参数由各 Provider 每次生成时从配置中心加载其激活的参数预设；
+ * parameters 仅用于指令中极少数的单次覆盖项（如指定种子、局部重绘等），无需传递常规超参数字典。
+ */
 export interface GenerationRequest {
     /** 正向提示词文本（已完成宏展开、预设拼接与标点整理） */
     readonly prompt: string;

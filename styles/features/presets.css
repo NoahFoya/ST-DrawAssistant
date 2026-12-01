@@ -1,6 +1,6 @@
 /**
  * 统一预设管理选项卡专用样式 (PresetsManager)。
- * 涵盖：双子页签骨架、筛选与搜索工具条、批量操作栏与 13 类预设列表行。
+ * 涵盖：双子标签页骨架、筛选与搜索工具条、批量操作栏与 13 类预设列表行。
  */
 
 .da-presets-view-container {
@@ -127,17 +127,8 @@
     transition: background-color 0.14s ease;
 }
 
-.da-presets-row__check::before,
-.da-presets-row__check::after {
-    content: none !important;
-}
-
 .da-presets-row__check:hover {
     background-color: var(--da-bg-hover);
-}
-
-.da-presets-checkbox {
-    margin: 0;
 }
 
 .da-presets-row__main {

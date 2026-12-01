@@ -25,36 +25,6 @@ export function hashKeyFingerprint(apiKey?: string): string {
 }
 
 /**
- * 从 HttpError 提取可读的错误信息。
- * 若为宿主代理/传输诊断错误，优先返回完整诊断说明；否则按通用云端格式提取上游错误字段。
- */
-function extractHttpErrorMessage(err: HttpError): string {
-    return resolveHttpErrorMessage(err, (details) => {
-        if (details && typeof details === 'object' && !Array.isArray(details)) {
-            const record = details as Record<string, unknown>;
-            const nestedError =
-                typeof record.error === 'object' && record.error !== null
-                    ? (record.error as Record<string, unknown>)
-                    : undefined;
-            const errorMsg =
-                typeof record.error === 'string' ? record.error : nestedError?.message;
-            if (typeof errorMsg === 'string' && errorMsg.trim()) {
-                return errorMsg.trim();
-            }
-            if (typeof record.message === 'string' && record.message.trim()) {
-                return record.message.trim();
-            }
-            if (typeof record.detail === 'string' && record.detail.trim()) {
-                return record.detail.trim();
-            }
-        } else if (typeof details === 'string' && details.trim()) {
-            return details.trim();
-        }
-        return undefined;
-    });
-}
-
-/**
  * 统一将云端生图请求抛出的 `HttpError` 映射为诊断引导、限速提示或服务报错。
  */
 export function toCloudGenerationError(
@@ -62,7 +32,7 @@ export function toCloudGenerationError(
     rateLimitPrefix: string,
     failurePrefix: string
 ): Error {
-    const detail = extractHttpErrorMessage(err);
+    const detail = resolveHttpErrorMessage(err);
     if (err.isTransportDiagnostic) {
         return new Error(detail);
     }
@@ -87,6 +57,7 @@ export function parseCustomBodyObject(
         if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
             return parsed as Record<string, unknown>;
         }
+        logger.warn(`${logPrefix} 自定义请求体 JSON 必须为键值对象，已跳过附加参数`);
     } catch (err) {
         logger.warn(`${logPrefix} 自定义请求体 JSON 解析失败，跳过附加参数:`, err);
     }
@@ -127,7 +98,8 @@ export function normalizeVersionedApiBaseUrl(
     trailingRoutePattern: RegExp,
     defaultVersion = 'v1'
 ): string {
-    const base = serverUrl.replace(trailingRoutePattern, '');
+    const trimmed = serverUrl.trim().replace(/\/+$/, '');
+    const base = trimmed.replace(trailingRoutePattern, '').replace(/\/+$/, '');
     if (/\/v[0-9]+(?:[a-z]*)?$/i.test(base)) {
         return base;
     }
@@ -155,7 +127,9 @@ export function computeRemainingTimeoutMs(
     const remainingMs = maxTimeoutMs - elapsedMs;
     if (remainingMs <= 0) {
         const timeoutSec = Math.max(1, Math.round(maxTimeoutMs / 1000));
-        throw new Error(`${serviceLabel}生图响应超时 (${timeoutSec}s)`);
+        const cleanLabel = serviceLabel.trim();
+        const prefix = /[A-Za-z0-9]$/.test(cleanLabel) ? `${cleanLabel} ` : cleanLabel;
+        throw new Error(`${prefix}生图响应超时 (${timeoutSec}s)`);
     }
     return remainingMs;
 }
@@ -212,7 +186,7 @@ export async function fetchSecondaryImageBlob(options: {
     return await imgResponse.blob();
 }
 
-/** 云端服务模型列表短时内存缓存与并发世代控制 */
+/** 云端服务模型列表短时内存缓存与并发版本号控制 */
 export class CloudModelListCache {
     public static readonly DEFAULT_TTL_MS = 60_000;
 
@@ -278,4 +252,63 @@ export function handleCloudModelFetchError(
         logger.warn(`${logPrefix} 拉取模型列表 (${url}) 失败:`, err);
     }
     return [];
+}
+
+/**
+ * 统一执行云端模型枚举缓存命中、单飞合并请求、提交校验与容错处理。
+ */
+export async function fetchCloudModelsWithCache(options: {
+    readonly cache: CloudModelListCache;
+    readonly cacheKey: string;
+    readonly getLatestCacheKey: () => string;
+    readonly forceRefresh: boolean;
+    readonly signal?: AbortSignal;
+    readonly logPrefix: string;
+    readonly urlForLog: string;
+    readonly rethrowTransportDiagnostic: (e: unknown) => void;
+    readonly shareInFlight: (
+        getSlot: () => InFlightAssetSlot<string[]> | undefined,
+        setSlot: (slot: InFlightAssetSlot<string[]> | undefined) => void,
+        cacheKey: string,
+        forceRefresh: boolean,
+        fetcher: (internalSignal: AbortSignal) => Promise<string[]>,
+        signal?: AbortSignal
+    ) => Promise<string[]>;
+    readonly loadModels: (internalSignal: AbortSignal) => Promise<string[]>;
+}): Promise<string[]> {
+    const cached = options.cache.getFresh(options.cacheKey, options.forceRefresh);
+    if (cached) {
+        return cached;
+    }
+
+    const reqGen = options.cache.currentGeneration;
+    return options.shareInFlight(
+        () => options.cache.inFlight,
+        (slot) => {
+            options.cache.inFlight = slot;
+        },
+        options.cacheKey,
+        options.forceRefresh,
+        async (internalSignal) => {
+            try {
+                const models = await options.loadModels(internalSignal);
+                options.cache.commit(
+                    reqGen,
+                    options.cacheKey,
+                    options.getLatestCacheKey(),
+                    models
+                );
+                return models;
+            } catch (err: unknown) {
+                return handleCloudModelFetchError(
+                    err,
+                    internalSignal,
+                    options.rethrowTransportDiagnostic,
+                    options.logPrefix,
+                    options.urlForLog
+                );
+            }
+        },
+        options.signal
+    );
 }

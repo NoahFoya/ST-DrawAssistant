@@ -344,21 +344,26 @@ export class AboutState implements Disposable {
         this.isCopying.value = true;
         try {
             const report = await this.generateDiagnosticReport();
+            if (this.disposed) return;
             const success = await copyTextToClipboard(report);
+            if (this.disposed) return;
             if (success) {
                 this.copyLabel.value = '已复制';
                 if (this.copyResetTimer !== null) {
                     clearTimeout(this.copyResetTimer);
                 }
                 this.copyResetTimer = setTimeout(() => {
-                    this.copyLabel.value = '复制系统诊断报告';
                     this.copyResetTimer = null;
+                    if (this.disposed) return;
+                    this.copyLabel.value = '复制系统诊断报告';
                 }, 2000);
             } else {
                 Toast.show('复制失败，请手动在控制台查看报告', { level: 'warning' });
             }
         } finally {
-            this.isCopying.value = false;
+            if (!this.disposed) {
+                this.isCopying.value = false;
+            }
         }
     }
 

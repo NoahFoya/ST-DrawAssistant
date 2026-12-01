@@ -2,6 +2,10 @@
  * ComfyUI API 工作流节点图解析、模板变量匹配与 WeiLin 节点识别纯领域逻辑。
  */
 
+import type { WorkflowPresetData } from '@types';
+import { AppValidationError } from '../errors';
+import { isPlainRecord, stripJsonExtension } from '../preset/preset-validation';
+
 /** 替换变量信息 */
 export interface VariableReplacementInfo {
     variable: string;
@@ -141,10 +145,6 @@ const COMFY_UI_LAYOUT_ERROR =
 const AUXILIARY_MODEL_LOADER_PATTERN =
     /(upscale|controlnet|lora|detailer|yolo|sam|bbox|ipadapter|clipvision|stylemodel|gligen|hypernetwork|embedding|facerestore|pulid|instantid|reactor|insightface)/i;
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
-}
-
 function isComfyNodeEntry(value: unknown): boolean {
     if (!isPlainRecord(value)) return false;
     if (typeof value.class_type !== 'string' || !value.class_type.trim()) return false;
@@ -259,6 +259,97 @@ export function parseComfyWorkflowInput(
     }
 
     return { ok: true, workflow: target, extractedName, extraData };
+}
+
+/** 批量工作流解析候选条目 */
+export interface ParsedWorkflowBatchCandidate {
+    readonly name: string;
+    readonly data: WorkflowPresetData & Record<string, unknown>;
+}
+
+/** 批量工作流 JSON 解析结果 */
+export interface ParseComfyWorkflowBatchResult {
+    readonly candidates: ParsedWorkflowBatchCandidate[];
+    readonly skippedErrors: AppValidationError[];
+}
+
+/**
+ * 批量解析已反序列化的 ComfyUI 工作流 JSON 数据（兼容原生 API 节点图、单预设、presets 合集与数组）。
+ */
+export function parseComfyWorkflowBatchData(
+    parsed: unknown,
+    fileName?: string
+): ParseComfyWorkflowBatchResult {
+    if (isPlainRecord(parsed) && parsed.kind === 'st-da-preset-collection') {
+        throw new AppValidationError(
+            '此文件为跨分类预设合集包，请前往「预设管理 → 本地预设总览」执行批量导入'
+        );
+    }
+
+    const fileBaseName = stripJsonExtension(fileName) || '导入的工作流';
+    const rawList: unknown[] | null = Array.isArray(parsed)
+        ? parsed
+        : isPlainRecord(parsed) && Array.isArray(parsed.presets)
+          ? parsed.presets
+          : null;
+
+    if (rawList) {
+        const candidates: ParsedWorkflowBatchCandidate[] = [];
+        const skippedErrors: AppValidationError[] = [];
+        rawList.forEach((entry, idx) => {
+            const res = parseComfyWorkflowInput(entry, { requireNodes: true });
+            if (res.ok) {
+                candidates.push({
+                    name: res.extractedName || `${fileBaseName} (${idx + 1})`,
+                    data: {
+                        ...(res.extraData || {}),
+                        workflow: res.workflow,
+                    },
+                });
+            } else {
+                skippedErrors.push(new AppValidationError(res.error));
+            }
+        });
+        if (candidates.length === 0 && skippedErrors.length === 0) {
+            throw new AppValidationError('合集文件中未包含有效的工作流预设');
+        }
+        return { candidates, skippedErrors };
+    }
+
+    const res = parseComfyWorkflowInput(parsed, { requireNodes: true });
+    if (!res.ok) {
+        throw new AppValidationError(res.error);
+    }
+    const resolvedName = res.extractedName || stripJsonExtension(fileName) || '导入的工作流预设';
+    return {
+        candidates: [
+            {
+                name: resolvedName,
+                data: {
+                    ...(res.extraData || {}),
+                    workflow: res.workflow,
+                },
+            },
+        ],
+        skippedErrors: [],
+    };
+}
+
+/**
+ * 批量解析工作流 JSON 文本（兼容原生 ComfyUI API Prompt、单预设、合集与数组）。
+ */
+export function parseComfyWorkflowBatchJson(
+    rawText: string,
+    fileName?: string
+): ParseComfyWorkflowBatchResult {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(rawText);
+    } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new AppValidationError('工作流文件非有效 JSON 格式', msg);
+    }
+    return parseComfyWorkflowBatchData(parsed, fileName);
 }
 
 /**

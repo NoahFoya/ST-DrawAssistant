@@ -9,10 +9,8 @@
  */
 
 import type { ProviderType, TransportMode } from '@types';
+import { detectImageMimeFromHeader } from './image-metadata';
 import { logger } from './logger';
-import { detectImageMimeFromBytes } from './image-metadata';
-
-export { detectImageMimeFromBytes };
 
 /** 宿主运行环境能力信息 */
 export interface HostRuntimeInfo {
@@ -636,7 +634,7 @@ function extractBriefErrorDetail(details: unknown, maxLen = 260): string | undef
 /**
  * 统一解析生图请求抛出的 HttpError：
  * - 若属于代理/宿主传输边界诊断错误，优先返回完整原因与排错方案，避免被上层包装吞没；
- * - 若属于服务端业务响应错误，则交由各提供方解析器提取上游错误详情并平滑回退。
+ * - 若属于服务端业务响应错误，则交由各提供方解析器提取上游错误详情并执行通用回退。
  */
 export function resolveHttpErrorMessage(
     err: HttpError,
@@ -1384,7 +1382,7 @@ export async function ensureValidImageBlob(
 
     const headBuffer = await blob.slice(0, 128).arrayBuffer();
     const headBytes = new Uint8Array(headBuffer);
-    const detectedMime = detectImageMimeFromBytes(headBytes);
+    const detectedMime = detectImageMimeFromHeader(headBytes);
 
     if (!detectedMime && isDisguisedErrorPayload(headBytes, blob.type || '')) {
         throw new Error(`${sourceName} 返回非图像错误响应 (${blob.type || 'unknown'})`);

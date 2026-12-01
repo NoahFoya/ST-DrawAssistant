@@ -33,8 +33,6 @@ import {
 export {
     type RangeConfigItem,
     type SamplerRangeConfig,
-    DEFAULT_OFFLINE_SAMPLERS,
-    DEFAULT_OFFLINE_SCHEDULERS,
     SD_RANGE_CONFIG,
     FLUX_RANGE_CONFIG,
     NOVELAI_RANGE_CONFIG,

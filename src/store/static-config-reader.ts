@@ -102,7 +102,7 @@ export async function readStaticConfigText(
     } catch (err) {
         throw createError(
             fileName,
-            `${subDir === 'lexicon' ? '响应内容读取' : 'JSON 解析'}失败: ${err instanceof Error ? err.message : String(err)}`,
+            `响应内容读取失败: ${err instanceof Error ? err.message : String(err)}`,
             err
         );
     }

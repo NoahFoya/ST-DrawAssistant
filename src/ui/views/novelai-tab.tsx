@@ -1,11 +1,11 @@
 /**
- * NovelAI 生图服务专属设置选项卡视图 (NovelAITabView)。
+ * NovelAI 生图服务专属设置选项卡视图 (NovelAITab)。
  *
  * @remarks
- * 基于 Preact JSX、ProviderTabLayout、SchemaCard 与 ProviderTabState 构建：
- * 1. 顶部服务连接与状态检测卡片 (ConnectionCardView，支持 NovelAI 官方 / NovelAI 反代 / 第三方中转三档切换、Bearer Token 与账户订阅额度查询)；
- * 2. 生图参数预设主控卡片 (CardView + PresetToolbarView)：在「模型与画质」分组下集中提供模型选择、官方画质标签 (`qualityToggle`)、官方负向预设 (`ucPreset`) 与随模型代际自动显隐的增强参数（V3: SMEA / Decrisper / Variety+；V4-V4.5: Variety+；V5: Effort / Straight Alpha）、提示词预设与轮询候选池入口 (`PromptPollingPanelView`)，并在下方提供画幅尺寸 (`DimensionPickerView`)、采样与调度控制 (`SamplerCardView`) 及 CFG Rescale；
- * 3. 底部提示词预设卡片 (PromptPresetCardView，showLoraInPromptManager: false)。
+ * 基于 Preact JSX、ProviderTabLayout 与 ProviderTabState 构建：
+ * 1. 顶部服务连接与状态检测卡片 (ConnectionCard，支持 NovelAI 官方 / NovelAI 反代 / 第三方中转三档切换、Bearer Token 与账户订阅额度查询)；
+ * 2. 生图参数预设主控卡片 (CardView + PresetToolbar)：在「模型与画质」分组下集中提供模型选择、官方画质标签 (`qualityToggle`)、官方负向预设 (`ucPreset`) 与随模型代际自动显隐的增强参数（V3: SMEA / Decrisper / Variety+；V4-V4.5: Variety+；V5: Effort / Straight Alpha）、提示词预设与轮询候选池入口 (`PromptPollingPanelView`)，并在下方提供画幅尺寸 (`DimensionPicker`)、采样与调度控制 (`SamplerCard`) 及 CFG Rescale；
+ * 3. 底部提示词预设卡片 (PromptPresetCard，showLoraInPromptManager: false)。
  */
 
 import type { VNode } from 'preact';
@@ -40,16 +40,14 @@ import {
     reconcileNovelAIDraftForModel,
     resolveNovelAIModelCapabilities,
     resolveNovelAIModelFamily,
+    resolveNovelAIModelFromDraft,
+    resolveNovelAIViewModelState,
 } from '../../domain';
 import type { ProviderPreset } from '../composite/connection-card';
 import { ProviderTabState } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 
 const NOVELAI_PROVIDER_PRESETS: ProviderPreset[] = [...getProviderServiceProfiles('novelai')];
-
-function resolveNovelAIModelFromDraft(draft: DrawingPresetData): string {
-    return (draft.customModel && String(draft.customModel).trim()) || draft.baseModel || 'nai-diffusion-4-5-full';
-}
 
 const CFG_RESCALE_FIELD: FieldSchema<DrawingPresetData> = {
     key: 'cfgRescale',
@@ -187,11 +185,13 @@ export function NovelAITab(props: {
         dirtyFields.has('cfgScale') ||
         dirtyFields.has('seed');
 
-    const effectiveModel = resolveNovelAIModelFromDraft(draft);
-    const v5Effort = draft.v5Effort === 'medium' ? 'medium' : 'high';
-    const capabilities = resolveNovelAIModelCapabilities(effectiveModel, v5Effort);
-    const isV3Ddim =
-        capabilities.family === 'v3' && (draft.samplerName || capabilities.defaultSampler) === 'ddim_v3';
+    const {
+        v5Effort,
+        capabilities,
+        effectiveSampler: effectiveSamplerValue,
+        effectiveScheduler: effectiveSchedulerValue,
+        isV3Ddim,
+    } = resolveNovelAIViewModelState(draft);
 
     const samplerOptions = useMemo(
         () => [...capabilities.samplers],
@@ -201,20 +201,10 @@ export function NovelAITab(props: {
         () => [...capabilities.schedulers],
         [capabilities.family]
     );
-    const effectiveSamplerValue = capabilities.samplers.some(
-        (s) => s.value === draft.samplerName
-    )
-        ? (draft.samplerName as string)
-        : capabilities.defaultSampler;
-    const effectiveSchedulerValue = capabilities.schedulers.some(
-        (s) => s.value === draft.scheduler
-    )
-        ? (draft.scheduler as string)
-        : capabilities.defaultScheduler;
 
     const effectiveModelDraft: DrawingPresetData =
-        capabilities.locksStepsTo !== undefined && draft.v5Effort !== 'medium'
-            ? { ...draft, v5Effort: 'medium' }
+        v5Effort !== (draft.v5Effort === 'medium' ? 'medium' : 'high')
+            ? { ...draft, v5Effort }
             : draft;
 
     const quotaRowNode = showQuotaRow ? (

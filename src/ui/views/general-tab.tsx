@@ -1,5 +1,5 @@
 /**
- * 插件设置选项卡视图 (GeneralTabView)。
+ * 插件设置选项卡视图 (GeneralTab)。
  *
  * @remarks
  * 基于 Preact JSX 与 SchemaForm 声明式构建常规配置卡片，

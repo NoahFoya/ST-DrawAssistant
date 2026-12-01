@@ -3,7 +3,7 @@
  *
  * @remarks
  * 为具体生图后端驱动（SD-WebUI、ComfyUI、NovelAI、OpenAI 等）提供通用通信能力：
- * - 依赖注入管理：统一持有 HTTP 客户端与配置中心实例；
+ * - 依赖注入管理：统一持有 HTTP 客户端与运行期配置端口 (ProviderRuntimePort)；
  * - 基础环境参数：按需实时从配置中心读取通信通道（Direct/Relay）与单任务超时时限；
  * - 统一网络通信与报错归因：封装 fetchWithTransport 方法与 HttpError / PingResult 诊断格式化，确保代理及传输问题显式呈现；
  * - 通用异步辅助：提供基础 URL 尾斜杠规整与带中止信号的安全延迟能力。

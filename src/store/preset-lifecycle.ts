@@ -30,11 +30,10 @@ import {
     pruneDrawingWorkflowRefs,
     type PresetRepository,
 } from './preset-repository';
+import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
 import {
     buildDefaultSettings,
     deepMerge,
-    FORBIDDEN_MERGE_KEYS,
-    isPlainObject,
     SettingsRepository,
 } from './settings-repository';
 import {
@@ -105,12 +104,12 @@ const PROVIDER_BUCKET_LABELS: Readonly<Record<string, string>> = {
 
 const INJECTION_BUCKET_LABELS: Readonly<Record<string, string>> = {
     material_activations: '素材启用规则',
-    material_extractions: '楼层提取规则',
-    material_formats: '格式与宏定义',
-    prompt_story: '故事插画',
-    prompt_character: '素材创作',
-    prompt_vocab: '词汇指导',
-    prompt_material: '素材注入',
+    material_extractions: '档案提取规则',
+    material_formats: '变量与宏格式',
+    prompt_story: '故事插画通道',
+    prompt_character: '素材创作通道',
+    prompt_vocab: '词汇指导通道',
+    prompt_material: '素材注入通道',
 };
 
 function canonicalizeForCompare(value: unknown): unknown {
@@ -728,9 +727,7 @@ export class PresetLifecycle {
             }
 
             const parsedRecord = parsed as Record<string, unknown>;
-            const knownSettingsKeys = Array.from(
-                new Set([...Object.keys(buildDefaultSettings()), 'lastSeenChangelogVersion'])
-            );
+            const knownSettingsKeys = Object.keys(buildDefaultSettings());
             const hasKnownKey = knownSettingsKeys.some((k) => k in parsedRecord);
             const looksLikeSinglePreset = !hasKnownKey && isPlainObject(parsedRecord.data);
             const looksLikeComfyWorkflow =
@@ -786,7 +783,7 @@ export class PresetLifecycle {
                 parsedRecord.presets = cleanedPresets;
             }
 
-            if (parsed.providers && typeof parsed.providers === 'object') {
+            if (isPlainObject(parsed.providers)) {
                 for (const [pKey, pCfg] of Object.entries(parsed.providers)) {
                     if (FORBIDDEN_MERGE_KEYS.has(pKey)) continue;
                     if (pCfg && typeof pCfg === 'object') {
@@ -1168,43 +1165,43 @@ export class PresetLifecycle {
                     return [
                         {
                             bucketKey: 'prompt_story',
-                            bucketLabel: '故事插画通道',
+                            bucketLabel: INJECTION_BUCKET_LABELS.prompt_story,
                             officialList: (official.prompt_story || []) as PresetItem<unknown>[],
                             localList: (local.prompt_story || []) as PresetItem<unknown>[],
                         },
                         {
                             bucketKey: 'prompt_vocab',
-                            bucketLabel: '词汇指导通道',
+                            bucketLabel: INJECTION_BUCKET_LABELS.prompt_vocab,
                             officialList: (official.prompt_vocab || []) as PresetItem<unknown>[],
                             localList: (local.prompt_vocab || []) as PresetItem<unknown>[],
                         },
                         {
                             bucketKey: 'prompt_character',
-                            bucketLabel: '角色创作通道',
+                            bucketLabel: INJECTION_BUCKET_LABELS.prompt_character,
                             officialList: (official.prompt_character || []) as PresetItem<unknown>[],
                             localList: (local.prompt_character || []) as PresetItem<unknown>[],
                         },
                         {
                             bucketKey: 'prompt_material',
-                            bucketLabel: '素材注入通道',
+                            bucketLabel: INJECTION_BUCKET_LABELS.prompt_material,
                             officialList: (official.prompt_material || []) as PresetItem<unknown>[],
                             localList: (local.prompt_material || []) as PresetItem<unknown>[],
                         },
                         {
                             bucketKey: 'material_activations',
-                            bucketLabel: '素材启用预设',
+                            bucketLabel: INJECTION_BUCKET_LABELS.material_activations,
                             officialList: (official.material_activations || []) as PresetItem<unknown>[],
                             localList: (local.material_activations || []) as PresetItem<unknown>[],
                         },
                         {
                             bucketKey: 'material_extractions',
-                            bucketLabel: '档案提取规则',
+                            bucketLabel: INJECTION_BUCKET_LABELS.material_extractions,
                             officialList: (official.material_extractions || []) as PresetItem<unknown>[],
                             localList: (local.material_extractions || []) as PresetItem<unknown>[],
                         },
                         {
                             bucketKey: 'material_formats',
-                            bucketLabel: '变量与宏格式',
+                            bucketLabel: INJECTION_BUCKET_LABELS.material_formats,
                             officialList: (official.material_formats || []) as PresetItem<unknown>[],
                             localList: (local.material_formats || []) as PresetItem<unknown>[],
                         },

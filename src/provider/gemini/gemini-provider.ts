@@ -24,7 +24,7 @@ import {
 } from '../base-provider';
 import {
     CloudModelListCache,
-    handleCloudModelFetchError,
+    fetchCloudModelsWithCache,
     hashKeyFingerprint,
     normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
@@ -150,77 +150,64 @@ export class GeminiProvider extends BaseGenerationProvider {
         const apiBase = this.getApiBaseUrl();
         const config = this._getConfig();
         const transport = this.getTransport();
-        const keyFingerprint = hashKeyFingerprint(config?.apiKey);
-        const cacheKey = `${apiBase}::${transport}::${keyFingerprint}`;
-        const cached = this._modelCache.getFresh(cacheKey, forceRefresh);
-        if (cached) {
-            return cached;
-        }
-
-        const reqGen = this._modelCache.currentGeneration;
+        const buildKey = (base: string, tr: typeof transport, apiKey?: string) =>
+            `${base}::${tr}::${hashKeyFingerprint(apiKey)}`;
+        const cacheKey = buildKey(apiBase, transport, config?.apiKey);
         const baseModelsUrl = `${apiBase}/models`;
-        return this.shareInFlightAsset(
-            () => this._modelCache.inFlight,
-            (slot) => {
-                this._modelCache.inFlight = slot;
-            },
+
+        return fetchCloudModelsWithCache({
+            cache: this._modelCache,
             cacheKey,
+            getLatestCacheKey: () =>
+                buildKey(this.getApiBaseUrl(), this.getTransport(), this._getConfig()?.apiKey),
             forceRefresh,
-            async (internalSignal) => {
-                try {
-                    const allModels: GeminiModelListItem[] = [];
-                    let pageToken: string | undefined;
-                    const MAX_PAGES = 5;
+            signal,
+            logPrefix: '[GeminiProvider]',
+            urlForLog: baseModelsUrl,
+            rethrowTransportDiagnostic: (e) => this.rethrowTransportDiagnostic(e),
+            shareInFlight: (getSlot, setSlot, key, force, fetcher, sig) =>
+                this.shareInFlightAsset(getSlot, setSlot, key, force, fetcher, sig),
+            loadModels: async (internalSignal) => {
+                const allModels: GeminiModelListItem[] = [];
+                let pageToken: string | undefined;
+                const MAX_PAGES = 5;
 
-                    for (let page = 0; page < MAX_PAGES; page++) {
-                        const params = new URLSearchParams({ pageSize: '1000' });
-                        if (pageToken) {
-                            params.set('pageToken', pageToken);
-                        }
-                        const pageUrl = `${baseModelsUrl}?${params.toString()}`;
-                        const response = await this.fetchWithTransport(
-                            pageUrl,
-                            {
-                                method: 'GET',
-                                headers: this._buildHeaders(config?.apiKey),
-                                timeoutMs: 10000,
-                                signal: internalSignal,
-                            },
-                            transport
-                        );
-
-                        const data = (await response.json()) as {
-                            models?: GeminiModelListItem[];
-                            nextPageToken?: string;
-                        };
-                        if (Array.isArray(data.models)) {
-                            allModels.push(...data.models);
-                        }
-                        pageToken =
-                            typeof data.nextPageToken === 'string' && data.nextPageToken.trim()
-                                ? data.nextPageToken.trim()
-                                : undefined;
-                        if (!pageToken) {
-                            break;
-                        }
+                for (let page = 0; page < MAX_PAGES; page++) {
+                    const params = new URLSearchParams({ pageSize: '1000' });
+                    if (pageToken) {
+                        params.set('pageToken', pageToken);
                     }
-
-                    const filtered = filterGeminiImageModels(allModels);
-                    const latestKey = `${this.getApiBaseUrl()}::${this.getTransport()}::${hashKeyFingerprint(this._getConfig()?.apiKey)}`;
-                    this._modelCache.commit(reqGen, cacheKey, latestKey, filtered);
-                    return filtered;
-                } catch (err: unknown) {
-                    return handleCloudModelFetchError(
-                        err,
-                        internalSignal,
-                        (e) => this.rethrowTransportDiagnostic(e),
-                        '[GeminiProvider]',
-                        baseModelsUrl
+                    const pageUrl = `${baseModelsUrl}?${params.toString()}`;
+                    const response = await this.fetchWithTransport(
+                        pageUrl,
+                        {
+                            method: 'GET',
+                            headers: this._buildHeaders(config?.apiKey),
+                            timeoutMs: 10000,
+                            signal: internalSignal,
+                        },
+                        transport
                     );
+
+                    const data = (await response.json()) as {
+                        models?: GeminiModelListItem[];
+                        nextPageToken?: string;
+                    };
+                    if (Array.isArray(data.models)) {
+                        allModels.push(...data.models);
+                    }
+                    pageToken =
+                        typeof data.nextPageToken === 'string' && data.nextPageToken.trim()
+                            ? data.nextPageToken.trim()
+                            : undefined;
+                    if (!pageToken) {
+                        break;
+                    }
                 }
+
+                return filterGeminiImageModels(allModels);
             },
-            signal
-        );
+        });
     }
 
     public async generate(
@@ -317,13 +304,17 @@ export class GeminiProvider extends BaseGenerationProvider {
             generationConfig,
         };
 
-        // 2. 可选自定义 JSON 扩展合并（保护 generationConfig 与 imageConfig 嵌套结构不被整块覆盖）
+        // 2. 可选自定义 JSON 扩展合并（保护核心 contents、IMAGE 响应模态以及 generationConfig / imageConfig 嵌套结构）
         const customObj = parseCustomBodyObject(
             params.customBodyJson ?? drawingPreset?.customBodyJson,
             '[GeminiProvider]'
         );
         if (customObj) {
-            const { generationConfig: customGenCfg, ...restCustom } = customObj;
+            const {
+                generationConfig: customGenCfg,
+                contents: _ignoredContents,
+                ...restCustom
+            } = customObj;
             Object.assign(requestBody, restCustom);
             if (
                 customGenCfg &&
@@ -336,6 +327,12 @@ export class GeminiProvider extends BaseGenerationProvider {
                     unknown
                 >;
                 Object.assign(baseGenCfg, restGenCfg);
+                if (
+                    !Array.isArray(baseGenCfg['responseModalities']) ||
+                    !baseGenCfg['responseModalities'].includes('IMAGE')
+                ) {
+                    baseGenCfg['responseModalities'] = ['IMAGE'];
+                }
                 if (
                     customImgCfg &&
                     typeof customImgCfg === 'object' &&

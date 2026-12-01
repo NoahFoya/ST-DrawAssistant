@@ -17,7 +17,6 @@ import type {
     PromptPollingPoolItem,
     PromptPresetData,
     ProviderHealthResult,
-    ProviderStoredConfig,
     ProviderType,
     WorkflowPresetData,
 } from '@types';
@@ -175,7 +174,7 @@ export class ProviderTabState implements Disposable {
                     : ({} as DrawingPresetData);
             },
             exportFilenamePrefix: `${this.provider}_preset_`,
-            getActiveId: () => this.readProviderStoreConfig().activeDrawingPresetId || '',
+            getActiveId: () => this.connectionSync.readProviderStoreConfig().activeDrawingPresetId || '',
             setActiveId: (id) => {
                 settingsStore.setProviderConfig(this.provider, {
                     activeDrawingPresetId: id,
@@ -183,14 +182,7 @@ export class ProviderTabState implements Disposable {
             },
             onPresetApplied: (preset, draft) => {
                 options.onPresetApplied?.(preset, draft);
-                const nextPresetId = preset?.id || '';
-                if (this.assetPresets && this.lastSyncedDrawingPresetId !== nextPresetId) {
-                    this.lastSyncedDrawingPresetId = nextPresetId;
-                    this.assetPresets.syncEditingSelectionFromBindings(
-                        draft.promptPresetId || '',
-                        draft.txt2imgWorkflowId || ''
-                    );
-                }
+                this.syncAssetEditingIfBindingPresetChanged(preset?.id || '', draft);
             },
             onDraftChanged: options.onDraftChanged,
             validateRequired: options.validateRequired,
@@ -398,6 +390,7 @@ export class ProviderTabState implements Disposable {
                 persist: false,
                 silent: true,
             });
+            this.syncAssetEditingIfBindingPresetChanged();
         }
 
         if (!this.unlistenSettings) {
@@ -417,8 +410,6 @@ export class ProviderTabState implements Disposable {
                     payload.key === 'presets.prompts' ||
                     payload.key === 'presets.workflows' ||
                     payload.key === 'presets.drawing' ||
-                    payload.key === 'prompts' ||
-                    payload.key === 'workflows' ||
                     payload.keys?.includes('presets')
                 ) {
                     this.refreshAssetPools();
@@ -429,6 +420,7 @@ export class ProviderTabState implements Disposable {
                             payload?.keys?.includes('presets'))
                     ) {
                         this.presetController.reloadFromStore();
+                        this.syncAssetEditingIfBindingPresetChanged();
                     }
                 }
             });
@@ -456,8 +448,18 @@ export class ProviderTabState implements Disposable {
         }
     }
 
-    private readProviderStoreConfig(): ProviderStoredConfig {
-        return this.connectionSync.readProviderStoreConfig();
+    private syncAssetEditingIfBindingPresetChanged(
+        presetId = this.presetController.activePresetId.peek() || '',
+        draft = this.presetController.draftConfig.peek()
+    ): void {
+        if (!this.assetPresets || this.lastSyncedDrawingPresetId === presetId) {
+            return;
+        }
+        this.lastSyncedDrawingPresetId = presetId;
+        this.assetPresets.syncEditingSelectionFromBindings(
+            draft.promptPresetId || '',
+            draft.txt2imgWorkflowId || ''
+        );
     }
 
     /** @internal 触发后台轻量资产同步检查（供集成与回归测试直接触发） */

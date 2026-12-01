@@ -3,9 +3,9 @@
  *
  * @remarks
  * 为 ComfyUI、SD-WebUI、NovelAI、OpenAI 兼容、Google Gemini 与 xAI Grok 服务视图提供统一的声明式 JSX 结构：
- * 1. 顶部服务连接与连通性检测卡片 (ConnectionCardView)；
+ * 1. 顶部服务连接与连通性检测卡片 (ConnectionCard)；
  * 2. 中部由各提供商声明式注入的生图配置大卡片 (children，内含置顶预设工具栏、模型、尺寸与采样)；
- * 3. 底部按需挂载的工作流管理器 (WorkflowCardView) 与提示词预设卡片 (PromptPresetCardView)。
+ * 3. 底部按需挂载的工作流管理器 (WorkflowCard) 与提示词预设卡片 (PromptPresetCard)。
  */
 
 import type { ComponentChildren, VNode } from 'preact';

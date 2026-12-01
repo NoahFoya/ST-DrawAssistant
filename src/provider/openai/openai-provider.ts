@@ -29,8 +29,8 @@ import {
 import {
     buildBearerJsonHeaders,
     CloudModelListCache,
+    fetchCloudModelsWithCache,
     fetchSecondaryImageBlob,
-    handleCloudModelFetchError,
     hashKeyFingerprint,
     normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
@@ -108,7 +108,7 @@ export class OpenAIProvider extends BaseGenerationProvider {
     /**
      * 清空当前提供方内存中的资产缓存并中止在途资产拉取请求。
      */
-    public clearAssetCache(): void {
+    public override clearAssetCache(): void {
         this._modelCache.clear();
     }
 
@@ -181,7 +181,7 @@ export class OpenAIProvider extends BaseGenerationProvider {
             };
         }
 
-        return this.formatPingFailure(pingResult, 'API Key 无效或无权访问');
+        return this.formatPingFailure(pingResult, 'OpenAI 兼容服务 API Key 无效或无权访问');
     }
 
     /**
@@ -200,57 +200,42 @@ export class OpenAIProvider extends BaseGenerationProvider {
         const v1Base = this.getV1BaseUrl();
         const config = this._getConfig();
         const transport = this.getTransport();
-        const keyFingerprint = hashKeyFingerprint(config?.apiKey);
-        const cacheKey = `${v1Base}::${transport}::${keyFingerprint}`;
-        const cached = this._modelCache.getFresh(cacheKey, forceRefresh);
-        if (cached) {
-            return cached;
-        }
-
-        const reqGen = this._modelCache.currentGeneration;
+        const buildKey = (base: string, tr: typeof transport, apiKey?: string) =>
+            `${base}::${tr}::${hashKeyFingerprint(apiKey)}`;
+        const cacheKey = buildKey(v1Base, transport, config?.apiKey);
         const url = `${v1Base}/models`;
-        return this.shareInFlightAsset(
-            () => this._modelCache.inFlight,
-            (slot) => {
-                this._modelCache.inFlight = slot;
-            },
+
+        return fetchCloudModelsWithCache({
+            cache: this._modelCache,
             cacheKey,
+            getLatestCacheKey: () =>
+                buildKey(this.getV1BaseUrl(), this.getTransport(), this._getConfig()?.apiKey),
             forceRefresh,
-            async (internalSignal) => {
-                try {
-                    const response = await this.fetchWithTransport(
-                        url,
-                        {
-                            method: 'GET',
-                            headers: this._buildHeaders(config?.apiKey),
-                            timeoutMs: 10000,
-                            signal: internalSignal,
-                        },
-                        transport
-                    );
-
-                    const data = (await response.json()) as { data?: Array<{ id?: string }> } | Array<{ id?: string }>;
-
-                    // 支持 { data: [...] } 与扁平数组两种响应格式
-                    const rawModels = Array.isArray(data)
-                        ? data
-                        : (data as { data?: Array<{ id?: string }> }).data ?? [];
-                    const filtered = filterImageModels(rawModels);
-                    const latestKey = `${this.getV1BaseUrl()}::${this.getTransport()}::${hashKeyFingerprint(this._getConfig()?.apiKey)}`;
-                    this._modelCache.commit(reqGen, cacheKey, latestKey, filtered);
-                    return filtered;
-                } catch (err: unknown) {
-                    return handleCloudModelFetchError(
-                        err,
-                        internalSignal,
-                        (e) => this.rethrowTransportDiagnostic(e),
-                        '[OpenAIProvider]',
-                        url
-                    );
-                }
+            signal,
+            logPrefix: '[OpenAIProvider]',
+            urlForLog: url,
+            rethrowTransportDiagnostic: (e) => this.rethrowTransportDiagnostic(e),
+            shareInFlight: (getSlot, setSlot, key, force, fetcher, sig) =>
+                this.shareInFlightAsset(getSlot, setSlot, key, force, fetcher, sig),
+            loadModels: async (internalSignal) => {
+                const response = await this.fetchWithTransport(
+                    url,
+                    {
+                        method: 'GET',
+                        headers: this._buildHeaders(config?.apiKey),
+                        timeoutMs: 10000,
+                        signal: internalSignal,
+                    },
+                    transport
+                );
+                const data = (await response.json()) as
+                    | { data?: Array<{ id?: string }> }
+                    | Array<{ id?: string }>;
+                // 支持 { data: [...] } 与扁平数组两种响应格式
+                const rawModels = Array.isArray(data) ? data : data.data ?? [];
+                return filterImageModels(rawModels);
             },
-            signal
-        );
+        });
     }
 
     /**
@@ -393,7 +378,7 @@ export class OpenAIProvider extends BaseGenerationProvider {
             if (err instanceof HttpError) {
                 throw toCloudGenerationError(
                     err,
-                    '请求被限速，请稍后重试',
+                    'OpenAI 兼容服务请求被限速，请稍后重试',
                     'OpenAI 兼容服务生图失败'
                 );
             }
@@ -431,7 +416,8 @@ export class OpenAIProvider extends BaseGenerationProvider {
                 transport,
                 signal,
                 fetchWithTransport: (u, init, t) => this.fetchWithTransport(u, init, t),
-                onHttpError: (err) => this.formatProviderHttpError(err, '图像 URL 下载失败'),
+                onHttpError: (err) =>
+                    this.formatProviderHttpError(err, 'OpenAI 兼容服务图像 URL 下载失败'),
             });
         } else {
             throw new Error('OpenAI 兼容服务响应中不含有效图像字段（b64_json 或 url）');

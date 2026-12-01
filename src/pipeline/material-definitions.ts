@@ -24,15 +24,16 @@ import type {
 } from '@types';
 import type { DrawAssistantSettings } from '../store/settings-store';
 import {
+    collectKeywordRegexErrors,
+    findPairedAngleIndices,
+    findSingleLinePairedAngleIndices,
     hasValidUniqueRegexFlags,
     parseKeywordRegexLiteral,
+    splitCommaKeywordTokens,
+    splitKeywordTokens,
     validateKeywordRegexToken,
     type KeywordTokenSplitOptions,
-    collectKeywordRegexErrors,
-    splitKeywordTokens,
-    splitCommaKeywordTokens,
-} from '../domain/prompt/keyword-matcher';
-import { findPairedAngleIndices } from '../domain/prompt/markup-parser';
+} from '../domain';
 import defaultMaterialExtractionsJson from '../../config/presets/material-extractions.json';
 import defaultMaterialFormatsJson from '../../config/presets/material-formats.json';
 
@@ -767,25 +768,40 @@ const KNOWN_LAYER_STATE_SET = new Set<string>([
     ...OUTFIT_PART_STATES,
 ]);
 
-/** 按顶层 `|` 切分字段，保留 `(...)` / `[...]` / `<...>` 内部嵌套语法 */
+/** 按顶层 `|` 切分字段，保留 `(...)` / `[...]` / `{...}` / 成对 `<...>` 内部嵌套语法 */
 function splitTopLevelPipes(rawText: string): string[] {
     if (!rawText) return [];
+    const pairedAngles = findSingleLinePairedAngleIndices(rawText);
     const segments: string[] = [];
     let current = '';
     let paren = 0;
     let square = 0;
+    let curly = 0;
     let angle = 0;
+    let escaped = false;
 
     for (let i = 0; i < rawText.length; i++) {
         const ch = rawText[i];
+        if (escaped) {
+            current += ch;
+            escaped = false;
+            continue;
+        }
+        if (ch === '\\') {
+            current += ch;
+            escaped = true;
+            continue;
+        }
         if (ch === '(') paren++;
         else if (ch === ')') paren = Math.max(0, paren - 1);
         else if (ch === '[') square++;
         else if (ch === ']') square = Math.max(0, square - 1);
-        else if (ch === '<') angle++;
-        else if (ch === '>') angle = Math.max(0, angle - 1);
+        else if (ch === '{') curly++;
+        else if (ch === '}') curly = Math.max(0, curly - 1);
+        else if (ch === '<' && pairedAngles.has(i)) angle++;
+        else if (ch === '>' && pairedAngles.has(i)) angle = Math.max(0, angle - 1);
 
-        if (ch === '|' && paren === 0 && square === 0 && angle === 0) {
+        if (ch === '|' && paren === 0 && square === 0 && curly === 0 && angle === 0) {
             segments.push(current.trim());
             current = '';
             continue;

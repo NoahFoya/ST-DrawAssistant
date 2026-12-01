@@ -51,12 +51,6 @@ export function getHostActiveChatId(): string | undefined {
     return ctx?.chatId;
 }
 
-/** 获取当前会话消息数组 */
-export function getHostChatMessages(): ChatMessage[] {
-    const chat = getHostContext()?.chat;
-    return Array.isArray(chat) ? chat : [];
-}
-
 /** 按消息下标获取宿主聊天消息对象 */
 export function getHostChatMessage(messageId: number): ChatMessage | undefined {
     const chat = getHostContext()?.chat;

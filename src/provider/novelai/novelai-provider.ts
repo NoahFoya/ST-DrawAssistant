@@ -22,11 +22,11 @@ import { fetchSecondaryImageBlob } from '../cloud-provider-utils';
 import {
     base64ToBlob,
     detectHostRuntime,
-    detectImageMimeFromBytes,
     ensureValidImageBlob,
     HttpError,
     resolveHttpErrorMessage,
 } from '../../util/http-client';
+import { detectImageMimeFromBytes } from '../../util/image-metadata';
 import {
     NOVELAI_ACCOUNT_HOST,
     NOVELAI_IMAGE_HOST,
@@ -50,6 +50,22 @@ import { logger } from '../../util/logger';
 const NOVELAI_GENERATE_ENDPOINT = '/ai/generate-image';
 /** NovelAI 第三方中转缺失后缀时的候选补全后缀 */
 const NOVELAI_CUSTOM_SUFFIX_CANDIDATES = ['/ai/generate-image', '/generate-image'] as const;
+/** NovelAI 生图接口收到空请求或方法不匹配时视为服务可达的 HTTP 状态码 */
+const NOVELAI_REACHABLE_ERROR_STATUSES = new Set([400, 405, 415, 422]);
+
+function rethrowIfAborted(err: unknown, signal?: AbortSignal): void {
+    if (!signal?.aborted) return;
+    if (signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError') {
+        throw signal.reason;
+    }
+    if (
+        err instanceof DOMException &&
+        (err.name === 'AbortError' || err.name === 'TimeoutError')
+    ) {
+        throw err;
+    }
+    throw new DOMException('Aborted', 'AbortError');
+}
 
 /**
  * 解析并构建最终的生图请求地址。
@@ -74,16 +90,6 @@ export function resolveNovelAIEndpoint(serverUrl: string): string {
         // 非标准 URL 容错保护
     }
     return `${trimmed}${NOVELAI_GENERATE_ENDPOINT}`;
-}
-
-/**
- * 返回 NovelAI 对应模型架构下禁用内置 Undesired Content 预设（None）的 `ucPreset` 枚举值。
- *
- * @remarks
- * V3 架构中 `3` 代表 None；V4 / V4.5 / V5 架构调整为 `0 Heavy / 1 Light / 2 Furry Focus / 3 Human Focus / 4 None`。
- */
-export function resolveNovelAIUcPresetNone(modelFamily: 'v3' | 'v4' | 'v5'): number {
-    return resolveNovelAIUcPresetIndex('none', modelFamily);
 }
 
 const NOVELAI_SUBSCRIPTION_ENDPOINT = '/user/subscription';
@@ -256,8 +262,8 @@ export function buildNovelAIRequestPayload(input: NovelAIRequestPayloadInput): B
             resolvedDecrisper = true;
             generationParams['dynamic_thresholding'] = true;
         }
-        if (input.variety) {
-            resolvedVariety = true;
+        resolvedVariety = Boolean(input.variety);
+        if (resolvedVariety) {
             skipCfgAboveSigma = calculateNovelAISkipCfgAboveSigma(
                 input.width,
                 input.height,
@@ -301,7 +307,7 @@ export function buildNovelAIRequestPayload(input: NovelAIRequestPayloadInput): B
         generationParams['controlnet_strength'] = 1;
         generationParams['legacy'] = false;
         generationParams['add_original_image'] = true;
-        // [待官方 V5 真实环境抓包核对] 暂维持官方网页版默认 hint 值 0 / 1，不与上方 ucPreset / qualityToggle 强行联动
+        // V5 协议默认附带 tag_hint_uc_preset=0 与 tag_hint_qt=1（不随本地预设切换联动）
         generationParams['tag_hint_uc_preset'] = 0;
         generationParams['tag_hint_qt'] = 1;
         resolvedStraightAlpha = Boolean(input.straightAlpha);
@@ -411,8 +417,9 @@ function formatNovelAIGenerateError(
         const rawDetail = resolveHttpErrorMessage(err, extractGatewayErrorMessage);
         const detailSuffix = rawDetail ? `（${rawDetail}）` : '';
         if (err.isAuthError || err.status === 401 || err.status === 403) {
+            const statusHint = err.status === 400 ? '，由酒馆代理从 401 改写' : '';
             return new Error(
-                `NovelAI 鉴权失败 (HTTP ${err.status})：API Key 无效、已过期或当前账号无权访问，请核对密钥及服务通道${detailSuffix}`
+                `NovelAI 鉴权失败 (HTTP ${err.status}${statusHint})：API Key 无效、已过期或当前账号无权访问，请核对密钥及服务通道${detailSuffix}`
             );
         }
         if (err.status === 402) {
@@ -932,7 +939,6 @@ export class NovelAIProvider extends BaseGenerationProvider {
         signal: AbortSignal | undefined,
         options: { readonly isProxy: boolean }
     ): Promise<ProviderHealthResult> {
-        const reachableErrorStatuses = new Set([400, 405, 415, 422]);
         const okMessage = (ms?: number): string =>
             options.isProxy
                 ? `NovelAI 反代接口可达 (${ms ?? '-'}ms)，密钥将在生图时校验`
@@ -958,7 +964,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
 
         if (
             endpointPing.ok ||
-            (endpointPing.status !== undefined && reachableErrorStatuses.has(endpointPing.status))
+            (endpointPing.status !== undefined && NOVELAI_REACHABLE_ERROR_STATUSES.has(endpointPing.status))
         ) {
             return { status: 'ok', latencyMs: endpointPing.latencyMs, message: okMessage(endpointPing.latencyMs) };
         }
@@ -1006,7 +1012,8 @@ export class NovelAIProvider extends BaseGenerationProvider {
                     }
                     if (
                         candidatePing.ok ||
-                        (candidatePing.status !== undefined && reachableErrorStatuses.has(candidatePing.status))
+                        (candidatePing.status !== undefined &&
+                            NOVELAI_REACHABLE_ERROR_STATUSES.has(candidatePing.status))
                     ) {
                         return {
                             status: 'error',
@@ -1073,20 +1080,6 @@ export class NovelAIProvider extends BaseGenerationProvider {
             };
         }
 
-        // 测试桩仅注入 ping 时直接容错回退，不阻塞连通性检查
-        if (
-            typeof this._httpClient?.fetch !== 'function' &&
-            typeof this._httpClient?.fetchExternal !== 'function' &&
-            typeof this._httpClient?.fetchHost !== 'function'
-        ) {
-            return {
-                supported: true,
-                ok: false,
-                unavailable: true,
-                summary: '当前客户端环境不支持订阅额度查询',
-            };
-        }
-
         const subscriptionUrl = resolveNovelAISubscriptionEndpoint(serverUrl, isOfficial);
         const transport = this.getTransport();
         try {
@@ -1125,18 +1118,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
             }
             return formatNovelAISubscriptionSummary(raw);
         } catch (err: unknown) {
-            if (signal?.aborted) {
-                if (signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError') {
-                    throw signal.reason;
-                }
-                if (
-                    err instanceof DOMException &&
-                    (err.name === 'AbortError' || err.name === 'TimeoutError')
-                ) {
-                    throw err;
-                }
-                throw new DOMException('Aborted', 'AbortError');
-            }
+            rethrowIfAborted(err, signal);
             if (err instanceof HttpError) {
                 if (err.isTransportDiagnostic) {
                     return {
@@ -1218,7 +1200,6 @@ export class NovelAIProvider extends BaseGenerationProvider {
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
         const config = this._getConfig();
         const transport = this.getTransport();
-        const reachableErrorStatuses = new Set([400, 405, 415, 422]);
 
         if (this._isOfficial()) {
             if (!config?.apiKey) {
@@ -1246,7 +1227,8 @@ export class NovelAIProvider extends BaseGenerationProvider {
 
             if (
                 pingResult.ok ||
-                (pingResult.status !== undefined && reachableErrorStatuses.has(pingResult.status))
+                (pingResult.status !== undefined &&
+                    NOVELAI_REACHABLE_ERROR_STATUSES.has(pingResult.status))
             ) {
                 const sub = await this._fetchSubscriptionSafe(signal);
                 if ('aborted' in sub) {
@@ -1272,14 +1254,17 @@ export class NovelAIProvider extends BaseGenerationProvider {
                         ? '无法直连 NovelAI 官方域名（可能受跨域或网络限制，可在「插件设置」切换为“酒馆代理”或改用「NovelAI 反代」/「第三方中转」）'
                         : '无法直连 NovelAI 官方域名（可能受跨域或网络限制，当前 TauriTavern 不支持酒馆代理，请改用支持跨域的「NovelAI 反代」或「第三方中转」）';
 
+            const failureMessage =
+                pingResult.status !== undefined
+                    ? pingResult.error || `连接失败 (HTTP ${pingResult.status})`
+                    : pingResult.error
+                      ? `${unreachableHint}（${pingResult.error}）`
+                      : unreachableHint;
+
             return {
                 status: 'error',
                 latencyMs: pingResult.latencyMs,
-                message:
-                    pingResult.error ||
-                    (pingResult.status !== undefined
-                        ? `连接失败 (HTTP ${pingResult.status})`
-                        : unreachableHint),
+                message: failureMessage,
             };
         }
 
@@ -1314,7 +1299,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
                 return {
                     status: 'ok',
                     latencyMs: endpointResult.latencyMs,
-                    message: `${endpointResult.message} · ${sub.summary}`,
+                    message: `NovelAI 反代接口可达 (${endpointResult.latencyMs ?? '-'}ms) · ${sub.summary}`,
                 };
             }
         }
@@ -1325,12 +1310,21 @@ export class NovelAIProvider extends BaseGenerationProvider {
         generateUrl: string,
         apiKey: string,
         requestBody: Record<string, unknown>,
-        timeoutMs: number,
+        startTime: number,
+        maxTimeoutMs: number,
         transport: ReturnType<NovelAIProvider['getTransport']>,
         signal?: AbortSignal
     ): Promise<Response> {
         const maxRateLimitRetries = 2;
         for (let attempt = 0; ; attempt++) {
+            const elapsedMs = Math.max(0, Date.now() - startTime);
+            const remainingTimeoutMs = maxTimeoutMs - elapsedMs;
+            if (remainingTimeoutMs <= 0) {
+                throw formatNovelAIGenerateError(
+                    new DOMException('Timeout', 'TimeoutError'),
+                    this.formatProviderHttpError.bind(this)
+                );
+            }
             try {
                 return await this.fetchWithTransport(
                     generateUrl,
@@ -1338,25 +1332,14 @@ export class NovelAIProvider extends BaseGenerationProvider {
                         method: 'POST',
                         headers: this._buildAuthHeaders(apiKey),
                         body: JSON.stringify(requestBody),
-                        timeoutMs,
+                        timeoutMs: Math.min(maxTimeoutMs, remainingTimeoutMs),
                         retries: 0,
                         signal,
                     },
                     transport
                 );
             } catch (err: unknown) {
-                if (signal?.aborted) {
-                    if (signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError') {
-                        throw signal.reason;
-                    }
-                    if (
-                        err instanceof DOMException &&
-                        (err.name === 'AbortError' || err.name === 'TimeoutError')
-                    ) {
-                        throw err;
-                    }
-                    throw new DOMException('Aborted', 'AbortError');
-                }
+                rethrowIfAborted(err, signal);
                 if (
                     err instanceof HttpError &&
                     err.status === 429 &&
@@ -1476,26 +1459,15 @@ export class NovelAIProvider extends BaseGenerationProvider {
         const resolvedSteps = (params.steps ?? drawingPreset?.steps ?? 28) as number;
         const resolvedCfgScale = (params.cfgScale ?? drawingPreset?.cfgScale ?? 5.0) as number;
         const resolvedSampler = (params.samplerName ?? drawingPreset?.samplerName ?? 'k_euler_ancestral') as string;
-        const rawScheduler = (params.scheduler ?? drawingPreset?.scheduler) as string | undefined;
-        const defaultScheduler = modelFamily === 'v5' ? 'none' : 'karras';
-        const resolvedScheduler =
-            typeof rawScheduler === 'string' && rawScheduler.trim()
-                ? rawScheduler.trim()
-                : defaultScheduler;
+        const rawScheduler = (params.scheduler ?? drawingPreset?.scheduler ?? '') as string;
+        const rawSeed = params.seed ?? drawingPreset?.seed;
         const resolvedSeed =
-            typeof params.seed === 'number' && Number.isFinite(params.seed) && params.seed >= 0
-                ? Math.floor(params.seed)
-                : typeof drawingPreset?.seed === 'number' &&
-                    Number.isFinite(drawingPreset.seed) &&
-                    drawingPreset.seed >= 0
-                  ? Math.floor(drawingPreset.seed)
-                  : Math.floor(Math.random() * 2 ** 32);
+            typeof rawSeed === 'number' && Number.isFinite(rawSeed) && rawSeed >= 0
+                ? Math.floor(rawSeed)
+                : Math.floor(Math.random() * 2 ** 32);
 
         const rawQualityToggle = params.qualityToggle ?? drawingPreset?.qualityToggle;
-        const qualityToggle = rawQualityToggle === undefined ? true : Boolean(rawQualityToggle);
         const rawUcPreset = (params.ucPreset ?? drawingPreset?.ucPreset) as NovelAIUcPreset | undefined;
-        const ucPreset = normalizeNovelAIUcPreset(rawUcPreset, modelFamily);
-
         const rawCfgRescale = (params.cfgRescale ?? drawingPreset?.cfgRescale) as number | undefined;
         const smeaMode = (params.smeaMode ?? drawingPreset?.smeaMode ?? 'smea_dyn') as string;
         const decrisper = Boolean(params.decrisper ?? drawingPreset?.decrisper);
@@ -1514,10 +1486,10 @@ export class NovelAIProvider extends BaseGenerationProvider {
             steps: resolvedSteps,
             cfgScale: resolvedCfgScale,
             sampler: resolvedSampler,
-            scheduler: resolvedScheduler,
+            scheduler: rawScheduler.trim(),
             seed: resolvedSeed,
-            qualityToggle,
-            ucPreset,
+            qualityToggle: rawQualityToggle === undefined ? undefined : Boolean(rawQualityToggle),
+            ucPreset: rawUcPreset,
             cfgRescale: rawCfgRescale,
             smeaMode,
             decrisper,
@@ -1534,6 +1506,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
             generateUrl,
             config.apiKey,
             built.requestBody,
+            startTime,
             maxTimeoutMs,
             transport,
             signal
@@ -1585,7 +1558,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
                         imageUrl,
                         startTime,
                         maxTimeoutMs,
-                        serviceLabel: 'NovelAI ',
+                        serviceLabel: 'NovelAI',
                         transport,
                         signal,
                         fetchWithTransport: (u, init, t) => this.fetchWithTransport(u, init, t),

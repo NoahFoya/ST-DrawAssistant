@@ -365,7 +365,7 @@
 }
 
 /* 7. 共享二级标签导航栏 (.da-subtab-nav-bar)
-   用于提示词、素材管理等子模块之间的紧凑切换导航。 */
+   用于提示词、素材管理、预设管理、词库等子模块之间的紧凑切换导航。 */
 .da-subtab-nav-bar {
     display: flex;
     align-items: center;

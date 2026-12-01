@@ -145,3 +145,45 @@ export class MaterialImageStorage {
 
 /** 全局素材图片存储单例 */
 export const materialImageStorage = new MaterialImageStorage();
+
+/** 若档案数据中包含有效 `avatarId`，读取并内嵌 `_embeddedAvatarDataUrl` 供单文件或合集导出携带 */
+export async function attachEmbeddedAvatarToData<T extends Record<string, unknown>>(
+    data: T
+): Promise<T> {
+    const rawAvatarId = typeof data.avatarId === 'string' ? data.avatarId.trim() : '';
+    if (!rawAvatarId) {
+        return data;
+    }
+    const embeddedDataUrl = await materialImageStorage.exportAvatarAsDataUrl(rawAvatarId);
+    if (embeddedDataUrl) {
+        (data as Record<string, unknown>)[EMBEDDED_AVATAR_FIELD] = embeddedDataUrl;
+    }
+    return data;
+}
+
+/** 从导入数据中的 `_embeddedAvatarDataUrl` 恢复预览图资产；若过程中宿主已销毁则清理并返回 aborted=true */
+export async function importEmbeddedAvatarFromData(
+    rawData: Record<string, unknown>,
+    isDisposed?: () => boolean
+): Promise<{ readonly avatarId: string; readonly aborted: boolean }> {
+    const embedded =
+        typeof rawData[EMBEDDED_AVATAR_FIELD] === 'string'
+            ? (rawData[EMBEDDED_AVATAR_FIELD] as string)
+            : '';
+    if (!embedded.startsWith('data:image/')) {
+        return { avatarId: '', aborted: false };
+    }
+    let avatarId = '';
+    try {
+        avatarId = (await materialImageStorage.importAvatarFromDataUrl(embedded)) ?? '';
+    } catch {
+        avatarId = '';
+    }
+    if (isDisposed?.()) {
+        if (avatarId) {
+            void materialImageStorage.deleteAvatar(avatarId);
+        }
+        return { avatarId: '', aborted: true };
+    }
+    return { avatarId, aborted: false };
+}

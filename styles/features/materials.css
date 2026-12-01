@@ -1210,11 +1210,6 @@
     cursor: pointer;
 }
 
-.da-archive-auto-activate-label::before,
-.da-archive-auto-activate-label::after {
-    content: none !important;
-}
-
 @media (max-width: 640px) {
     .da-archive-confirm-header,
     .da-archive-confirm-tabs,

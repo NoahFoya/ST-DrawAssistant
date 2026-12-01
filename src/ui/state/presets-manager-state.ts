@@ -5,7 +5,7 @@
  * 聚合插件全部 13 类本地预设的检索、激活切换、重命名、复制、批量删除与合集导入导出，
  * 并在「内置预设库」子页签中复用 `StaticPresetManagerCard` 实现官方预设按需载入/卸载：
  * 1. 纯无 DOM 状态层，文件选择器事件由视图层传入 `File[]` 后交由本状态协调；
- * 2. 自动识别 `st-da-preset-bundle` 合集包携带的 `category` / `provider` 元数据，也支持按当前筛选分类导入单条/数组文件；
+ * 2. 自动识别 `st-da-preset-bundle` 与跨分类 `st-da-preset-collection` 合集包携带的 `category` / `provider` 元数据，也支持按当前筛选分类导入单条/数组及原生 ComfyUI 工作流文件；
  * 3. 对角色/服装档案在复制与导入导出时完整保留 `_embeddedAvatarDataUrl` 预览图资产。
  */
 
@@ -26,7 +26,8 @@ import {
     buildPresetCollectionPayload,
     formatBatchImportSummary,
     normalizePresetNameKey,
-    parsePresetBatchJson,
+    parseComfyWorkflowBatchData,
+    parsePresetBatchData,
     PROVIDER_SELECT_OPTIONS,
     resolveBatchUniquePresetName,
     sanitizeImportedObject,
@@ -41,7 +42,8 @@ import {
 } from '../../store/settings-store';
 import { ALL_PROVIDERS } from '../../store/preset-repository';
 import {
-    EMBEDDED_AVATAR_FIELD,
+    attachEmbeddedAvatarToData,
+    importEmbeddedAvatarFromData,
     materialImageStorage,
 } from '../../store/material-image-storage';
 import {
@@ -738,6 +740,7 @@ export class PresetsManagerState implements Disposable {
                 entry.provider,
                 { autoActivateMaterial: false }
             );
+            this.afterPresetsMutated(new Set([entry.category]));
             Toast.show(`已重命名预设: ${newName}`, { level: 'success' });
             return true;
         } catch (err: unknown) {
@@ -790,6 +793,12 @@ export class PresetsManagerState implements Disposable {
                     if (this.disposed) return false;
                     if (blob) {
                         clonedAvatarId = await materialImageStorage.saveAvatar(blob);
+                        if (this.disposed) {
+                            if (clonedAvatarId) {
+                                void materialImageStorage.deleteAvatar(clonedAvatarId);
+                            }
+                            return false;
+                        }
                         clonedData.avatarId = clonedAvatarId;
                     } else {
                         clonedData.avatarId = '';
@@ -813,6 +822,7 @@ export class PresetsManagerState implements Disposable {
                 entry.provider,
                 { autoActivateMaterial: entry.category === 'characters' || entry.category === 'outfits' }
             );
+            this.afterPresetsMutated(new Set([entry.category]));
             Toast.show(`已复制预设: ${targetName}`, { level: 'success' });
             return true;
         } catch (err: unknown) {
@@ -841,16 +851,9 @@ export class PresetsManagerState implements Disposable {
         const clonedData = structuredClone(item.data);
         if (
             (entry.category === 'characters' || entry.category === 'outfits') &&
-            isPlainObject(clonedData) &&
-            typeof clonedData.avatarId === 'string' &&
-            clonedData.avatarId.trim()
+            isPlainObject(clonedData)
         ) {
-            const embeddedDataUrl = await materialImageStorage.exportAvatarAsDataUrl(
-                clonedData.avatarId.trim()
-            );
-            if (embeddedDataUrl) {
-                clonedData[EMBEDDED_AVATAR_FIELD] = embeddedDataUrl;
-            }
+            await attachEmbeddedAvatarToData(clonedData);
         }
         return {
             ...item,
@@ -1004,6 +1007,7 @@ export class PresetsManagerState implements Disposable {
         fallbackBaseName: string;
         existingNamesCache: Map<string, Set<string>>;
         touchedCategories: Set<PresetCategory>;
+        importedOutfitIdMap?: Map<string, string>;
     }): Promise<{ importedCount: number; failedCount: number; firstError?: string }> {
         const {
             targetCategory,
@@ -1012,6 +1016,7 @@ export class PresetsManagerState implements Disposable {
             fallbackBaseName,
             existingNamesCache,
             touchedCategories,
+            importedOutfitIdMap,
         } = params;
         const desc = DESCRIPTOR_BY_CATEGORY.get(targetCategory);
         if (!desc) {
@@ -1066,33 +1071,27 @@ export class PresetsManagerState implements Disposable {
             let importedAvatarId = '';
 
             if (targetCategory === 'characters' || targetCategory === 'outfits') {
-                const embedded =
-                    typeof sanitizedData[EMBEDDED_AVATAR_FIELD] === 'string'
-                        ? (sanitizedData[EMBEDDED_AVATAR_FIELD] as string)
-                        : '';
-                if (embedded.startsWith('data:image/')) {
-                    importedAvatarId =
-                        (await materialImageStorage.importAvatarFromDataUrl(embedded)) ?? '';
-                    if (this.disposed) {
-                        if (importedAvatarId) {
-                            void materialImageStorage.deleteAvatar(importedAvatarId);
-                        }
-                        return { importedCount, failedCount, firstError };
-                    }
+                const avatarRes = await importEmbeddedAvatarFromData(
+                    sanitizedData,
+                    () => this.disposed
+                );
+                if (avatarRes.aborted) {
+                    return { importedCount, failedCount, firstError };
                 }
+                importedAvatarId = avatarRes.avatarId;
                 if (targetCategory === 'characters') {
                     const baseChar = normalizeCharacterData({
                         ...sanitizedData,
                         name: finalName,
                         avatarId: importedAvatarId,
                     });
+                    const remappedRefs = (baseChar.boundOutfitIds || []).map(
+                        (ref) => importedOutfitIdMap?.get(ref) ?? ref
+                    );
                     const existingOutfits = settingsStore.getPresets<OutfitPresetData>('outfits');
                     const charData: CharacterPresetData = {
                         ...baseChar,
-                        boundOutfitIds: resolveOutfitIdsFromRefs(
-                            baseChar.boundOutfitIds,
-                            existingOutfits
-                        ),
+                        boundOutfitIds: resolveOutfitIdsFromRefs(remappedRefs, existingOutfits),
                     };
                     finalData = charData as unknown as Record<string, unknown>;
                 } else {
@@ -1123,6 +1122,9 @@ export class PresetsManagerState implements Disposable {
                     targetProvider,
                     { autoActivateMaterial: false }
                 );
+                if (targetCategory === 'outfits' && candidate.sourceId) {
+                    importedOutfitIdMap?.set(candidate.sourceId, newId);
+                }
                 touchedCategories.add(targetCategory);
                 importedCount += 1;
             } catch (saveErr: unknown) {
@@ -1196,6 +1198,35 @@ export class PresetsManagerState implements Disposable {
         let firstError: string | undefined;
         const touchedCategories = new Set<PresetCategory>();
         const existingNamesCache = new Map<string, Set<string>>();
+        const importedOutfitIdMap = new Map<string, string>();
+        const pendingBuckets: Array<{
+            targetCategory: PresetCategory;
+            targetProvider?: ProviderType;
+            candidates: ReadonlyArray<ParsedPresetCandidate>;
+            fallbackBaseName: string;
+        }> = [];
+
+        const parseBucketForTarget = (
+            targetCategory: PresetCategory,
+            dataObj: unknown,
+            fileName: string
+        ) => {
+            if (targetCategory === 'workflows') {
+                try {
+                    const parsedStandard = parsePresetBatchData(dataObj, fileName);
+                    if (
+                        parsedStandard.candidates.length > 0 ||
+                        parsedStandard.skippedErrors.length === 0
+                    ) {
+                        return parsedStandard;
+                    }
+                } catch {
+                    // 非标准 preset 封装格式，回退按原生 ComfyUI API 工作流节点图解析
+                }
+                return parseComfyWorkflowBatchData(dataObj, fileName);
+            }
+            return parsePresetBatchData(dataObj, fileName);
+        };
 
         try {
             for (const file of files) {
@@ -1240,26 +1271,23 @@ export class PresetsManagerState implements Disposable {
                                         provider: subBundle.provider,
                                         strictTagOnly: true,
                                     });
-                                const { candidates, skippedErrors } = parsePresetBatchJson(
-                                    JSON.stringify(subBundle),
+                                const { candidates, skippedErrors } = parseBucketForTarget(
+                                    targetCategory,
+                                    subBundle,
                                     file.name
                                 );
                                 if (skippedErrors.length > 0) {
                                     failedCount += skippedErrors.length;
                                     firstError ??= skippedErrors[0].userMessage;
                                 }
-                                const stats = await this.commitBucketCandidates({
-                                    targetCategory,
-                                    targetProvider,
-                                    candidates,
-                                    fallbackBaseName,
-                                    existingNamesCache,
-                                    touchedCategories,
-                                });
-                                importedCount += stats.importedCount;
-                                failedCount += stats.failedCount;
-                                firstError ??= stats.firstError;
-                                if (this.disposed) return;
+                                if (candidates.length > 0) {
+                                    pendingBuckets.push({
+                                        targetCategory,
+                                        targetProvider,
+                                        candidates,
+                                        fallbackBaseName,
+                                    });
+                                }
                             } catch (subErr: unknown) {
                                 failedCount += 1;
                                 firstError ??=
@@ -1289,7 +1317,11 @@ export class PresetsManagerState implements Disposable {
                         strictTagOnly: isExplicitBundle,
                     });
 
-                    const { candidates, skippedErrors } = parsePresetBatchJson(rawText, file.name);
+                    const { candidates, skippedErrors } = parseBucketForTarget(
+                        targetCategory,
+                        parsedJson,
+                        file.name
+                    );
                     if (skippedErrors.length > 0) {
                         failedCount += skippedErrors.length;
                         firstError ??= skippedErrors[0].userMessage;
@@ -1297,19 +1329,14 @@ export class PresetsManagerState implements Disposable {
                     if (candidates.length === 0 && skippedErrors.length === 0) {
                         throw new AppValidationError(`${file.name} 未包含有效预设`);
                     }
-
-                    const stats = await this.commitBucketCandidates({
-                        targetCategory,
-                        targetProvider,
-                        candidates,
-                        fallbackBaseName,
-                        existingNamesCache,
-                        touchedCategories,
-                    });
-                    importedCount += stats.importedCount;
-                    failedCount += stats.failedCount;
-                    firstError ??= stats.firstError;
-                    if (this.disposed) return;
+                    if (candidates.length > 0) {
+                        pendingBuckets.push({
+                            targetCategory,
+                            targetProvider,
+                            candidates,
+                            fallbackBaseName,
+                        });
+                    }
                 } catch (fileErr: unknown) {
                     failedCount += 1;
                     logger.warn(`[PresetsManagerState] 导入文件失败 (${file.name}):`, fileErr);
@@ -1320,6 +1347,30 @@ export class PresetsManagerState implements Disposable {
                               ? fileErr.message
                               : String(fileErr);
                 }
+            }
+
+            // 按依赖顺序导入：先提交 outfits 再提交 characters，使同批导入的角色可直接解析并重映射关联服装 ID
+            const getCategoryPriority = (cat: PresetCategory): number =>
+                cat === 'outfits' ? 0 : cat === 'characters' ? 2 : 1;
+            pendingBuckets.sort(
+                (a, b) =>
+                    getCategoryPriority(a.targetCategory) - getCategoryPriority(b.targetCategory)
+            );
+
+            for (const bucket of pendingBuckets) {
+                const stats = await this.commitBucketCandidates({
+                    targetCategory: bucket.targetCategory,
+                    targetProvider: bucket.targetProvider,
+                    candidates: bucket.candidates,
+                    fallbackBaseName: bucket.fallbackBaseName,
+                    existingNamesCache,
+                    touchedCategories,
+                    importedOutfitIdMap,
+                });
+                importedCount += stats.importedCount;
+                failedCount += stats.failedCount;
+                firstError ??= stats.firstError;
+                if (this.disposed) return;
             }
 
             if (touchedCategories.size > 0) {

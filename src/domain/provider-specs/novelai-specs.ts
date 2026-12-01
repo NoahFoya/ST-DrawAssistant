@@ -2,7 +2,9 @@
  * NovelAI 服务商常量与模型标识规范。
  */
 
-import type { NovelAIUcPreset } from '@types';
+import type { NovelAIUcPreset, NovelAIV5Effort } from '@types';
+
+export type { NovelAIV5Effort };
 
 /** NovelAI 官方图像服务地址 */
 export const NOVELAI_IMAGE_HOST = 'https://image.novelai.net';
@@ -37,8 +39,6 @@ export const OFFICIAL_NOVELAI_MODELS: readonly string[] = [
 export const NOVELAI_ACCOUNT_HOST = 'https://api.novelai.net';
 
 /** NovelAI V5 推理档位选项 */
-export type NovelAIV5Effort = 'high' | 'medium';
-
 export const NOVELAI_V5_EFFORT_OPTIONS: ReadonlyArray<{ value: NovelAIV5Effort; label: string }> = [
     { label: '高 (High / 标准高质量)', value: 'high' },
     { label: '中 (Medium / 14 步快速)', value: 'medium' },
@@ -64,7 +64,7 @@ export const NOVELAI_SCHEDULER_OPTIONS: ReadonlyArray<{ value: string; label: st
 ];
 
 /** NovelAI V5 调度器选项（默认不指定 noise_schedule） */
-export const NOVELAI_V5_SCHEDULER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+const NOVELAI_V5_SCHEDULER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
     { label: '不指定 (默认)', value: 'none' },
     { label: 'karras', value: 'karras' },
     { label: 'native', value: 'native' },
@@ -79,23 +79,6 @@ export const NOVELAI_SMEA_MODE_OPTIONS: ReadonlyArray<{ value: string; label: st
     { label: '关闭', value: 'none' },
 ];
 
-/** NovelAI V4 / V4.5 / V5 官方内置负向预设选项 */
-export const NOVELAI_UC_PRESET_V4_OPTIONS: ReadonlyArray<{ value: NovelAIUcPreset; label: string }> = [
-    { label: 'Heavy (强力通用)', value: 'heavy' },
-    { label: 'Light (轻量保护)', value: 'light' },
-    { label: 'Furry Focus (兽人优化)', value: 'furry' },
-    { label: 'Human Focus (人像防畸变)', value: 'human' },
-    { label: '关闭 (None)', value: 'none' },
-];
-
-/** NovelAI V3 官方内置负向预设选项 */
-export const NOVELAI_UC_PRESET_V3_OPTIONS: ReadonlyArray<{ value: NovelAIUcPreset; label: string }> = [
-    { label: 'Heavy (强力通用)', value: 'heavy' },
-    { label: 'Light (轻量保护)', value: 'light' },
-    { label: 'Human Focus (人像防畸变)', value: 'human' },
-    { label: '关闭 (None)', value: 'none' },
-];
-
 const NOVELAI_UC_PRESET_LABELS: Readonly<Record<NovelAIUcPreset, string>> = {
     heavy: 'Heavy (强力通用)',
     light: 'Light (轻量保护)',
@@ -103,6 +86,15 @@ const NOVELAI_UC_PRESET_LABELS: Readonly<Record<NovelAIUcPreset, string>> = {
     human: 'Human Focus (人像防畸变)',
     none: '关闭 (None)',
 };
+
+const NOVELAI_UC_PRESET_V4_ORDER: readonly NovelAIUcPreset[] = ['heavy', 'light', 'furry', 'human', 'none'];
+const NOVELAI_UC_PRESET_V3_ORDER: readonly NovelAIUcPreset[] = ['heavy', 'light', 'human', 'none'];
+
+const NOVELAI_UC_PRESET_V4_OPTIONS: ReadonlyArray<{ value: NovelAIUcPreset; label: string }> =
+    NOVELAI_UC_PRESET_V4_ORDER.map((value) => ({ value, label: NOVELAI_UC_PRESET_LABELS[value] }));
+
+const NOVELAI_UC_PRESET_V3_OPTIONS: ReadonlyArray<{ value: NovelAIUcPreset; label: string }> =
+    NOVELAI_UC_PRESET_V3_ORDER.map((value) => ({ value, label: NOVELAI_UC_PRESET_LABELS[value] }));
 
 /** 判断值是否为合法的 NovelAI 语义负向预设档位 */
 export function isNovelAIUcPreset(value: unknown): value is NovelAIUcPreset {
@@ -149,7 +141,9 @@ export type NovelAIModelFamily = 'v3' | 'v4' | 'v5';
  *
  * @remarks
  * 按以下优先级解析最终模型：
- * `params.customModel` > `preset.customModel` > `params.baseModel` > `preset.baseModel` > {@link DEFAULT_NOVELAI_MODEL}。
+ * `params.customModel` > `params.baseModel` > 未显式传入 `params.customModel` 字符串时的 `preset.customModel` > `preset.baseModel` > {@link DEFAULT_NOVELAI_MODEL}。
+ * 若请求显式传入 `params.baseModel` 或将 `params.customModel` 置为空串（如复现原参数重绘），
+ * 不会再回退读取 `preset.customModel`，防止当前预设覆盖原图模型。
  */
 export function resolveNovelAIModelName(
     params?: Record<string, unknown>,
@@ -318,8 +312,59 @@ export function resolveNovelAIModelCapabilities(
     };
 }
 
+/** 从生图预设草稿解析有效 NovelAI 模型标识（`customModel` 优先于 `baseModel`） */
+export function resolveNovelAIModelFromDraft(draft: {
+    readonly baseModel?: string;
+    readonly customModel?: string;
+}): string {
+    return (draft.customModel && String(draft.customModel).trim()) || draft.baseModel || DEFAULT_NOVELAI_MODEL;
+}
+
+/** NovelAI 视图层推导状态（供完整设置页与快捷参数页复用） */
+export interface NovelAIViewModelState {
+    readonly effectiveModel: string;
+    readonly v5Effort: NovelAIV5Effort;
+    readonly capabilities: NovelAIModelCapabilities;
+    readonly effectiveSampler: string;
+    readonly effectiveScheduler: string;
+    readonly isV3Ddim: boolean;
+}
+
+/** 基于当前预设草稿统一计算 NovelAI 模型能力、锁定后有效采样/调度与 V3 DDIM 状态 */
+export function resolveNovelAIViewModelState(draft: {
+    readonly baseModel?: string;
+    readonly customModel?: string;
+    readonly v5Effort?: string;
+    readonly samplerName?: string;
+    readonly scheduler?: string;
+}): NovelAIViewModelState {
+    const effectiveModel = resolveNovelAIModelFromDraft(draft);
+    const initialEffort: NovelAIV5Effort = draft.v5Effort === 'medium' ? 'medium' : 'high';
+    const capabilities = resolveNovelAIModelCapabilities(effectiveModel, initialEffort);
+    const v5Effort: NovelAIV5Effort =
+        capabilities.locksStepsTo !== undefined || initialEffort === 'medium' ? 'medium' : 'high';
+    const effectiveSampler =
+        capabilities.locksSamplerTo ??
+        (draft.samplerName && capabilities.samplers.some((s) => s.value === draft.samplerName)
+            ? draft.samplerName
+            : capabilities.defaultSampler);
+    const effectiveScheduler =
+        draft.scheduler && capabilities.schedulers.some((s) => s.value === draft.scheduler)
+            ? draft.scheduler
+            : capabilities.defaultScheduler;
+    const isV3Ddim = capabilities.family === 'v3' && effectiveSampler === 'ddim_v3';
+    return {
+        effectiveModel,
+        v5Effort,
+        capabilities,
+        effectiveSampler,
+        effectiveScheduler,
+        isV3Ddim,
+    };
+}
+
 /**
- * 切换 NovelAI 模型或 V5 档位后，统一调和采样器、调度器、负向预设与自定义 `-medium` 状态，避免跨代不兼容项残留。
+ * 切换 NovelAI 模型或 V5 档位后，统一校准采样器、调度器、负向预设与自定义 `-medium` 状态，避免跨代不兼容项残留。
  */
 export function reconcileNovelAIDraftForModel(
     current: {

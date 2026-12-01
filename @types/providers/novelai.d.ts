@@ -13,6 +13,9 @@ export type NovelAIServiceId = 'novelai-official' | 'novelai-proxy' | 'custom';
 /** NovelAI 官方内置负向预设档位（跨代语义值，发送请求时按 V3 与 V4+ 架构映射为对应枚举整数） */
 export type NovelAIUcPreset = 'heavy' | 'light' | 'human' | 'furry' | 'none';
 
+/** NovelAI V5 推理档位（high 标准高质量 / medium 快速降步档） */
+export type NovelAIV5Effort = 'high' | 'medium';
+
 /** NovelAI 绘图服务提供方私有配置 */
 export interface NovelAIProviderConfig {
     /** 当前服务商生效的基础接口地址（官方服务商时恒为官方地址） */

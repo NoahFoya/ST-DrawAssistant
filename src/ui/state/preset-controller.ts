@@ -24,25 +24,15 @@ import {
     generateUniquePresetId,
     promptCreatePresetName,
     promptRenamePreset,
-    resolveUniquePresetName,
     runStandardPresetImport,
 } from './preset-crud-ops';
-
-export { resolveUniquePresetName };
 
 /** 比较预设草稿与基线快照的脏字段（复用 PresetController 键序无关深比较实现） */
 export function evaluatePresetDataDirty(
     draft: Record<string, unknown>,
     base: Record<string, unknown>
 ): Set<string> {
-    const dirty = new Set<string>();
-    const keys = new Set([...Object.keys(draft || {}), ...Object.keys(base || {})]);
-    for (const k of keys) {
-        if (!PresetController.isCanonicalEqual(draft?.[k], base?.[k])) {
-            dirty.add(k);
-        }
-    }
-    return dirty;
+    return PresetController.defaultEvaluateDirty(draft, base);
 }
 
 export interface PresetControllerOptions<TData extends Record<string, unknown>> {
@@ -83,7 +73,7 @@ export interface PresetControllerOptions<TData extends Record<string, unknown>> 
     validateRequired?: (draft: TData) => string[];
     /** 执行新建、保存、另存为操作前的额外前置校验 */
     canPerformAction?: (action: PresetActionType, draft: TData) => { allowed: boolean; message?: string };
-    /** 自定义脏字段集计算函数；未提供时默认按字段浅比较 */
+    /** 自定义脏字段集计算函数；未提供时默认执行键序无关的规范深比较（顶层将 undefined 与空串视作等价） */
     evaluateDirtyFields?: (draft: TData, baseline: TData) => Set<string>;
     /** 自定义失效字段集计算函数（如检查绑定的工作流或提示词 ID 是否存在） */
     evaluateInvalidFields?: (draft: TData) => Set<string>;
@@ -541,7 +531,10 @@ export class PresetController<TData extends Record<string, unknown>> {
                 const prefix =
                     this.options.exportFilenamePrefix ??
                     `${this.options.provider || this.options.category}_preset_`;
-                exportSinglePresetToFile(cur, exportData, prefix);
+                exportSinglePresetToFile(cur, exportData, prefix, {
+                    category: this.options.category,
+                    ...(this.options.provider ? { provider: this.options.provider } : {}),
+                });
                 break;
             }
 

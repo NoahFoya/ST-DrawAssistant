@@ -2,7 +2,7 @@
  * 预设状态控制器共享的增删改查、命名校验与导入导出操作工具 (`preset-crud-ops`)。
  *
  * @remarks
- * 由 `PresetController` 与 `ProviderAssetPresetsManager` 共享复用，消除弹窗命名、批量导入与删除确认的重复实现；
+ * 由 `PresetController`、`ProviderAssetPresetsManager` 及提示词/素材状态管理等模块共享复用，消除弹窗命名、批量导入与删除确认的重复实现；
  * 运行时严禁引用任何 DOM/浏览器全局对象，保持 `ui/state/` 纯无 DOM 架构边界。
  */
 
@@ -274,6 +274,7 @@ export async function runStandardPresetImport<
             const importedItem: PresetItem<TStored> = {
                 id: newId,
                 name: finalName,
+                ...(candidate.description ? { description: candidate.description } : {}),
                 data: options.mapCommitData(candidate.data, finalName),
                 updatedAt: Date.now(),
             };

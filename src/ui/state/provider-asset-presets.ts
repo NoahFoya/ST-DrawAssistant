@@ -7,6 +7,7 @@
  */
 
 import {
+    batch,
     signal,
     computed,
     effect,
@@ -21,15 +22,13 @@ import type {
 } from '@types';
 import { PROMPT_POLLING_PRESET_ID } from '../../config/constants';
 import {
-    AppValidationError,
+    parseComfyWorkflowBatchJson,
+    parseComfyWorkflowInput,
     parsePresetBatchJson,
     sanitizeImportedObject,
-    stripJsonExtension,
     validatePresetPayloadError,
-    parseComfyWorkflowInput,
 } from '../../domain';
 import { settingsStore } from '../../store/settings-store';
-import { isPlainObject } from '../../util/object-safety';
 import type { PresetActionType } from '../composite/preset-toolbar';
 import {
     arePromptCardDataEqual,
@@ -378,8 +377,11 @@ export class ProviderAssetPresetsManager {
                 data: resolvedData,
                 updatedAt: Date.now(),
             };
-            settingsStore.savePreset(category, item, providerScope);
-            editingIdSignal.value = newId;
+            batch(() => {
+                settingsStore.savePreset(category, item, providerScope);
+                this.refreshAssetPools();
+                editingIdSignal.value = newId;
+            });
             Toast.show(`已创建${label}: ${item.name}`, { level: 'success' });
         } else if (action === 'rename') {
             const cur = settingsStore.getPreset<TData>(category, id, providerScope);
@@ -506,9 +508,19 @@ export class ProviderAssetPresetsManager {
             pId
         );
         if (ok && (action === 'save' || action === 'saveAs')) {
-            const committed = clonePromptCardData(effectiveData);
-            this.promptBaseline.value = clonePromptCardData(committed);
-            this.promptDraft.value = committed;
+            const committed: PromptCardData = clonePromptCardData({
+                ...(effectiveData ?? {}),
+                loras: (effectiveData?.loras || [])
+                    .filter((l) => Boolean(l.modelName?.trim()))
+                    .map((l) => ({
+                        ...l,
+                        modelName: l.modelName.trim(),
+                    })),
+            });
+            batch(() => {
+                this.promptBaseline.value = clonePromptCardData(committed);
+                this.promptDraft.value = committed;
+            });
         }
         return ok;
     }
@@ -520,32 +532,14 @@ export class ProviderAssetPresetsManager {
             provider: this.host.provider,
             idPrefix: 'prompt_',
             fallbackName: '导入的提示词预设',
-            logTag: '[ProviderTabState]',
+            logTag: '[ProviderAssetPresetsManager]',
             confirmTitle: '导入提示词预设确认',
             confirmMessage:
                 '当前提示词预设存在未保存的修改，导入并切换新预设将放弃当前未保存修改。是否确定继续导入？',
             isDisposed: () => this.isDisposed,
             isDirty: () => this.isPromptDirty.value,
-            parseFile: (rawText, f) => {
-                const { candidates, skippedErrors } = parsePresetBatchJson(rawText, f.name);
-                const results: Array<{
-                    name: string;
-                    data: PromptPresetData & Record<string, unknown>;
-                }> = [];
-                const promptErrors: AppValidationError[] = [...skippedErrors];
-                for (const candidate of candidates) {
-                    const errVal = validatePresetPayloadError('prompts', candidate.data);
-                    if (errVal) {
-                        promptErrors.push(errVal);
-                        continue;
-                    }
-                    results.push({
-                        name: candidate.name,
-                        data: candidate.data as PromptPresetData & Record<string, unknown>,
-                    });
-                }
-                return { candidates: results, skippedErrors: promptErrors };
-            },
+            parseFile: (rawText, f) => parsePresetBatchJson(rawText, f.name),
+            validateCandidate: (candidate) => validatePresetPayloadError('prompts', candidate.data),
             mapCommitData: (data) => sanitizeImportedObject(data),
             onAfterCommit: (lastImportedId) => {
                 this.refreshAssetPools();
@@ -555,6 +549,23 @@ export class ProviderAssetPresetsManager {
             },
             formatSingleSuccessToast: (name) => `已成功导入提示词预设: ${name}`,
         });
+    }
+
+    private parseWorkflowOrReport(
+        jsonText: string,
+        actionLabel: string
+    ): Record<string, unknown> | null {
+        const res = parseComfyWorkflowInput(jsonText);
+        if (!res.ok) {
+            reportRuntimeError(
+                `[ProviderAssetPresetsManager] ${actionLabel}解析失败:`,
+                `${actionLabel}失败：配置格式无效，详情见日志`,
+                res.error,
+                'warn'
+            );
+            return null;
+        }
+        return res.workflow;
     }
 
     public async handleWorkflowAssetAction(
@@ -577,46 +588,19 @@ export class ProviderAssetPresetsManager {
                 label: '工作流预设',
                 filePrefix: 'workflow_preset_',
                 buildSaveData: (existing) => {
-                    const res = parseComfyWorkflowInput(effectiveData!.json);
-                    if (!res.ok) {
-                        reportRuntimeError(
-                            '[ProviderTabState] 工作流保存解析失败:',
-                            '工作流保存失败：配置格式无效，详情见日志',
-                            res.error,
-                            'warn'
-                        );
-                        return null;
-                    }
-                    return { ...existing, workflow: res.workflow };
+                    const workflow = this.parseWorkflowOrReport(effectiveData!.json, '工作流保存');
+                    return workflow ? { ...existing, workflow } : null;
                 },
                 buildExportData: (existing) => {
                     if (effectiveData?.json === undefined) return existing;
-                    const res = parseComfyWorkflowInput(effectiveData.json);
-                    if (!res.ok) {
-                        reportRuntimeError(
-                            '[ProviderTabState] 工作流导出解析失败:',
-                            '工作流导出失败：配置格式无效，详情见日志',
-                            res.error,
-                            'warn'
-                        );
-                        return null;
-                    }
-                    return { ...existing, workflow: res.workflow };
+                    const workflow = this.parseWorkflowOrReport(effectiveData.json, '工作流导出');
+                    return workflow ? { ...existing, workflow } : null;
                 },
                 buildNewData: () => ({ workflow: {} }),
                 buildCloneData: () => {
                     if (!effectiveData?.json) return { workflow: {} };
-                    const res = parseComfyWorkflowInput(effectiveData.json);
-                    if (!res.ok) {
-                        reportRuntimeError(
-                            '[ProviderTabState] 工作流另存解析失败:',
-                            '工作流另存失败：配置格式无效，详情见日志',
-                            res.error,
-                            'warn'
-                        );
-                        return null;
-                    }
-                    return { workflow: res.workflow };
+                    const workflow = this.parseWorkflowOrReport(effectiveData.json, '工作流另存');
+                    return workflow ? { workflow } : null;
                 },
             },
             action,
@@ -627,8 +611,10 @@ export class ProviderAssetPresetsManager {
             effectiveData?.json !== undefined &&
             (action === 'save' || action === 'saveAs')
         ) {
-            this.workflowBaseline.value = { json: effectiveData.json };
-            this.workflowDraft.value = { json: effectiveData.json };
+            batch(() => {
+                this.workflowBaseline.value = { json: effectiveData.json };
+                this.workflowDraft.value = { json: effectiveData.json };
+            });
         }
         return ok;
     }
@@ -639,72 +625,13 @@ export class ProviderAssetPresetsManager {
             category: 'workflows',
             idPrefix: 'workflow_',
             fallbackName: '导入的工作流预设',
-            logTag: '[ProviderTabState]',
+            logTag: '[ProviderAssetPresetsManager]',
             confirmTitle: '导入工作流预设确认',
             confirmMessage:
                 '当前工作流预设存在未保存的修改，导入并切换新预设将放弃当前未保存修改。是否确定继续导入？',
             isDisposed: () => this.isDisposed,
             isDirty: () => this.isWorkflowDirty.value,
-            parseFile: (rawText, f) => {
-                let parsed: unknown;
-                try {
-                    parsed = JSON.parse(rawText);
-                } catch (err: unknown) {
-                    const msg = err instanceof Error ? err.message : String(err);
-                    throw new AppValidationError('工作流文件非有效 JSON 格式', msg);
-                }
-                const rawList: unknown[] | null = Array.isArray(parsed)
-                    ? parsed
-                    : isPlainObject(parsed) && Array.isArray(parsed.presets)
-                      ? parsed.presets
-                      : null;
-
-                if (rawList) {
-                    const results: Array<{
-                        name: string;
-                        data: WorkflowPresetData & Record<string, unknown>;
-                    }> = [];
-                    const wfErrors: AppValidationError[] = [];
-                    rawList.forEach((entry, idx) => {
-                        const res = parseComfyWorkflowInput(entry, { requireNodes: true });
-                        if (res.ok) {
-                            results.push({
-                                name:
-                                    res.extractedName ||
-                                    `${stripJsonExtension(f.name) || '导入的工作流'} (${idx + 1})`,
-                                data: {
-                                    ...(res.extraData || {}),
-                                    workflow: res.workflow,
-                                },
-                            });
-                        } else {
-                            wfErrors.push(new AppValidationError(res.error));
-                        }
-                    });
-                    if (results.length === 0 && wfErrors.length === 0) {
-                        throw new AppValidationError('合集文件中未包含有效的工作流预设');
-                    }
-                    return { candidates: results, skippedErrors: wfErrors };
-                }
-
-                const res = parseComfyWorkflowInput(parsed, { requireNodes: true });
-                if (!res.ok) {
-                    throw new AppValidationError(res.error);
-                }
-                const resolvedName =
-                    res.extractedName || stripJsonExtension(f.name) || '导入的工作流预设';
-                return {
-                    candidates: [
-                        {
-                            name: resolvedName,
-                            data: {
-                                ...(res.extraData || {}),
-                                workflow: res.workflow,
-                            },
-                        },
-                    ],
-                };
-            },
+            parseFile: (rawText, f) => parseComfyWorkflowBatchJson(rawText, f.name),
             mapCommitData: (data) => sanitizeImportedObject(data),
             onAfterCommit: (lastImportedId) => {
                 this.refreshAssetPools();

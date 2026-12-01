@@ -7,7 +7,7 @@
  */
 
 import type { ProviderType } from './provider';
-import type { NovelAIUcPreset } from './providers/novelai';
+import type { NovelAIUcPreset, NovelAIV5Effort } from './providers/novelai';
 
 /** 预设所属的分类类型 */
 export type PresetCategory =
@@ -116,7 +116,7 @@ export interface DrawingPresetData {
     /** NovelAI 是否开启 Variety+ 构图多样性增强（仅限 V3 / V4 / V4.5） */
     variety?: boolean;
     /** NovelAI V5 推理档位（high 标准高质量 / medium 快速降步档） */
-    v5Effort?: 'high' | 'medium';
+    v5Effort?: NovelAIV5Effort;
     /** NovelAI V5 是否启用透明背景输出（straight_alpha） */
     straightAlpha?: boolean;
     /** 引擎扩展参数通用键值 */
@@ -218,9 +218,6 @@ export type CharacterPartState = 'covered' | 'exposed' | 'nude';
 
 /** 服装部位固定状态后缀 */
 export type OutfitPartState = 'intact' | 'disheveled';
-
-/** 素材部位统一状态后缀 */
-export type MaterialPartState = CharacterPartState | OutfitPartState;
 
 /** 角色部位英文键名（16 项按真实解剖结构划分的部位） */
 export type CharacterPartKey =

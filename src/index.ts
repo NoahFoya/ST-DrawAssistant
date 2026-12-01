@@ -40,7 +40,6 @@ export {
     getHostContext,
     isHostContextAvailable,
     getHostActiveChatId,
-    getHostChatMessages,
     getHostChatMessage,
     HostEventBridge,
     parseHostIndex,

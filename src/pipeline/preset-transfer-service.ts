@@ -17,6 +17,7 @@ import { logger } from '../util/logger';
 
 export interface BatchImportCandidate<TData> {
     readonly name: string;
+    readonly description?: string;
     readonly data: TData;
 }
 
@@ -100,7 +101,7 @@ export class PresetTransferService {
                         lastImportedId: '',
                         lastImportedName: '',
                         summaryMessage: '',
-                        toastLevel: 'error',
+                        toastLevel: 'info',
                     };
                 }
 

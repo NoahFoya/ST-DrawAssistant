@@ -93,11 +93,6 @@
     cursor: pointer;
 }
 
-.da-prompt-import-row::before,
-.da-prompt-import-row::after {
-    content: none !important;
-}
-
 .da-prompt-import-row__name {
     flex: 1 1 auto;
     min-width: 0;

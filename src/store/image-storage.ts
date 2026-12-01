@@ -56,7 +56,7 @@ export class ImageStorage implements ImageStorageService {
         });
     }
 
-    /** 按 imageId 串行化元数据变更与删除操作，并与清库屏障有序协调，避免并发读写互相覆盖或遗留脏记录 */
+    /** 按 imageId 串行化元数据变更与删除操作，并与全量清空操作有序协调，避免并发读写互相覆盖或遗留脏记录 */
     private _enqueueRecordMutation<T>(imageId: string, task: () => Promise<T>): Promise<T> {
         const prev = this._recordQueues.get(imageId) ?? Promise.resolve();
         const clearBarrier = this._clearingPromise;

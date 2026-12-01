@@ -17,10 +17,7 @@ import { Toast } from '../feedback/toast';
 
 import {
     PROMPT_CHANNELS,
-    type PromptChannelMeta,
 } from '../state/prompts-state';
-
-export { PROMPT_CHANNELS, type PromptChannelMeta };
 
 const CHANNEL_LABEL_MAP: Record<PromptChannelId, string> = Object.fromEntries(
     PROMPT_CHANNELS.map((c) => [c.id, c.label])

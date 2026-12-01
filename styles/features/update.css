@@ -12,7 +12,7 @@
     color: var(--da-text-muted);
 }
 
-/* 3. 滚动版本日志列表 */
+/* 2. 滚动版本日志列表 */
 .da-changelog-content {
     gap: 14px;
 }
@@ -561,11 +561,6 @@
     font-size: 0.8em;
     color: var(--da-text-secondary);
     min-width: 0;
-}
-
-.da-friend-link-editor__field::before,
-.da-friend-link-editor__field::after {
-    content: none !important;
 }
 
 .da-friend-link-editor__field--full {

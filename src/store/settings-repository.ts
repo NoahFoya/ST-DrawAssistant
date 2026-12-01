@@ -34,8 +34,6 @@ import {
 import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
 import type { DrawAssistantSettings } from './settings-store';
 
-export { FORBIDDEN_MERGE_KEYS, isPlainObject };
-
 /** 递归深度合并两个纯对象，跳过危险原型属性并隔离外部对象引用 */
 export function deepMerge<T extends object>(target: T, source?: unknown): T {
     if (!isPlainObject(source)) {

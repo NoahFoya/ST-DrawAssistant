@@ -178,7 +178,7 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
                     type="file"
                     accept=".json,application/json"
                     multiple={true}
-                    style={{ display: 'none' }}
+                    className="da-hidden"
                     onChange={(e) => {
                         const inputEl = e.currentTarget as HTMLInputElement;
                         const files = inputEl.files ? Array.from(inputEl.files) : [];

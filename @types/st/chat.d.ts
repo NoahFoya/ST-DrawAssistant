@@ -6,7 +6,7 @@
  * `StoredImageRecord` 独立于 `messageId`/`swipeId` 存在，画廊功能可直接基于其管理。
  */
 
-import type { NovelAIUcPreset } from '../providers/novelai';
+import type { NovelAIUcPreset, NovelAIV5Effort } from '../providers/novelai';
 
 /**
  * 写入 `message.extra.drawings[instructionIndex]`（及 `swipe_info[swipeId].extra.drawings[instructionIndex]`）的单条展示记录。
@@ -145,7 +145,7 @@ export interface ImageGenerationMetadata {
     /** NovelAI Variety+ 计算出的 skip_cfg_above_sigma 阈值 */
     readonly skipCfgAboveSigma?: number;
     /** NovelAI V5 推理档位 */
-    readonly v5Effort?: 'high' | 'medium';
+    readonly v5Effort?: NovelAIV5Effort;
     /** NovelAI V5 透明背景开关 */
     readonly straightAlpha?: boolean;
     /** OpenAI 兼容接口生成画质选项 */

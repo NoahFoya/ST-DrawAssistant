@@ -340,7 +340,7 @@ export function AboutTab(props: { state: AboutState }): VNode {
                                     />
                                 </label>
                                 <label className="da-friend-link-editor__field da-friend-link-editor__field--full">
-                                    <span>网址 URL *</span>
+                                    <span>网址 *</span>
                                     <input
                                         type="url"
                                         className="da-input"

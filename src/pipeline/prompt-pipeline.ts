@@ -23,6 +23,7 @@ import {
     DEFAULT_PROMPT_START_TAG,
     extractPairedTagBlocks,
     findPairedAngleIndices,
+    findSingleLinePairedAngleIndices,
     joinPromptSegment,
     normalizePresetNameKey,
     resolvePromptTagPair,
@@ -174,7 +175,8 @@ function replaceChineseCommasOutsideTags(line: string): string {
             angle = Math.max(0, angle - 1);
             result += ch;
         } else if (angle === 0 && (ch === '，' || ch === '、')) {
-            result = result.replace(/[ \t]+$/, '') + ', ';
+            const hasRemainingNonSpace = /[ \t]*[^\s]/.test(line.slice(i + 1));
+            result = result.replace(/[ \t]+$/, '') + (hasRemainingNonSpace ? ', ' : ',');
             while (i + 1 < line.length && (line[i + 1] === ' ' || line[i + 1] === '\t')) {
                 i++;
             }
@@ -350,6 +352,7 @@ export function extractDrawingCommands(
  */
 export function separatePromptByPipe(input: string): { positive: string; negative: string } {
     const safe = (input ?? '').trim();
+    const pairedAngles = findSingleLinePairedAngleIndices(safe);
     let paren = 0;
     let square = 0;
     let curly = 0;
@@ -373,16 +376,8 @@ export function separatePromptByPipe(input: string): { positive: string; negativ
         else if (ch === ']') square = Math.max(0, square - 1);
         else if (ch === '{') curly++;
         else if (ch === '}') curly = Math.max(0, curly - 1);
-        else if (ch === '<') {
-            // 仅当同一行内存在配对的闭合 '>' 且未跨越 '|' 时视为尖括号语法块（如 <lora:...>），防止孤立 '<3' 吞掉分隔符
-            const closeIdx = safe.indexOf('>', i + 1);
-            if (closeIdx !== -1) {
-                const segment = safe.slice(i + 1, closeIdx);
-                if (!/[\r\n|]/.test(segment)) {
-                    angle++;
-                }
-            }
-        } else if (ch === '>') angle = Math.max(0, angle - 1);
+        else if (ch === '<' && pairedAngles.has(i)) angle++;
+        else if (ch === '>' && pairedAngles.has(i)) angle = Math.max(0, angle - 1);
         else if (
             ch === '|' &&
             paren === 0 &&
@@ -528,7 +523,7 @@ export class PromptPipeline {
         }
         if (promptPresetId === PROMPT_POLLING_PRESET_ID) {
             if (!provider) {
-                throw new Error('使用提示词轮询时必须指定生图后端 (provider)');
+                throw new Error('使用提示词轮询时必须指定生图服务');
             }
             const pollingInfo = resolvePromptPollingCandidates(
                 this._settingsStore,

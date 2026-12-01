@@ -9,7 +9,7 @@
  */
 
 import type { StaticLexiconManifest } from '@types';
-import { readStaticConfigText, resolveStaticConfigUrl } from './static-config-reader';
+import { readStaticConfigText } from './static-config-reader';
 
 /**
  * 预置静态词库加载异常。
@@ -46,16 +46,6 @@ let inflightManifestPromise: Promise<StaticLexiconManifest> | null = null;
 export function clearStaticLexiconManifestCache(): void {
     cachedManifest = null;
     inflightManifestPromise = null;
-}
-
-/**
- * 根据模块所在路径推导 `config/lexicon/` 的相对路径前缀。
- *
- * @remarks
- * 打包文件位于 `dist/index.js`（距根目录 1 层），源码测试位于 `src/store/*.ts`（距根目录 2 层）。
- */
-export function resolveStaticLexiconUrl(fileName: string, baseUrl?: string): URL {
-    return resolveStaticConfigUrl('lexicon', fileName, baseUrl, import.meta.url);
 }
 
 async function readStaticLexiconText(

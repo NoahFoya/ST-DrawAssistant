@@ -41,6 +41,7 @@ export interface PresetCollectionPayload<TData = unknown> {
 
 /** 从导入文本中解析出的单条预设候选 */
 export interface ParsedPresetCandidate {
+    readonly sourceId?: string;
     readonly name: string;
     readonly description?: string;
     readonly data: Record<string, unknown>;
@@ -59,6 +60,7 @@ function extractSingleCandidate(
     if (!isPlainRecord(entry) || !isPlainRecord(entry.data)) {
         return null;
     }
+    const sourceId = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : undefined;
     const rawName = typeof entry.name === 'string' ? entry.name.trim() : '';
     const rawDescription =
         typeof entry.description === 'string' && entry.description.trim()
@@ -66,6 +68,7 @@ function extractSingleCandidate(
             : undefined;
     const sanitized = sanitizeImportedObject(entry.data);
     return {
+        ...(sourceId !== undefined ? { sourceId } : {}),
         name: rawName || fallbackName,
         ...(rawDescription !== undefined ? { description: rawDescription } : {}),
         data: sanitized,
@@ -73,24 +76,16 @@ function extractSingleCandidate(
 }
 
 /**
- * 解析单文件内的预设 JSON 文本。
+ * 解析已反序列化的预设 JSON 对象或数组。
  * 支持：
  * 1. 单条预设 `{ name, data }`；
  * 2. 合集格式 `{ presets: [...] }`；
  * 3. 纯数组格式 `[{ name, data }, ...]`。
  */
-export function parsePresetBatchJson(
-    rawText: string,
+export function parsePresetBatchData(
+    parsed: unknown,
     fileName?: string
 ): ParsePresetBatchResult {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(rawText);
-    } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        throw new AppValidationError('预设文件非有效 JSON 格式', msg);
-    }
-
     if (isPlainRecord(parsed) && parsed.kind === 'st-da-preset-collection') {
         throw new AppValidationError(
             '此文件为跨分类预设合集包，请前往「预设管理 → 本地预设总览」执行批量导入'
@@ -134,6 +129,24 @@ export function parsePresetBatchJson(
         candidates: [single],
         skippedErrors: [],
     };
+}
+
+/**
+ * 解析单文件内的预设 JSON 文本。
+ */
+export function parsePresetBatchJson(
+    rawText: string,
+    fileName?: string
+): ParsePresetBatchResult {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(rawText);
+    } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new AppValidationError('预设文件非有效 JSON 格式', msg);
+    }
+
+    return parsePresetBatchData(parsed, fileName);
 }
 
 /**

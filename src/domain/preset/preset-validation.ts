@@ -38,7 +38,17 @@ export function sanitizeImportedObject<T>(value: T): T {
     return result as T;
 }
 
-const OUTFIT_ONLY_PART_KEYS = ['outerwear', 'top', 'bottom', 'bra', 'panties', 'legwear', 'shoes'];
+const OUTFIT_ONLY_PART_KEYS = [
+    'style',
+    'headwear',
+    'outerwear',
+    'top',
+    'bottom',
+    'bra',
+    'panties',
+    'legwear',
+    'shoes',
+];
 const CHARACTER_ONLY_PART_KEYS = [
     'appearance',
     'hair',
@@ -82,14 +92,17 @@ function hasPromptPresetFields(data: Record<string, unknown>): boolean {
     );
 }
 
-function hasMaterialOrThemeMarkers(data: Record<string, unknown>): boolean {
+function hasArchiveOrThemeRuleMarkers(data: Record<string, unknown>): boolean {
     return (
-        'parts' in data ||
         'characterRules' in data ||
         'characterTemplate' in data ||
         'charStartTag' in data ||
         ('accent' in data && 'bgPrimary' in data)
     );
+}
+
+function hasMaterialOrThemeMarkers(data: Record<string, unknown>): boolean {
+    return 'parts' in data || hasArchiveOrThemeRuleMarkers(data);
 }
 
 /**
@@ -164,10 +177,7 @@ export function validatePresetPayloadError(
         if (
             'workflow' in data ||
             Array.isArray(data.entries) ||
-            'characterRules' in data ||
-            'characterTemplate' in data ||
-            'charStartTag' in data ||
-            ('accent' in data && 'bgPrimary' in data) ||
+            hasArchiveOrThemeRuleMarkers(data) ||
             hasDrawingFields(data) ||
             hasPromptPresetFields(data) ||
             (data.parts !== undefined && !parts) ||

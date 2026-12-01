@@ -21,7 +21,8 @@ import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
 import { normalizePresetNameKey } from '../domain/preset/preset-validation';
 import { eventBus } from '../util/event-bus';
 import { EMBEDDED_AVATAR_FIELD, materialImageStorage } from './material-image-storage';
-import { isPlainObject, type SettingsRepository } from './settings-repository';
+import { isPlainObject } from '../util/object-safety';
+import { type SettingsRepository } from './settings-repository';
 import type {
     DrawAssistantSettings,
     ResolveDrawingPresetOptions,

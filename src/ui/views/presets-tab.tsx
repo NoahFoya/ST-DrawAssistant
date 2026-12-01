@@ -2,7 +2,7 @@
  * 独立预设管理选项卡视图 (PresetsTab / createPresetsTabView)。
  *
  * @remarks
- * 提供双子页签结构的统一预设管理中心：
+ * 提供总览与内置预设库两个子页签的统一预设管理中心：
  * 1. 「本地预设总览」：聚合全部 13 类本地预设，支持分类/服务商筛选、关键词检索、切换生效、前往所属页面编辑、重命名、复制、批量删除与合集导入导出；
  * 2. 「内置预设库」：复用 `StaticPresetManagerCard`，按 5 大目录按需载入或卸载官方内置预设。
  */
@@ -64,7 +64,7 @@ function PresetOverviewRow(props: {
             <label className="da-presets-row__check" title="勾选以批量导出或删除">
                 <input
                     type="checkbox"
-                    className="da-checkbox da-presets-checkbox"
+                    className="da-checkbox"
                     checked={checked}
                     disabled={disabled}
                     aria-label={`选择预设 ${entry.name}`}
@@ -145,23 +145,20 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
     const activeMenuRef = useRef<{ key: string; handle: Disposable } | null>(null);
     const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
 
-    const closeRowMenu = () => {
+    const disposeActiveMenu = () => {
         if (activeMenuRef.current) {
             const current = activeMenuRef.current;
             activeMenuRef.current = null;
             current.handle.dispose();
         }
+    };
+
+    const closeRowMenu = () => {
+        disposeActiveMenu();
         setOpenMenuKey(null);
     };
 
-    useEffect(() => {
-        return () => {
-            if (activeMenuRef.current) {
-                activeMenuRef.current.handle.dispose();
-                activeMenuRef.current = null;
-            }
-        };
-    }, []);
+    useEffect(() => () => disposeActiveMenu(), []);
 
     const currentSubTab = state.subTab.value;
     const totalCount = state.allEntries.value.length;
@@ -346,7 +343,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                                 variant="secondary"
                                 size="sm"
                                 disabled={isBusy}
-                                tooltip="支持多选单个预设、数组、st-da-preset-bundle 或跨分类 st-da-preset-collection 合集包；导入无分类标记文件时请先在上方选定目标分类"
+                                tooltip="支持多选单个预设、数组、单类预设合集或跨分类全套合集 JSON；导入无分类标记文件时请先在上方选定目标分类"
                                 onClick={() => fileInputRef.current?.click()}
                             />
                             <ButtonControl
@@ -383,7 +380,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                             <div className="da-presets-empty">
                                 <span>
                                     {totalCount === 0
-                                        ? '当前暂无本地预设，可切换至「内置预设库」载入官方预设或点击「批量导入」'
+                                        ? '当前暂无预设，可切换至「内置预设库」载入官方预设或点击「批量导入 (.json)」'
                                         : '未找到符合当前筛选条件或搜索关键词的预设'}
                                 </span>
                             </div>

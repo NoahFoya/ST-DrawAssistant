@@ -25,7 +25,7 @@ import {
     OFFICIAL_NOVELAI_MODELS,
     formatNovelAIModelLabel,
     normalizeNovelAIUcPreset,
-    resolveNovelAIModelCapabilities,
+    resolveNovelAIViewModelState,
     reconcileNovelAIDraftForModel,
     OPENAI_MODEL_OPTIONS,
     OPENAI_QUALITY_OPTIONS,
@@ -91,26 +91,12 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
 
     const effectiveModelId =
         (drawingData.customModel || '').trim() || (drawingData.baseModel || '').trim();
-    const novelaiCaps =
-        provider === 'novelai'
-            ? resolveNovelAIModelCapabilities(
-                  effectiveModelId || 'nai-diffusion-4-5-full',
-                  drawingData.v5Effort === 'medium' ? 'medium' : 'high'
-              )
-            : null;
-    const effectiveNovelAISampler = novelaiCaps
-        ? novelaiCaps.locksSamplerTo ??
-          (novelaiCaps.samplers.some((s) => s.value === drawingData.samplerName)
-              ? drawingData.samplerName!
-              : novelaiCaps.defaultSampler)
-        : undefined;
-    const effectiveNovelAIScheduler = novelaiCaps
-        ? novelaiCaps.schedulers.some((s) => s.value === drawingData.scheduler)
-            ? drawingData.scheduler!
-            : novelaiCaps.defaultScheduler
-        : undefined;
-    const isNovelAIV3Ddim =
-        novelaiCaps?.family === 'v3' && effectiveNovelAISampler === 'ddim_v3';
+    const novelaiState =
+        provider === 'novelai' ? resolveNovelAIViewModelState(drawingData) : null;
+    const novelaiCaps = novelaiState?.capabilities ?? null;
+    const effectiveNovelAISampler = novelaiState?.effectiveSampler;
+    const effectiveNovelAIScheduler = novelaiState?.effectiveScheduler;
+    const isNovelAIV3Ddim = novelaiState?.isV3Ddim ?? false;
 
     const cachedModels: SelectOption[] = [
         ...(assetCache?.checkpoints || []),
@@ -714,7 +700,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
             )}
 
             {activeDrawingPreset && novelaiCaps && (
-                <QuickSection title="模型与画质参数">
+                <QuickSection title="模型与画质">
                     <QuickFormRow label="官方画质标签">
                         <SwitchControl
                             value={drawingData.qualityToggle !== false}

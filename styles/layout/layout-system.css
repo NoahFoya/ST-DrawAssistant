@@ -6,18 +6,11 @@
  * 2. 样式解耦：容器仅负责空间划分与对齐排版，颜色等外观统一引用 var(--da-*) 设计令牌。
  */
 
-/* 1. 控件宽度容器 */
-.da-slot {
-    min-width: 0;
-    min-height: 0;
-    box-sizing: border-box;
-}
-
-/* 2. 状态与可见性工具类 */
+/* 1. 状态与可见性工具类 */
 .da-hidden { display: none !important; }
 .da-text-danger { color: var(--da-color-error) !important; }
 
-/* 3. 空状态占位提示 (.da-empty-hint / .da-tab-placeholder) */
+/* 2. 空状态占位提示 (.da-empty-hint / .da-tab-placeholder) */
 .da-empty-hint {
     padding: 24px 16px;
     border-radius: var(--da-radius-input, 8px);

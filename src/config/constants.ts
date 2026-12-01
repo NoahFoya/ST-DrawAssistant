@@ -81,7 +81,7 @@ export const DEFAULT_FRIEND_LINKS: ReadonlyArray<FriendLinkItem> = Object.freeze
         title: '法术解析 (Spell)',
         url: 'https://spell.novelai.dev/',
         category: '解析工具',
-        description: '支持 NovelAI / SD-WebUI / ComfyUI 的图生词元反查工具',
+        description: '支持 NovelAI / SD-WebUI / ComfyUI 的图片生成参数与提示词反查工具',
     },
     {
         id: 'link_booru_tag_cart',
