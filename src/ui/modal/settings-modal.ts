@@ -40,6 +40,7 @@ import {
     SettingsModalView,
 } from './settings-modal-view';
 import type { PresetEditTarget } from '../state/presets-manager-state';
+import { uiCatalog } from '../../config/ui-catalog';
 import type { ProviderType } from '@types';
 
 class PlaceholderTabView implements SettingsView {
@@ -48,7 +49,7 @@ class PlaceholderTabView implements SettingsView {
     constructor(
         public readonly id: string,
         public readonly title: string,
-        description = '模块装配就绪'
+        description = uiCatalog.settingsShell.placeholderDefaultDesc
     ) {
         this.element = document.createElement('div');
         this.element.className = 'da-tab-pane';

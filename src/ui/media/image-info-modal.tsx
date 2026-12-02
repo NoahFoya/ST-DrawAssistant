@@ -28,6 +28,9 @@ import { copyTextToClipboard, downloadImageAsset } from '../../util/browser-io';
 import { DEFAULT_LORA_WEIGHTS } from '../../domain/lora/lora-syntax';
 import { formatNovelAIUcPresetLabel } from '../../domain';
 import { logger } from '../../util/logger';
+import { uiCatalog } from '../../config/ui-catalog';
+
+const IMAGE_INFO_UI = uiCatalog.modals.imageInfo;
 
 export interface ImageInfoModalOpenOptions {
     /** 图像技术元数据对象 */
@@ -194,8 +197,11 @@ function buildParamSections(
         copyValue: rawEngine,
     });
     if (metadata.mode === 'inpaint' || metadata.mode === 'txt2img') {
-        pushIfPresent(coreEntries, '生成模式', metadata.mode, {
-            display: metadata.mode === 'inpaint' ? '局部重绘' : '文生图',
+        pushIfPresent(coreEntries, IMAGE_INFO_UI.paramLabels.mode, metadata.mode, {
+            display:
+                metadata.mode === 'inpaint'
+                    ? IMAGE_INFO_UI.inpaintBadge
+                    : IMAGE_INFO_UI.txt2imgBadge,
             copyValue: String(metadata.mode),
         });
     }
@@ -203,27 +209,27 @@ function buildParamSections(
     const heightVal = metadata.height ?? record?.height;
     if (hasDisplayValue(widthVal) && hasDisplayValue(heightVal)) {
         coreEntries.push({
-            label: '输出分辨率',
+            label: IMAGE_INFO_UI.paramLabels.dimensions,
             value: `${widthVal} × ${heightVal}`,
         });
     }
-    pushIfPresent(coreEntries, '采样算法', metadata.sampler);
-    pushIfPresent(coreEntries, '调度器', metadata.scheduler);
-    pushIfPresent(coreEntries, '采样步数', metadata.steps);
-    pushIfPresent(coreEntries, '引导系数 (CFG)', metadata.cfgScale);
-    pushIfPresent(coreEntries, '随机种子', metadata.seed);
+    pushIfPresent(coreEntries, IMAGE_INFO_UI.paramLabels.sampler, metadata.sampler);
+    pushIfPresent(coreEntries, IMAGE_INFO_UI.paramLabels.scheduler, metadata.scheduler);
+    pushIfPresent(coreEntries, IMAGE_INFO_UI.paramLabels.steps, metadata.steps);
+    pushIfPresent(coreEntries, IMAGE_INFO_UI.paramLabels.cfgScale, metadata.cfgScale);
+    pushIfPresent(coreEntries, IMAGE_INFO_UI.paramLabels.seed, metadata.seed);
 
     const modelEntries: ParamEntry[] = [];
     const baseModel = metadata.baseModel as string | undefined;
-    pushIfPresent(modelEntries, '主模型', baseModel, {
+    pushIfPresent(modelEntries, IMAGE_INFO_UI.paramLabels.baseModel, baseModel, {
         wide: Boolean(baseModel && baseModel.length > 36),
     });
-    pushIfPresent(modelEntries, 'CLIP 模型', metadata.clipName);
-    pushIfPresent(modelEntries, 'VAE 模型', metadata.vaeName);
-    pushIfPresent(modelEntries, 'CLIP 跳过层数', metadata.clipSkip);
+    pushIfPresent(modelEntries, IMAGE_INFO_UI.paramLabels.clipName, metadata.clipName);
+    pushIfPresent(modelEntries, IMAGE_INFO_UI.paramLabels.vaeName, metadata.vaeName);
+    pushIfPresent(modelEntries, IMAGE_INFO_UI.paramLabels.clipSkip, metadata.clipSkip);
     if (Array.isArray(metadata.extraModels) && metadata.extraModels.length > 0) {
         const joined = metadata.extraModels.map((m) => String(m)).filter(Boolean).join(', ');
-        pushIfPresent(modelEntries, '附加模型', joined, { wide: true });
+        pushIfPresent(modelEntries, IMAGE_INFO_UI.paramLabels.extraModels, joined, { wide: true });
     }
     if (Array.isArray(metadata.loras) && metadata.loras.length > 0) {
         const formattedLoras = metadata.loras
@@ -242,94 +248,118 @@ function buildParamSections(
             })
             .filter(Boolean)
             .join(', ');
-        pushIfPresent(modelEntries, 'LoRA 模型', formattedLoras, { wide: true });
+        pushIfPresent(modelEntries, IMAGE_INFO_UI.paramLabels.loras, formattedLoras, { wide: true });
     }
-    pushIfPresent(modelEntries, '工作流模板', metadata.workflowId);
+    pushIfPresent(modelEntries, IMAGE_INFO_UI.paramLabels.workflowId, metadata.workflowId);
     pushIfPresent(
         modelEntries,
-        '生图预设',
+        IMAGE_INFO_UI.paramLabels.drawingPreset,
         metadata.resolvedDrawingPresetName || metadata.resolvedDrawingPresetId
     );
     pushIfPresent(
         modelEntries,
-        '提示词预设',
+        IMAGE_INFO_UI.paramLabels.promptPreset,
         metadata.resolvedPromptPresetName || metadata.resolvedPromptPresetId
     );
 
     const extEntries: ParamEntry[] = [];
-    pushIfPresent(extEntries, '重绘幅度', metadata.denoiseStrength);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.denoiseStrength, metadata.denoiseStrength);
     if (hasDisplayValue(metadata.maskBlur)) {
-        pushIfPresent(extEntries, '蒙版羽化', metadata.maskBlur, {
+        pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.maskBlur, metadata.maskBlur, {
             display: `${metadata.maskBlur} px`,
             copyValue: String(metadata.maskBlur),
         });
     }
     if (metadata.enableHires === true) {
-        extEntries.push({ label: '高清修复', value: '开启', copyValue: 'true' });
+        extEntries.push({
+            label: IMAGE_INFO_UI.paramLabels.enableHires,
+            value: IMAGE_INFO_UI.valueLabels.enabled,
+            copyValue: 'true',
+        });
     }
-    pushIfPresent(extEntries, '放大算法', metadata.hiresUpscaler);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.hiresUpscaler, metadata.hiresUpscaler);
     if (hasDisplayValue(metadata.hiresScale)) {
-        pushIfPresent(extEntries, '放大倍率', metadata.hiresScale, {
+        pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.hiresScale, metadata.hiresScale, {
             display: `${metadata.hiresScale}x`,
             copyValue: String(metadata.hiresScale),
         });
     }
-    pushIfPresent(extEntries, '高清修复步数', metadata.hiresSteps);
-    pushIfPresent(extEntries, '高清修复重绘幅度', metadata.hiresDenoise);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.hiresSteps, metadata.hiresSteps);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.hiresDenoise, metadata.hiresDenoise);
     if (typeof metadata.qualityToggle === 'boolean') {
         extEntries.push({
-            label: '官方画质标签',
-            value: metadata.qualityToggle ? '开启' : '关闭',
+            label: IMAGE_INFO_UI.paramLabels.qualityToggle,
+            value: metadata.qualityToggle
+                ? IMAGE_INFO_UI.valueLabels.enabled
+                : IMAGE_INFO_UI.valueLabels.disabled,
             copyValue: String(metadata.qualityToggle),
         });
     }
     if (hasDisplayValue(metadata.ucPreset)) {
         const rawUcPreset = String(metadata.ucPreset);
-        pushIfPresent(extEntries, '官方负向预设', rawUcPreset, {
+        pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.ucPreset, rawUcPreset, {
             display: formatNovelAIUcPresetLabel(rawUcPreset),
             copyValue: rawUcPreset,
         });
     }
-    pushIfPresent(extEntries, 'CFG 重缩放', metadata.cfgRescale);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.cfgRescale, metadata.cfgRescale);
     if (hasDisplayValue(metadata.smeaMode)) {
         const rawSmea = String(metadata.smeaMode);
-        pushIfPresent(extEntries, 'SMEA 采样增强', rawSmea, {
+        pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.smeaMode, rawSmea, {
             display: formatSmeaDisplay(rawSmea),
             copyValue: rawSmea,
         });
     }
     if (metadata.decrisper === true) {
-        extEntries.push({ label: '焦黑抑制 (Decrisper)', value: '开启', copyValue: 'true' });
+        extEntries.push({
+            label: IMAGE_INFO_UI.paramLabels.decrisper,
+            value: IMAGE_INFO_UI.valueLabels.enabled,
+            copyValue: 'true',
+        });
     }
     if (metadata.variety === true) {
-        extEntries.push({ label: '多样性增强 (Variety+)', value: '开启', copyValue: 'true' });
+        extEntries.push({
+            label: IMAGE_INFO_UI.paramLabels.variety,
+            value: IMAGE_INFO_UI.valueLabels.enabled,
+            copyValue: 'true',
+        });
     }
     if (
         typeof metadata.skipCfgAboveSigma === 'number' &&
         Number.isFinite(metadata.skipCfgAboveSigma)
     ) {
         const sigmaText = Number(metadata.skipCfgAboveSigma.toFixed(2)).toString();
-        pushIfPresent(extEntries, 'Variety+ Sigma', metadata.skipCfgAboveSigma, {
+        pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.skipCfgAboveSigma, metadata.skipCfgAboveSigma, {
             display: sigmaText,
             copyValue: String(metadata.skipCfgAboveSigma),
         });
     }
     if (metadata.v5Effort === 'high' || metadata.v5Effort === 'medium') {
-        pushIfPresent(extEntries, 'V5 推理档位', metadata.v5Effort, {
+        pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.v5Effort, metadata.v5Effort, {
             display:
-                metadata.v5Effort === 'medium' ? 'Medium (14 步快速)' : 'High (标准高质量)',
+                metadata.v5Effort === 'medium'
+                    ? IMAGE_INFO_UI.valueLabels.v5EffortMedium
+                    : IMAGE_INFO_UI.valueLabels.v5EffortHigh,
             copyValue: metadata.v5Effort,
         });
     }
     if (metadata.straightAlpha === true) {
-        extEntries.push({ label: '透明背景 (Straight Alpha)', value: '开启', copyValue: 'true' });
+        extEntries.push({
+            label: IMAGE_INFO_UI.paramLabels.straightAlpha,
+            value: IMAGE_INFO_UI.valueLabels.enabled,
+            copyValue: 'true',
+        });
     }
-    pushIfPresent(extEntries, '生成画质', metadata.quality);
-    pushIfPresent(extEntries, '画面风格', metadata.style);
-    pushIfPresent(extEntries, '背景模式', metadata.background);
-    pushIfPresent(extEntries, '输出格式', metadata.outputFormat);
-    pushIfPresent(extEntries, '画幅比例', metadata.aspectRatio);
-    pushIfPresent(extEntries, '分辨率档位', metadata.imageSize ?? metadata.resolution);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.quality, metadata.quality);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.style, metadata.style);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.background, metadata.background);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.outputFormat, metadata.outputFormat);
+    pushIfPresent(extEntries, IMAGE_INFO_UI.paramLabels.aspectRatio, metadata.aspectRatio);
+    pushIfPresent(
+        extEntries,
+        IMAGE_INFO_UI.paramLabels.resolution,
+        metadata.imageSize ?? metadata.resolution
+    );
 
     for (const [key, val] of Object.entries(metadata)) {
         if (
@@ -353,9 +383,15 @@ function buildParamSections(
     }
 
     const sections: ParamSection[] = [];
-    if (coreEntries.length > 0) sections.push({ title: '核心生成参数', entries: coreEntries });
-    if (modelEntries.length > 0) sections.push({ title: '模型与工作流', entries: modelEntries });
-    if (extEntries.length > 0) sections.push({ title: '重绘与服务扩展参数', entries: extEntries });
+    if (coreEntries.length > 0) {
+        sections.push({ title: IMAGE_INFO_UI.sections.core, entries: coreEntries });
+    }
+    if (modelEntries.length > 0) {
+        sections.push({ title: IMAGE_INFO_UI.sections.model, entries: modelEntries });
+    }
+    if (extEntries.length > 0) {
+        sections.push({ title: IMAGE_INFO_UI.sections.ext, entries: extEntries });
+    }
     return sections;
 }
 
@@ -439,19 +475,19 @@ function ImageInfoModalView(props: {
         const items: Array<{ label: string; val: string }> = [];
         if (record) {
             items.push(
-                { label: '文件体积', val: formatBytes(record.byteSize) },
-                { label: '媒体类型', val: record.mimeType || 'image/png' }
+                { label: IMAGE_INFO_UI.techLabels.fileSize, val: formatBytes(record.byteSize) },
+                { label: IMAGE_INFO_UI.techLabels.mimeType, val: record.mimeType || 'image/png' }
             );
         }
         if (typeof metadata.durationMs === 'number') {
             items.push({
-                label: '生成耗时',
+                label: IMAGE_INFO_UI.techLabels.duration,
                 val: `${(metadata.durationMs / 1000).toFixed(2)}s`,
             });
         }
         if (record?.createdAt) {
             items.push({
-                label: '生成时间',
+                label: IMAGE_INFO_UI.techLabels.createdAt,
                 val: new Date(record.createdAt).toLocaleString(),
             });
         }
@@ -466,20 +502,22 @@ function ImageInfoModalView(props: {
         <ModalShell
             id="image-info-modal"
             size="xl"
-            ariaLabel="生图信息与参数"
+            ariaLabel={IMAGE_INFO_UI.title}
             backdropClassName="da-inspect-backdrop"
             panelClassName="da-inspect-modal"
             headerClassName="da-inspect-header"
             bodyClassName="da-inspect-body"
-            closeButtonAriaLabel="关闭生图信息弹窗"
+            closeButtonAriaLabel={IMAGE_INFO_UI.closeAriaLabel}
             controllerRef={shellControllerRef}
             onClose={onCloseModal}
             title={
                 <span className="da-inspect-header__left">
-                    <span className="da-inspect-title">生图信息与参数</span>
+                    <span className="da-inspect-title">{IMAGE_INFO_UI.title}</span>
                     <span className="da-inspect-badge">{engineLabel}</span>
                     {metadata.mode === 'inpaint' && (
-                        <span className="da-inspect-badge da-inspect-badge--accent">局部重绘</span>
+                        <span className="da-inspect-badge da-inspect-badge--accent">
+                            {IMAGE_INFO_UI.inpaintBadge}
+                        </span>
                     )}
                 </span>
             }
@@ -487,26 +525,28 @@ function ImageInfoModalView(props: {
             <div className="da-inspect-col-meta">
                 <div className="da-inspect-prompt-box">
                     <div className="da-inspect-prompt-header">
-                        <div className="da-inspect-prompt-title">正向提示词</div>
+                        <div className="da-inspect-prompt-title">{IMAGE_INFO_UI.positiveLabel}</div>
                         <ButtonControl
                             variant="secondary"
                             size="sm"
-                            label="复制"
+                            label={IMAGE_INFO_UI.copyBtn}
                             className="da-inspect-copy-btn"
                             onClick={() => void copyText(promptText, '已复制 正向提示词')}
                         />
                     </div>
-                    <div className="da-inspect-prompt-text">{promptText || '(无内容)'}</div>
+                    <div className="da-inspect-prompt-text">
+                        {promptText || IMAGE_INFO_UI.emptyContentText}
+                    </div>
                 </div>
 
                 {negativeText && (
                     <div className="da-inspect-prompt-box is-negative">
                         <div className="da-inspect-prompt-header">
-                            <div className="da-inspect-prompt-title">负向提示词</div>
+                            <div className="da-inspect-prompt-title">{IMAGE_INFO_UI.negativeLabel}</div>
                             <ButtonControl
                                 variant="secondary"
                                 size="sm"
-                                label="复制"
+                                label={IMAGE_INFO_UI.copyBtn}
                                 className="da-inspect-copy-btn"
                                 onClick={() =>
                                     void copyText(negativeText, '已复制 负向提示词')
@@ -531,7 +571,7 @@ function ImageInfoModalView(props: {
                                     <span className="da-inspect-param-label">{entry.label}</span>
                                     <span
                                         className="da-inspect-param-val is-copyable"
-                                        title="点击复制此参数值"
+                                        title={IMAGE_INFO_UI.copyParamTooltip}
                                         onClick={() => {
                                             void copyText(
                                                 entry.copyValue ?? entry.value,
@@ -553,7 +593,9 @@ function ImageInfoModalView(props: {
                     <div
                         className="da-inspect-preview-box"
                         title={
-                            options.onPreview ? '点击放大预览原图' : '点击在新标签页打开原图'
+                            options.onPreview
+                                ? IMAGE_INFO_UI.previewZoomTooltip
+                                : IMAGE_INFO_UI.previewOpenTabTooltip
                         }
                         onClick={() => {
                             if (!activeImageUrl) return;
@@ -568,14 +610,16 @@ function ImageInfoModalView(props: {
                     >
                         <img
                             className="da-inspect-preview-img"
-                            alt="图像预览"
+                            alt={IMAGE_INFO_UI.previewAlt}
                             src={activeImageUrl || TRANSPARENT_PLACEHOLDER}
                             onError={() => {
                                 void handleImageError();
                             }}
                         />
                         <div className="da-inspect-zoom-badge">
-                            {options.onPreview ? '放大预览' : '打开原图'}
+                            {options.onPreview
+                                ? IMAGE_INFO_UI.zoomBadgePreview
+                                : IMAGE_INFO_UI.zoomBadgeOpenTab}
                         </div>
                     </div>
                 )}
@@ -596,7 +640,7 @@ function ImageInfoModalView(props: {
                         <ButtonControl
                             variant="primary"
                             size="sm"
-                            label="编辑与重新生成"
+                            label={IMAGE_INFO_UI.editAndRegenBtn}
                             onClick={() => {
                                 const editCallback = options.onEdit;
                                 shellControllerRef.current?.forceClose();
@@ -609,7 +653,7 @@ function ImageInfoModalView(props: {
                         <ButtonControl
                             variant="secondary"
                             size="sm"
-                            label="下载图片"
+                            label={IMAGE_INFO_UI.downloadBtn}
                             onClick={() => void downloadImage()}
                         />
                     )}
@@ -617,7 +661,7 @@ function ImageInfoModalView(props: {
                     <ButtonControl
                         variant="secondary"
                         size="sm"
-                        label="复制参数 JSON"
+                        label={IMAGE_INFO_UI.copyJsonBtn}
                         onClick={() => {
                             const payload = buildReusableMetadataPayload(metadata);
                             void copyText(JSON.stringify(payload, null, 2), '已复制参数 JSON');
@@ -628,7 +672,7 @@ function ImageInfoModalView(props: {
                         <ButtonControl
                             variant="danger"
                             size="sm"
-                            label="删除此记录"
+                            label={IMAGE_INFO_UI.deleteBtn}
                             onClick={() => {
                                 const deleteCallback = options.onDelete;
                                 shellControllerRef.current?.forceClose();
@@ -640,7 +684,7 @@ function ImageInfoModalView(props: {
                     <ButtonControl
                         variant="secondary"
                         size="sm"
-                        label="关闭"
+                        label={IMAGE_INFO_UI.closeBtn}
                         onClick={() => {
                             void shellControllerRef.current?.requestClose();
                         }}

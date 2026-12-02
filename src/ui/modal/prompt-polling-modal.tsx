@@ -20,6 +20,9 @@ import {
 } from '../framework';
 import { overlayStack } from '../framework/overlay-stack';
 import { PromptPollingManagerView } from '../composite/prompt-polling-manager';
+import { uiCatalog } from '../../config/ui-catalog';
+
+const POLLING_MODAL_UI = uiCatalog.modals.promptPolling;
 
 export interface PromptPollingModalOptions {
     /** 当前服务可用的全部提示词预设列表 */
@@ -50,22 +53,22 @@ function PromptPollingModalContent(props: {
     return (
         <ModalShell
             id="prompt-polling-modal"
-            title={<span className="da-polling-modal-title">提示词轮询候选池</span>}
-            subtitle="从当前服务已保存的提示词预设中挑选参与随机轮询的候选列表；列表为空时自动轮询全部"
+            title={<span className="da-polling-modal-title">{POLLING_MODAL_UI.title}</span>}
+            subtitle={POLLING_MODAL_UI.subtitle}
             size="md"
             backdropClassName="da-polling-modal-backdrop"
             panelClassName="da-polling-modal-panel"
             headerClassName="da-polling-modal-header"
             bodyClassName="da-polling-modal-body"
             footerClassName="da-polling-modal-footer"
-            ariaLabel="提示词轮询候选池"
+            ariaLabel={POLLING_MODAL_UI.title}
             controllerRef={modalCtrlRef}
             onClose={onCancelClose}
             footerLeft={
                 <ButtonControl
                     variant="ghost"
                     size="sm"
-                    label="清空列表"
+                    label={POLLING_MODAL_UI.clearBtn}
                     className={items.length === 0 ? 'da-hidden' : ''}
                     onClick={() => setItems([])}
                 />
@@ -75,13 +78,13 @@ function PromptPollingModalContent(props: {
                     <ButtonControl
                         variant="ghost"
                         size="sm"
-                        label="取消"
+                        label={POLLING_MODAL_UI.cancelBtn}
                         onClick={() => void modalCtrlRef.current?.requestClose()}
                     />
                     <ButtonControl
                         variant="primary"
                         size="sm"
-                        label="应用配置"
+                        label={POLLING_MODAL_UI.applyBtn}
                         onClick={() => {
                             const finalItems = items.map((it) => ({ ...it }));
                             options.onSave?.(finalItems);

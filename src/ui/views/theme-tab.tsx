@@ -17,6 +17,8 @@ import {
     type StatefulSettingsView,
 } from '../framework';
 import { PresetToolbar } from '../composite';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 import { ThemeState } from '../state';
 import { themeService } from '../theme/theme-service';
 
@@ -35,7 +37,7 @@ function ColorPickerInput(props: {
             <label
                 className="da-color-picker__swatch"
                 style={{ backgroundColor: rawVal || 'transparent' }}
-                title="点击打开拾色面板"
+                title={uiCatalog.workspaceTools.themeTab.swatchTitle}
             >
                 <input
                     type="color"
@@ -62,10 +64,12 @@ export function ThemeTab(props: { state: ThemeState }): VNode {
     const isDirty = presetController.isDirty.value;
     const dirtyFields = presetController.dirtyFields.value;
 
+    const themeCopy = uiCatalog.workspaceTools.themeTab.cards;
+
     return (
         <div className="da-settings-stack">
             {/* 1. 主题预设管理 */}
-            <CardView title="主题预设">
+            <CardView title={themeCopy.presets.title} subtitle={themeCopy.presets.subtitle}>
                 <PresetToolbar
                     presets={presetController.toolbarItems.value}
                     activePresetId={activeThemeId}
@@ -76,155 +80,172 @@ export function ThemeTab(props: { state: ThemeState }): VNode {
             </CardView>
 
             {/* 2. 重点颜色 */}
-            <CardView title="重点颜色">
+            <CardView title={themeCopy.accent.title} subtitle={themeCopy.accent.subtitle}>
                 <FormFieldView
-                    label="主强调色"
+                    label={themeCopy.accent.fields.accent.label}
+                    tooltip={themeCopy.accent.fields.accent.tooltip}
                     width="w-240"
                     dirty={dirtyFields.has('accent')}
                 >
                     <ColorPickerInput
                         value={draft.accent}
-                        placeholder="#cba6f7"
+                        placeholder={themeCopy.accent.fields.accent.placeholder}
                         onChange={(val) => presetController.updateDraft('accent', val)}
                     />
                 </FormFieldView>
 
                 <FormFieldView
-                    label="辅助渐变色"
+                    label={themeCopy.accent.fields.accentSecondary.label}
+                    tooltip={themeCopy.accent.fields.accentSecondary.tooltip}
                     width="w-240"
                     dirty={dirtyFields.has('accentSecondary')}
                 >
                     <ColorPickerInput
                         value={draft.accentSecondary}
-                        placeholder="#89b4fa"
+                        placeholder={themeCopy.accent.fields.accentSecondary.placeholder}
                         onChange={(val) => presetController.updateDraft('accentSecondary', val)}
                     />
                 </FormFieldView>
 
                 <FormFieldView
-                    label="主按钮文字颜色"
-                    tooltip="主要按钮上的前景文字颜色（强调色偏深时建议白色，偏亮时建议深色）"
+                    label={themeCopy.accent.fields.textOnAccent.label}
+                    tooltip={themeCopy.accent.fields.textOnAccent.tooltip}
                     width="w-240"
                     dirty={dirtyFields.has('textOnAccent')}
                 >
                     <ColorPickerInput
                         value={draft.textOnAccent}
-                        placeholder="#11111b"
+                        placeholder={themeCopy.accent.fields.textOnAccent.placeholder}
                         onChange={(val) => presetController.updateDraft('textOnAccent', val)}
                     />
                 </FormFieldView>
             </CardView>
 
             {/* 3. 背景颜色 */}
-            <CardView title="背景颜色">
-                <FormFieldView label="窗口背景" width="w-240" dirty={dirtyFields.has('bgPrimary')}>
+            <CardView title={themeCopy.background.title} subtitle={themeCopy.background.subtitle}>
+                <FormFieldView
+                    label={themeCopy.background.fields.bgPrimary.label}
+                    width="w-240"
+                    dirty={dirtyFields.has('bgPrimary')}
+                >
                     <ColorPickerInput
                         value={draft.bgPrimary}
-                        placeholder="#1e1e2e"
+                        placeholder={themeCopy.background.fields.bgPrimary.placeholder}
                         onChange={(val) => presetController.updateDraft('bgPrimary', val)}
                     />
                 </FormFieldView>
 
                 <FormFieldView
-                    label="侧边栏背景"
+                    label={themeCopy.background.fields.bgSecondary.label}
                     width="w-240"
                     dirty={dirtyFields.has('bgSecondary')}
                 >
                     <ColorPickerInput
                         value={draft.bgSecondary}
-                        placeholder="#181825"
+                        placeholder={themeCopy.background.fields.bgSecondary.placeholder}
                         onChange={(val) => presetController.updateDraft('bgSecondary', val)}
                     />
                 </FormFieldView>
 
-                <FormFieldView label="卡片背景" width="w-240" dirty={dirtyFields.has('bgCard')}>
+                <FormFieldView
+                    label={themeCopy.background.fields.bgCard.label}
+                    width="w-240"
+                    dirty={dirtyFields.has('bgCard')}
+                >
                     <ColorPickerInput
                         value={draft.bgCard}
-                        placeholder="#28293d"
+                        placeholder={themeCopy.background.fields.bgCard.placeholder}
                         onChange={(val) => presetController.updateDraft('bgCard', val)}
                     />
                 </FormFieldView>
 
                 <FormFieldView
-                    label="卡片悬停背景"
+                    label={themeCopy.background.fields.bgCardHover.label}
                     width="w-240"
                     dirty={dirtyFields.has('bgCardHover')}
                 >
                     <ColorPickerInput
                         value={draft.bgCardHover}
-                        placeholder="#313244"
+                        placeholder={themeCopy.background.fields.bgCardHover.placeholder}
                         onChange={(val) => presetController.updateDraft('bgCardHover', val)}
                     />
                 </FormFieldView>
 
-                <FormFieldView label="输入框背景" width="w-240" dirty={dirtyFields.has('bgInput')}>
+                <FormFieldView
+                    label={themeCopy.background.fields.bgInput.label}
+                    width="w-240"
+                    dirty={dirtyFields.has('bgInput')}
+                >
                     <ColorPickerInput
                         value={draft.bgInput}
-                        placeholder="#161622"
+                        placeholder={themeCopy.background.fields.bgInput.placeholder}
                         onChange={(val) => presetController.updateDraft('bgInput', val)}
                     />
                 </FormFieldView>
             </CardView>
 
             {/* 4. 边框与文字颜色 */}
-            <CardView title="边框与文字颜色">
+            <CardView
+                title={themeCopy.borderAndText.title}
+                subtitle={themeCopy.borderAndText.subtitle}
+            >
                 <FormFieldView
-                    label="边框颜色"
+                    label={themeCopy.borderAndText.fields.borderColor.label}
                     width="w-240"
                     dirty={dirtyFields.has('borderColor')}
                 >
                     <ColorPickerInput
                         value={draft.borderColor}
-                        placeholder="rgba(205, 214, 244, 0.10)"
+                        placeholder={themeCopy.borderAndText.fields.borderColor.placeholder}
                         onChange={(val) => presetController.updateDraft('borderColor', val)}
                     />
                 </FormFieldView>
 
                 <FormFieldView
-                    label="高亮边框颜色"
-                    tooltip="控件聚焦及可交互元素悬停时的边框高亮颜色"
+                    label={themeCopy.borderAndText.fields.borderHighlight.label}
+                    tooltip={themeCopy.borderAndText.fields.borderHighlight.tooltip}
                     width="w-240"
                     dirty={dirtyFields.has('borderHighlight')}
                 >
                     <ColorPickerInput
                         value={draft.borderHighlight}
-                        placeholder="rgba(203, 166, 247, 0.34)"
+                        placeholder={themeCopy.borderAndText.fields.borderHighlight.placeholder}
                         onChange={(val) => presetController.updateDraft('borderHighlight', val)}
                     />
                 </FormFieldView>
 
                 <FormFieldView
-                    label="正文文字颜色"
+                    label={themeCopy.borderAndText.fields.textPrimary.label}
                     width="w-240"
                     dirty={dirtyFields.has('textPrimary')}
                 >
                     <ColorPickerInput
                         value={draft.textPrimary}
-                        placeholder="#cdd6f4"
+                        placeholder={themeCopy.borderAndText.fields.textPrimary.placeholder}
                         onChange={(val) => presetController.updateDraft('textPrimary', val)}
                     />
                 </FormFieldView>
 
                 <FormFieldView
-                    label="次要文字颜色"
+                    label={themeCopy.borderAndText.fields.textSecondary.label}
                     width="w-240"
                     dirty={dirtyFields.has('textSecondary')}
                 >
                     <ColorPickerInput
                         value={draft.textSecondary}
-                        placeholder="#a6adc8"
+                        placeholder={themeCopy.borderAndText.fields.textSecondary.placeholder}
                         onChange={(val) => presetController.updateDraft('textSecondary', val)}
                     />
                 </FormFieldView>
 
                 <FormFieldView
-                    label="提示文字颜色"
+                    label={themeCopy.borderAndText.fields.textMuted.label}
                     width="w-240"
                     dirty={dirtyFields.has('textMuted')}
                 >
                     <ColorPickerInput
                         value={draft.textMuted}
-                        placeholder="#6c7086"
+                        placeholder={themeCopy.borderAndText.fields.textMuted.placeholder}
                         onChange={(val) => presetController.updateDraft('textMuted', val)}
                     />
                 </FormFieldView>
@@ -237,7 +258,7 @@ export function createThemeTabView(): StatefulSettingsView<ThemeState> {
     const state = new ThemeState();
     return createPreactSettingsView<ThemeState>({
         id: 'theme',
-        title: '主题设置',
+        title: getTabDisplayTitle('theme'),
         className: 'da-tab-pane da-view-theme',
         state,
         render: () => <ThemeTab state={state} />,

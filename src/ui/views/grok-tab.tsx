@@ -18,6 +18,8 @@ import {
     resolveEffectiveCloudModel,
 } from '../composite';
 import { ProviderTabState, CustomBodyJsonController } from '../state';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
@@ -48,18 +50,22 @@ export function GrokTab(props: {
     const invalidFields = presetController.invalidFields.value;
     const capabilities = resolveGrokModelCapabilities(getEffectiveModel(draft));
 
+    const tabCopy = uiCatalog.providers.tabs.grok;
+
     return (
         <ProviderTabLayout
             vm={vm}
+            connectionTitle={tabCopy.connectionTitle}
+            connectionSubtitle={tabCopy.connectionSubtitle}
             showApiKey={true}
-            apiKeyPlaceholder="输入 xAI API Key (Bearer)"
-            urlPlaceholder="https://api.x.ai/v1"
+            apiKeyPlaceholder={tabCopy.apiKeyPlaceholder}
+            urlPlaceholder={tabCopy.urlPlaceholder}
             providerPresets={GROK_PROVIDER_PRESETS}
             showWorkflowManager={false}
             showLoraInPromptManager={false}
             showNegativeInPromptManager={false}
         >
-            <CardView title="生图配置">
+            <CardView title={tabCopy.configCardTitle} subtitle={tabCopy.configCardSubtitle}>
                 <PresetToolbar
                     presets={presetController.toolbarItems.value}
                     activePresetId={presetController.activePresetId.value}
@@ -69,7 +75,7 @@ export function GrokTab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">生图模型</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.model}</span>
                 </div>
 
                 <SchemaFieldsView
@@ -85,7 +91,9 @@ export function GrokTab(props: {
                 {(capabilities.supportsAspectRatio || capabilities.supportsResolution) && (
                     <>
                         <div className="da-section-banner">
-                            <span className="da-section-banner__title">原生图像参数</span>
+                            <span className="da-section-banner__title">
+                                {tabCopy.sections.imageConfig}
+                            </span>
                         </div>
 
                         <SchemaFieldsView
@@ -103,7 +111,7 @@ export function GrokTab(props: {
                 controller={customBodyJson}
                 dirtyFields={dirtyFields}
                 invalidFields={invalidFields}
-                placeholder={'{\n  "user": "st-draw"\n}'}
+                placeholder={tabCopy.customBodyPlaceholder}
             />
         </ProviderTabLayout>
     );
@@ -157,11 +165,13 @@ export function createGrokTabView() {
 
     customBodyJson = new CustomBodyJsonController(vm.presetController);
 
+    const tabCopy = uiCatalog.providers.tabs.grok;
+
     const modelFields = createCloudModelFields({
         defaultBaseModel: 'grok-imagine-image',
         getModelOptions: () => vm.effectiveModelOptions.value,
-        customModelPlaceholder: '可选填写模型 ID（如 grok-imagine-image-pro）',
-        customModelTooltip: '若填写，将覆盖上方下拉选择并直接使用该模型名称发起请求。',
+        customModelPlaceholder: tabCopy.customModelPlaceholder,
+        customModelTooltip: tabCopy.customModelTooltip,
         getPromptPresetOptions: () => vm.promptPresetOptions.value,
     });
 
@@ -169,7 +179,7 @@ export function createGrokTabView() {
 
     return createProviderTabView({
         id: 'grok',
-        title: 'xAI Grok',
+        title: getTabDisplayTitle('grok'),
         className: 'da-tab-pane da-view-grok',
         vm,
         customBodyJson,

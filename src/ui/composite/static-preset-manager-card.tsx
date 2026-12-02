@@ -20,6 +20,9 @@ import { logger } from '../../util/logger';
 import { ICONS } from '../components/icons';
 import { Toast } from '../feedback/toast';
 import { ButtonControl } from '../framework/controls';
+import { uiCatalog } from '../../config/ui-catalog';
+
+const STATIC_CARD_UI = uiCatalog.promptsAndMaterials.presetsTab.staticCard;
 
 export interface StaticPresetManagerCardProps {
     /** 卡片标题 */
@@ -151,17 +154,17 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
         <div className={rootClass}>
             <div className="da-sync-card__header">
                 <div className="da-sync-card__title-wrap">
-                    <div className="da-sync-card__title">{props.title || '内置预设库'}</div>
-                    <div className="da-sync-card__desc">
-                        按分类载入或卸载内置预设；卸载仅移除对应条目，不影响你自建的预设。
+                    <div className="da-sync-card__title">
+                        {props.title || STATIC_CARD_UI.defaultTitle}
                     </div>
+                    <div className="da-sync-card__desc">{STATIC_CARD_UI.subtitle}</div>
                 </div>
                 <span className={badgeClass}>{badgeText}</span>
             </div>
 
             <div className="da-sync-card__actions da-static-preset-toolbar">
                 <ButtonControl
-                    label="全部载入"
+                    label={STATIC_CARD_UI.loadAllBtn}
                     variant="primary"
                     size="sm"
                     disabled={disabled || !hasUnloaded}
@@ -173,7 +176,7 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
                     }}
                 />
                 <ButtonControl
-                    label="全部卸载"
+                    label={STATIC_CARD_UI.unloadAllBtn}
                     variant="danger"
                     size="sm"
                     disabled={disabled || !hasLoaded}
@@ -185,7 +188,7 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
                     }}
                 />
                 <ButtonControl
-                    label="刷新"
+                    label={STATIC_CARD_UI.refreshBtn}
                     variant="ghost"
                     size="sm"
                     disabled={disabled}

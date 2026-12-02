@@ -25,6 +25,7 @@ import {
 } from './preset-toolbar';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { settingsStore } from '../../store/settings-store';
 import {
     analyzeAndReplaceWorkflowVariables,
@@ -88,12 +89,13 @@ function openWorkflowFormatModal(
     onClosed?: () => void
 ): { dispose: () => void } {
     const analysis = analyzeAndReplaceWorkflowVariables(rawJson);
+    const modalCopy = uiCatalog.providers.shared.workflowCard.formatModal;
     let ctrl: ModalShellController | null = null;
 
     return mountModalPortal((portal) => (
         <ModalShell
             id="workflow-format-modal"
-            title="工作流变量分析与格式化诊断"
+            title={modalCopy.title}
             size="lg"
             backdropClassName="da-workflow-format-backdrop"
             panelClassName="da-workflow-format-modal"
@@ -108,14 +110,14 @@ function openWorkflowFormatModal(
             footerRight={
                 <>
                     <ButtonControl
-                        label="取消"
+                        label={modalCopy.cancelBtn}
                         variant="secondary"
                         size="sm"
                         onClick={() => void ctrl?.requestClose()}
                     />
                     {onOpenBlueprint && (
                         <ButtonControl
-                            label="打开蓝图手动配置"
+                            label={modalCopy.blueprintBtn}
                             variant="secondary"
                             size="sm"
                             onClick={() => {
@@ -126,7 +128,7 @@ function openWorkflowFormatModal(
                         />
                     )}
                     <ButtonControl
-                        label="应用变量替换"
+                        label={modalCopy.applyBtn}
                         variant="primary"
                         size="sm"
                         disabled={!analysis.success}
@@ -140,7 +142,9 @@ function openWorkflowFormatModal(
             }
         >
             {!analysis.success ? (
-                <div className="da-workflow-format-error">{analysis.error || '解析失败'}</div>
+                <div className="da-workflow-format-error">
+                    {analysis.error || modalCopy.parseErrorFallback}
+                </div>
             ) : (
                 <>
                     <div className="da-workflow-format-summary">
@@ -156,14 +160,20 @@ function openWorkflowFormatModal(
                                     : 'da-workflow-status-badge--unmatched'
                             }`}
                         >
-                            {analysis.unmatched.length === 0 ? '全部匹配' : '部分未匹配'}
+                            {analysis.unmatched.length === 0
+                                ? modalCopy.matchedBadge
+                                : modalCopy.unmatchedBadge}
                         </span>
                     </div>
 
                     {analysis.replaced.length > 0 && (
                         <div className="da-workflow-format-section">
                             <div className="da-workflow-format-section-title da-workflow-format-section-title--success">
-                                <span>已成功自动匹配替换 ({analysis.replaced.length})</span>
+                                <span>
+                                    {formatUiText(modalCopy.replacedSectionTitleTemplate, {
+                                        count: analysis.replaced.length,
+                                    })}
+                                </span>
                             </div>
                             <div className="da-workflow-var-list">
                                 {analysis.replaced.map((r, idx) => (
@@ -190,7 +200,11 @@ function openWorkflowFormatModal(
                     {analysis.unmatched.length > 0 && (
                         <div className="da-workflow-format-section">
                             <div className="da-workflow-format-section-title da-workflow-format-section-title--warning">
-                                <span>未自动匹配到的变量 ({analysis.unmatched.length})</span>
+                                <span>
+                                    {formatUiText(modalCopy.unmatchedSectionTitleTemplate, {
+                                        count: analysis.unmatched.length,
+                                    })}
+                                </span>
                             </div>
                             <div className="da-workflow-var-list">
                                 {analysis.unmatched.map((u, idx) => (
@@ -438,8 +452,10 @@ export function WorkflowCard(props: WorkflowCardProps): VNode {
         .filter(Boolean)
         .join(' ');
 
+    const wfCopy = uiCatalog.providers.shared.workflowCard;
+
     return (
-        <CardView title="ComfyUI 工作流设置" className={cardClasses}>
+        <CardView title={wfCopy.title} subtitle={wfCopy.subtitle} className={cardClasses}>
             <PresetToolbar
                 presets={toolbarItems}
                 activePresetId={resolvedActiveId}
@@ -449,11 +465,11 @@ export function WorkflowCard(props: WorkflowCardProps): VNode {
             />
 
             <div className="da-workflow-card__actions-bar">
-                <div className="da-workflow-card__actions-title">工作流 JSON 定义</div>
+                <div className="da-workflow-card__actions-title">{wfCopy.jsonSectionTitle}</div>
                 <div className="da-workflow-card__actions-btns">
                     <ButtonControl
-                        label="格式化变量"
-                        tooltip="自动识别工作流节点并替换为标准参数占位符（模型、提示词、尺寸、步数、CFG 与种子等）"
+                        label={wfCopy.formatButtonLabel}
+                        tooltip={wfCopy.formatButtonTooltip}
                         variant="secondary"
                         size="sm"
                         onClick={() => {
@@ -474,8 +490,8 @@ export function WorkflowCard(props: WorkflowCardProps): VNode {
                         }}
                     />
                     <ButtonControl
-                        label="打开蓝图"
-                        tooltip="查看详细工作流蓝图或在线编辑"
+                        label={wfCopy.blueprintButtonLabel}
+                        tooltip={wfCopy.blueprintButtonTooltip}
                         variant="secondary"
                         size="sm"
                         onClick={() => {
@@ -490,7 +506,7 @@ export function WorkflowCard(props: WorkflowCardProps): VNode {
                     className={`da-textarea da-workflow-json-editor${invalidTitle ? ' is-invalid' : ''}`}
                     rows={8}
                     title={invalidTitle}
-                    placeholder={'{\n  "3": {\n    "class_type": "KSampler",\n    "inputs": { "seed": "%seed%", "steps": "%steps%" }\n  }\n}'}
+                    placeholder={wfCopy.jsonPlaceholder}
                     value={currentJson}
                     onInput={(e) => {
                         commitJson((e.currentTarget as HTMLTextAreaElement).value);
@@ -508,7 +524,11 @@ export function WorkflowCard(props: WorkflowCardProps): VNode {
                 />
                 <div className="da-workflow-weilin-notice__body">
                     <span className="da-workflow-weilin-notice__text">
-                        检测到当前工作流包含 <strong>WeiLin 节点</strong>：如需使用触发词权重或 WeiLin 词库等更精细的 LoRA 控制，请确认已在 ComfyUI Manager 搜索安装 <strong>ComfyUI-WeiLin</strong>（WeiLin-Comfyui-Tools）插件，生图时会自动将 LoRA 按 &lt;wlr:...&gt; 语法传给该节点；切换为原生工作流则无需安装任何第三方插件。
+                        {wfCopy.weilinNoticePrefix}
+                        <strong>{wfCopy.weilinNoticeNodeLabel}</strong>
+                        {wfCopy.weilinNoticeMiddle}
+                        <strong>{wfCopy.weilinNoticePluginLabel}</strong>
+                        {wfCopy.weilinNoticeSuffix}
                     </span>
                     <button
                         type="button"

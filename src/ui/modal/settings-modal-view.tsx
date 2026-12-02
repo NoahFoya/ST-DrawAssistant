@@ -11,7 +11,13 @@
 import type { VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { EXTENSION_TITLE, EXTENSION_VERSION } from '../../config/constants';
-import { PROVIDER_SELECT_OPTIONS } from '../../domain';
+import {
+    SETTINGS_NORMAL_TAB_DEFS,
+    SETTINGS_PROVIDER_TAB_DEFS,
+    getTabDisplayTitle,
+    type NormalSettingsNavItem,
+} from '../../config/tab-descriptors';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import type { ProviderType } from '@types';
 import { ICONS, renderIcon } from '../components/icons';
 import { bindBackdropDismiss } from '../framework/overlay-stack';
@@ -19,32 +25,11 @@ import { isCompactMobileViewport, scrollChildIntoHorizontalCenter } from '../lay
 import type { SettingsHealthStatusSnapshot, SettingsThemeSelectorState } from '../state/settings-health-monitor';
 import type { UIComponent } from '../types';
 
-export interface SettingsNormalTabDef {
-    readonly id: string;
-    readonly title: string;
-    readonly isDivider?: boolean;
-    readonly disabled?: boolean;
-}
+export type SettingsNormalTabDef = NormalSettingsNavItem;
 
-export const SETTINGS_PROVIDER_DEFINITIONS = PROVIDER_SELECT_OPTIONS.map((item) => ({
-    id: item.value as ProviderType,
-    name: item.label,
-}));
+export const SETTINGS_PROVIDER_DEFINITIONS = SETTINGS_PROVIDER_TAB_DEFS;
 
-export const SETTINGS_NORMAL_TABS: readonly SettingsNormalTabDef[] = [
-    { id: 'general', title: '插件设置' },
-    { id: 'prompts', title: '提示词' },
-    { id: 'materials', title: '素材管理' },
-    { id: 'lexicon', title: '词库' },
-    { id: 'presets', title: '预设管理' },
-    { id: 'divider-1', title: '', isDivider: true },
-    { id: 'gallery', title: '本地图库' },
-    { id: 'theme', title: '主题设置' },
-    { id: 'fab', title: '悬浮球' },
-    { id: 'divider-2', title: '', isDivider: true },
-    { id: 'logs', title: '日志与统计' },
-    { id: 'about', title: '关于' },
-];
+export const SETTINGS_NORMAL_TABS: readonly SettingsNormalTabDef[] = SETTINGS_NORMAL_TAB_DEFS;
 
 export interface SettingsModalViewProps {
     readonly activeTabId: string;
@@ -142,14 +127,16 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
         }
     }, [props.activeTabId, props.activeProviderType, props.isServiceExpanded, props.isCompactMobile]);
 
-    const brandPrefix = 'ST-DrawAssistant ';
+    const shellCopy = uiCatalog.settingsShell;
+    const brandPrefix = shellCopy.brandPrefix;
     const hasBrandPrefix = EXTENSION_TITLE.startsWith(brandPrefix);
-    const versionText = props.hasUpdate
-        ? `v${EXTENSION_VERSION} · 可更新`
-        : `v${EXTENSION_VERSION}`;
+    const versionText = formatUiText(
+        props.hasUpdate ? shellCopy.versionUpdateBadgeText : shellCopy.versionBadgeText,
+        { version: EXTENSION_VERSION }
+    );
     const versionTitle = props.hasUpdate
-        ? '检测到新版本，点击前往「关于」查看并更新'
-        : '点击查看关于与诊断信息';
+        ? shellCopy.versionUpdateTitle
+        : shellCopy.versionTitle;
 
     const subProviders = SETTINGS_PROVIDER_DEFINITIONS.filter(
         (prov) => prov.id !== props.activeProviderType
@@ -237,7 +224,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                                 className={`da-quick-theme-select${
                                     props.themeState.isDangling ? ' is-invalid' : ''
                                 }`}
-                                aria-label="快捷切换界面主题"
+                                aria-label={shellCopy.themeSelectAriaLabel}
                                 title={props.themeState.title}
                                 disabled={props.themeState.disabled}
                                 value={props.themeState.value}
@@ -261,15 +248,15 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                         <button
                             type="button"
                             className="da-modal-help-btn"
-                            aria-label="打开使用引导"
-                            title="查看功能说明与使用引导"
+                            aria-label={shellCopy.helpAriaLabel}
+                            title={shellCopy.helpTitle}
                             onClick={props.onOpenGuide}
                             dangerouslySetInnerHTML={{ __html: renderIcon('help', 15) }}
                         />
                         <button
                             type="button"
                             className="da-modal-close-btn"
-                            aria-label="关闭设置面板"
+                            aria-label={shellCopy.closeAriaLabel}
                             onClick={props.onRequestClose}
                             dangerouslySetInnerHTML={{ __html: renderIcon('close', 16) }}
                         />
@@ -277,7 +264,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                 </div>
 
                 <div className="da-modal-body">
-                    <nav ref={sidebarRef} className="da-sidebar-tabs" aria-label="设置选项卡导航">
+                    <nav ref={sidebarRef} className="da-sidebar-tabs" aria-label={shellCopy.navAriaLabel}>
                         <button
                             type="button"
                             data-tab-id="general"
@@ -286,7 +273,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                             }`}
                             onClick={() => props.onSwitchTab('general')}
                         >
-                            <span className="da-sidebar-item__label">插件设置</span>
+                            <span className="da-sidebar-item__label">{getTabDisplayTitle('general')}</span>
                         </button>
 
                         <div
@@ -321,7 +308,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                                     props.isServiceExpanded ? ' is-expanded' : ''
                                 }`}
                                 aria-expanded={props.isServiceExpanded ? 'true' : 'false'}
-                                aria-label="展开或收起生图服务抽屉"
+                                aria-label={shellCopy.providerToggleAriaLabel}
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     props.onToggleServiceExpanded();
@@ -352,7 +339,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                                     type="button"
                                     data-tab-id={item.id}
                                     aria-disabled={item.disabled ? 'true' : undefined}
-                                    title={item.disabled ? '功能规划中' : undefined}
+                                    title={item.disabled ? shellCopy.disabledTabTitle : undefined}
                                     className={`da-sidebar-item${
                                         item.disabled ? ' da-sidebar-item--disabled' : ''
                                     }${isActive ? ' da-sidebar-item--active' : ''}`}

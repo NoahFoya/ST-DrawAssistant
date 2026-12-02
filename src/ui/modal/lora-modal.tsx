@@ -26,6 +26,9 @@ import {
 import { DEFAULT_LORA_WEIGHTS } from '../../domain/lora/lora-syntax';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
+import { uiCatalog } from '../../config/ui-catalog';
+
+const LORA_MODAL_UI = uiCatalog.modals.lora;
 
 function normalizeLoraSnapshot(items: readonly LoraEntryItem[]): string {
     return JSON.stringify(
@@ -131,15 +134,15 @@ function LoraModalView(props: {
     return (
         <ModalShell
             id="lora-modal"
-            title={<span className="da-lora-modal-title">LoRA 模型与权重配置</span>}
-            subtitle="从已同步的服务端模型列表中输入关键词联想选择并添加，关闭单条开关可停用该模型"
+            title={<span className="da-lora-modal-title">{LORA_MODAL_UI.title}</span>}
+            subtitle={LORA_MODAL_UI.subtitle}
             size="md"
             backdropClassName="da-lora-modal-backdrop"
             panelClassName="da-lora-modal-panel"
             headerClassName="da-lora-modal-header"
             bodyClassName="da-lora-modal-body"
             footerClassName="da-lora-modal-footer"
-            ariaLabel="LoRA 模型与权重配置"
+            ariaLabel={LORA_MODAL_UI.title}
             controllerRef={modalCtrlRef}
             onBeforeClose={handleBeforeClose}
             onClose={onCancelClose}
@@ -147,7 +150,7 @@ function LoraModalView(props: {
                 <ButtonControl
                     variant="ghost"
                     size="sm"
-                    label="清空列表"
+                    label={LORA_MODAL_UI.clearBtn}
                     className={items.length === 0 ? 'da-hidden' : ''}
                     onClick={() => setItems([])}
                 />
@@ -157,13 +160,13 @@ function LoraModalView(props: {
                     <ButtonControl
                         variant="secondary"
                         size="sm"
-                        label="取消"
+                        label={LORA_MODAL_UI.cancelBtn}
                         onClick={() => void modalCtrlRef.current?.requestClose()}
                     />
                     <ButtonControl
                         variant="primary"
                         size="sm"
-                        label="应用配置"
+                        label={LORA_MODAL_UI.applyBtn}
                         onClick={() => {
                             handleSave();
                         }}

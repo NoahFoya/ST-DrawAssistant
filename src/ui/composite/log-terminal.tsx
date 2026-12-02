@@ -13,6 +13,7 @@ import type { VNode } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { copyTextToClipboard } from '../../util/browser-io';
 import { logger as globalLogger, type LogEntry, type LogLevel, type Logger } from '../../util/logger';
+import { uiCatalog } from '../../config/ui-catalog';
 import { ButtonControl, SelectControl, TextInputControl } from '../framework/controls';
 
 /** 终端日志过滤模式 */
@@ -50,10 +51,12 @@ export interface LogTerminalProps {
     className?: string;
 }
 
+const logTerminalCopy = uiCatalog.workspaceTools.logTerminal;
+
 const FILTER_OPTIONS = [
-    { value: 'all', label: '全部日志' },
-    { value: 'error_warn', label: '仅看错误与警告' },
-    { value: 'debug', label: '仅看调试信息' },
+    { value: 'all', label: logTerminalCopy.filterOptions.all },
+    { value: 'error_warn', label: logTerminalCopy.filterOptions.error_warn },
+    { value: 'debug', label: logTerminalCopy.filterOptions.debug },
 ];
 
 /** 将日志附加详情（支持 Error / HttpError 实例、单元素数组解包与嵌套对象）格式化为可读文本 */
@@ -279,19 +282,19 @@ export function LogTerminal(props: LogTerminalProps): VNode {
                 />
                 <TextInputControl
                     value={searchKeyword}
-                    placeholder="搜索日志..."
+                    placeholder={logTerminalCopy.searchPlaceholder}
                     clearable={true}
                     debounceMs={150}
                     onChange={(val) => setSearchKeyword(val)}
                 />
                 <div className="da-terminal-toolbar-actions">
                     <ButtonControl
-                        label="复制全部"
+                        label={logTerminalCopy.copyAllBtn}
                         variant="ghost"
                         onClick={() => void handleCopyAll()}
                     />
                     <ButtonControl
-                        label="清空"
+                        label={logTerminalCopy.clearBtn}
                         variant="ghost"
                         onClick={() => {
                             for (const t of copyTimersRef.current.values()) {
@@ -353,7 +356,7 @@ export function LogTerminal(props: LogTerminalProps): VNode {
                                     <button
                                         type="button"
                                         className={copyClass}
-                                        title="复制此条日志"
+                                        title={logTerminalCopy.copyItemTitle}
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             void handleCopyItem(item);
@@ -365,7 +368,7 @@ export function LogTerminal(props: LogTerminalProps): VNode {
                                         <button
                                             type="button"
                                             className="da-log-action-btn da-log-expand-btn"
-                                            title="展开/收起详情"
+                                            title={logTerminalCopy.toggleDetailsTitle}
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 setExpandedIds((prev) => {
@@ -399,7 +402,7 @@ export function LogTerminal(props: LogTerminalProps): VNode {
                     className="da-log-empty-tip"
                     style={{ display: filteredEntries.length > 0 ? 'none' : 'block' }}
                 >
-                    暂无匹配的日志记录
+                    {logTerminalCopy.emptyText}
                 </div>
             </div>
         </div>

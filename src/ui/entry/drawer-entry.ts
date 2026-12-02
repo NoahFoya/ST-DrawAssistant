@@ -10,6 +10,7 @@
 import { h } from 'preact';
 import type { Disposable } from '../types';
 import { EXTENSION_TITLE } from '../../config/constants';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
 import { SwitchControl } from '../framework/controls';
@@ -66,7 +67,9 @@ export class DrawerEntry implements Disposable {
         item.className = 'list-group-item flex-container flexGap5 interactable';
         item.tabIndex = 0;
         item.setAttribute('role', 'listitem');
-        item.title = `打开 ${EXTENSION_TITLE} 设置面板`;
+        item.title = formatUiText(uiCatalog.drawer.openSettingsTitleTemplate, {
+            title: EXTENSION_TITLE,
+        });
 
         const icon = document.createElement('div');
         icon.className = 'fa-solid fa-palette extensionsMenuExtensionButton';
@@ -137,10 +140,12 @@ export class DrawerEntry implements Disposable {
         }
         this.switchSlots.length = 0;
 
+        const drawerCopy = uiCatalog.drawer;
+
         // 3.1 启用插件开关行
         const enabledRow = this.createToggleRow(
-            '启用绘画助手',
-            '控制扩展核心调度、楼层提取与提示词注入处理流程',
+            drawerCopy.enabledTitle,
+            drawerCopy.enabledDesc,
             () => Boolean(settingsStore.getSettings().enabled),
             (checked) => {
                 settingsStore.update({ enabled: checked });
@@ -149,8 +154,8 @@ export class DrawerEntry implements Disposable {
 
         // 3.2 悬浮球显隐开关行
         const fabRow = this.createToggleRow(
-            '显示常驻悬浮球',
-            '在酒馆主视窗右下角显示快捷唤起入口',
+            drawerCopy.fabVisibleTitle,
+            drawerCopy.fabVisibleDesc,
             () => settingsStore.getSettings().ui?.fab?.visible !== false,
             (checked) => {
                 const latest = settingsStore.getSettings();
@@ -169,7 +174,7 @@ export class DrawerEntry implements Disposable {
         // 3.3 主操作按钮 (酒馆原生 .menu_button)
         const openBtn = document.createElement('div');
         openBtn.className = 'menu_button interactable';
-        openBtn.innerHTML = '<i class="fa-solid fa-sliders"></i> 打开绘画助手设置面板';
+        openBtn.innerHTML = `<i class="fa-solid fa-sliders"></i> ${drawerCopy.openButtonText}`;
         openBtn.onclick = () => {
             this.triggerOpen();
         };
@@ -177,11 +182,11 @@ export class DrawerEntry implements Disposable {
         // 3.4 辅助操作按钮 (酒馆原生 .menu_button)
         const resetFabBtn = document.createElement('div');
         resetFabBtn.className = 'menu_button interactable da-drawer-sub-btn';
-        resetFabBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> 复位悬浮球位置';
-        resetFabBtn.title = '将悬浮球坐标重置为右下角默认初始位置';
+        resetFabBtn.innerHTML = `<i class="fa-solid fa-arrows-rotate"></i> ${drawerCopy.resetFabButtonText}`;
+        resetFabBtn.title = drawerCopy.resetFabTitle;
         resetFabBtn.onclick = () => {
             eventBus.emit('ui:reset-fab-position');
-            Toast.info('已将悬浮球复位至右下角初始位置');
+            Toast.info(drawerCopy.resetFabToast);
         };
 
         contentInner.appendChild(enabledRow);

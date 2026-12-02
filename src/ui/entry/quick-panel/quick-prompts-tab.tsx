@@ -4,6 +4,7 @@
 
 import type { VNode } from 'preact';
 import type { ActivationTriggerMode, PromptChannelPresetData } from '@types';
+import { uiCatalog } from '../../../config/ui-catalog';
 import { PROMPT_CHANNELS } from '../../state/prompts-state';
 import {
     SwitchControl,
@@ -25,10 +26,11 @@ export function QuickPromptsTab(props: QuickPromptsTabProps): VNode {
         material: { enabled: false, activePresetId: '', hideWhenEmpty: true },
     };
     const expandedMap = state.expandedPromptChannels.value;
+    const quickCopy = uiCatalog.promptsAndMaterials.promptsTab.quick;
 
     return (
         <div className="da-fqp-tab-content" data-tab="prompts">
-            <QuickSection title="提示词通道启用">
+            <QuickSection title={quickCopy.channelsSectionTitle}>
                 {PROMPT_CHANNELS.map((ch) => {
                     const chCfg = inj[ch.id];
                     const isEnabled = Boolean(chCfg?.enabled);
@@ -67,7 +69,7 @@ export function QuickPromptsTab(props: QuickPromptsTabProps): VNode {
                                         disabled={list.length === 0}
                                         options={
                                             list.length === 0
-                                                ? [{ label: '暂无预设', value: '' }]
+                                                ? [{ label: quickCopy.noPresetsOption, value: '' }]
                                                 : list.map((p) => ({
                                                       label: p.name,
                                                       value: p.id,
@@ -91,7 +93,7 @@ export function QuickPromptsTab(props: QuickPromptsTabProps): VNode {
                     );
                 })}
 
-                <QuickFormRow label="无有效素材时，跳过素材注入">
+                <QuickFormRow label={quickCopy.hideWhenEmptyLabel}>
                     <SwitchControl
                         value={inj.material?.hideWhenEmpty !== false}
                         onChange={(val) =>
@@ -101,7 +103,10 @@ export function QuickPromptsTab(props: QuickPromptsTabProps): VNode {
                 </QuickFormRow>
             </QuickSection>
 
-            <QuickSection title="通道词条控制" hint="点击通道栏展开或折叠">
+            <QuickSection
+                title={quickCopy.entriesSectionTitle}
+                hint={quickCopy.entriesSectionHint}
+            >
                 {PROMPT_CHANNELS.map((ch) => {
                     const categoryKey = ch.category as
                         | 'prompt_story'
@@ -138,7 +143,8 @@ export function QuickPromptsTab(props: QuickPromptsTabProps): VNode {
                                 }}
                             >
                                 <span className="da-fqp-collapse__title">
-                                    {ch.label} · {activePreset?.name || '未选择'}
+                                    {ch.label} ·{' '}
+                                    {activePreset?.name || quickCopy.unselectedPresetFallback}
                                 </span>
                                 <span className="da-fqp-collapse__meta">
                                     {enabledCount}/{entries.length}{' '}
@@ -148,7 +154,9 @@ export function QuickPromptsTab(props: QuickPromptsTabProps): VNode {
                             {isExpanded && (
                                 <div className="da-fqp-collapse__body">
                                     {entries.length === 0 ? (
-                                        <div className="da-fqp-empty">当前预设暂无词条</div>
+                                        <div className="da-fqp-empty">
+                                            {quickCopy.emptyEntriesText}
+                                        </div>
                                     ) : (
                                         entries.map((entry) => (
                                             <div
@@ -182,11 +190,11 @@ export function QuickPromptsTab(props: QuickPromptsTabProps): VNode {
                                                         }
                                                         options={[
                                                             {
-                                                                label: '常驻',
+                                                                label: quickCopy.triggerModeOptions.always,
                                                                 value: 'always',
                                                             },
                                                             {
-                                                                label: '关键词',
+                                                                label: quickCopy.triggerModeOptions.keyword,
                                                                 value: 'keyword',
                                                             },
                                                         ]}

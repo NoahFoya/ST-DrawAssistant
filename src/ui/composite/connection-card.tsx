@@ -27,6 +27,7 @@ import {
     showConnectionDiagnosticsModal,
 } from '../feedback/error-feedback';
 import { Toast } from '../feedback/toast';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { eventBus } from '../../util/event-bus';
 
 /** 服务商预设模板定义 */
@@ -112,9 +113,11 @@ interface ConnectionStatusState {
     suggestedUrl: string | null;
 }
 
+const connCopy = uiCatalog.providers.shared.connectionCard;
+
 const IDLE_STATUS: ConnectionStatusState = {
     variant: 'neutral',
-    text: '未检测',
+    text: connCopy.idleBadgeText,
     clickable: false,
     errorDetails: null,
     suggestedUrl: null,
@@ -129,7 +132,7 @@ function buildPresetOptions(presets?: ProviderPreset[]): SelectOption[] {
         label: p.label,
     }));
     if (!list.some((p) => p.value === 'custom')) {
-        list.push({ value: 'custom', label: '自定义服务' });
+        list.push({ value: 'custom', label: connCopy.customServiceOptionLabel });
     }
     return list;
 }
@@ -266,8 +269,8 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
     ) => {
         setStatusState({
             variant: 'danger',
-            text: '连接失败',
-            title: '点击查看排查指引与详细错误',
+            text: connCopy.failedBadgeText,
+            title: connCopy.failedBadgeTitle,
             clickable: true,
             errorDetails: { url: targetUrl, message: rawMessage },
             suggestedUrl: null,
@@ -296,7 +299,7 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
 
         setStatusState({
             variant: 'info',
-            text: '检测中...',
+            text: connCopy.checkingBadgeText,
             clickable: false,
             errorDetails: null,
             suggestedUrl: null,
@@ -312,7 +315,7 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
                 const latencyText = result.latencyMs !== undefined ? ` (${result.latencyMs}ms)` : '';
                 setStatusState({
                     variant: 'success',
-                    text: `已连接${latencyText}`,
+                    text: `${connCopy.connectedBadgeText}${latencyText}`,
                     title: result.message || undefined,
                     clickable: false,
                     errorDetails: null,
@@ -320,10 +323,12 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
                 });
                 emitHealthUpdate(result);
             } else if (result.suggestedUrl) {
-                const rawMsg = result.message || `检测到可用地址: ${result.suggestedUrl}`;
+                const rawMsg =
+                    result.message ||
+                    formatUiText(connCopy.suggestionTextTemplate, { url: result.suggestedUrl });
                 setStatusState({
                     variant: 'warning',
-                    text: '地址需补全',
+                    text: connCopy.needCompleteBadgeText,
                     title: rawMsg,
                     clickable: true,
                     errorDetails: { url: snapshot.serverUrl, message: rawMsg },
@@ -462,7 +467,7 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
 
     const actionButtonNode = (
         <ButtonControl
-            label={hasAssetSync ? '测试连接/同步模型' : '测试连接'}
+            label={hasAssetSync ? connCopy.syncButtonLabel : connCopy.testButtonLabel}
             variant="primary"
             size="sm"
             loading={isTesting}
@@ -475,8 +480,8 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
 
     return (
         <CardView
-            title={props.title ?? '服务连接'}
-            subtitle={props.subtitle}
+            title={props.title ?? connCopy.defaultTitle}
+            subtitle={props.subtitle ?? connCopy.defaultSubtitle}
             dirty={props.dirty}
             className={cardClasses}
             titleBadges={badgeNode}
@@ -484,8 +489,8 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
         >
             {presetOptions.length > 0 && (
                 <FormFieldView
-                    label={props.presetLabel ?? '服务商'}
-                    tooltip={props.presetTooltip ?? '选择云端生图服务商或自定义服务地址'}
+                    label={props.presetLabel ?? connCopy.fields.servicePreset.label}
+                    tooltip={props.presetTooltip ?? connCopy.fields.servicePreset.tooltip}
                 >
                     <SelectControl
                         value={localData.activePresetId ?? presetOptions[0]?.value ?? ''}
@@ -520,15 +525,15 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
             )}
 
             <FormFieldView
-                label="服务地址"
-                tooltip="生图后端的 HTTP/WebSocket 基础地址。本地部署时通常为 http://127.0.0.1:端口；若跨设备访问需配置局域网地址、端口映射或公网 IP。"
+                label={connCopy.fields.serverUrl.label}
+                tooltip={connCopy.fields.serverUrl.tooltip}
                 hidden={isUrlHidden}
                 dirty={props.dirty}
                 className={isUrlHidden ? 'da-hidden' : undefined}
             >
                 <TextInputControl
                     value={localData.serverUrl}
-                    placeholder={props.urlPlaceholder ?? 'http://127.0.0.1:8188'}
+                    placeholder={props.urlPlaceholder ?? connCopy.defaultUrlPlaceholder}
                     clearable={true}
                     dirty={props.dirty}
                     onChange={(val) => {
@@ -545,10 +550,14 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
                     className="da-connection-suggestion__text"
                     title={statusState.suggestedUrl || undefined}
                 >
-                    {statusState.suggestedUrl ? `检测到可用地址: ${statusState.suggestedUrl}` : ''}
+                    {statusState.suggestedUrl
+                        ? formatUiText(connCopy.suggestionTextTemplate, {
+                              url: statusState.suggestedUrl,
+                          })
+                        : ''}
                 </span>
                 <ButtonControl
-                    label="应用"
+                    label={connCopy.suggestionApplyLabel}
                     variant="primary"
                     size="sm"
                     className="da-connection-suggestion__btn"
@@ -558,16 +567,13 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
 
             {props.showApiKey && (
                 <FormFieldView
-                    label="API Key"
-                    tooltip={
-                        props.apiKeyTooltip ??
-                        '访问受保护云端接口所需的认证凭证（如 Bearer Token / API Key）。在向后端发送请求时自动附加在 Authorization 请求头中。'
-                    }
+                    label={connCopy.fields.apiKey.label}
+                    tooltip={props.apiKeyTooltip ?? connCopy.fields.apiKey.tooltip}
                     dirty={props.dirty}
                 >
                     <TextInputControl
                         value={localData.apiKey ?? ''}
-                        placeholder={props.apiKeyPlaceholder ?? '输入 API Key 或访问令牌'}
+                        placeholder={props.apiKeyPlaceholder ?? connCopy.fields.apiKey.placeholder}
                         type="password"
                         clearable={true}
                         onChange={(val) => {

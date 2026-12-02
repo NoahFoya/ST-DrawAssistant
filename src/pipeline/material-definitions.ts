@@ -910,55 +910,15 @@ export type MaterialPartLayerViewMode = 'all' | 'common' | CharacterPartState | 
 /** 单状态图层（非 all） */
 export type MaterialPartSingleLayerKey = Exclude<MaterialPartLayerViewMode, 'all'>;
 
-/** 角色/服装「绘画标签」与「触发词」统一帮助说明（全编辑入口共享单一事实源） */
-export const CHARACTER_PAINT_TAGS_TOOLTIP = [
-    '如何理解与维护角色「绘画标签」：',
-    '1. 组标题右侧状态栏：可在「全部｜基础｜遮蔽｜暴露｜全裸」之间按分组切换编辑，各自独立、互不丢失内容。',
-    '2. 「全部」视图：显示底层完整语法「基础|[状态]补充词」（如 medium_breasts|[exposed]cleavage|[nude]areolae），用于整体检查、批量粘贴或核对导入文本。',
-    '3. 「基础」分层：填写全状态通用的固有外貌与身体基线（如发色、瞳色、胸围尺寸），展开任何状态宏时都会先读取此处。',
-    '4. 「遮蔽 / 暴露 / 全裸」状态层：只需补充该状态下新显露或变化的细节，不必重复抄写基础层；其中「遮蔽」表示穿衣遮挡后的纯身体部位（不含衣服词条）。在单状态分页直接输入英文逗号分隔标签，请勿手写 | 或 [状态] 前缀。',
-    '5. 调用与改错说明：对话使用 $角色名-宏名-状态$ 时，系统自动合并「基础 + 目标状态」去重出图；若语法有误，文本框会红框提醒并拦截保存/导入，切回「全部」修正或补充对应内容即可。',
-].join('\n');
-
-export const OUTFIT_PAINT_TAGS_TOOLTIP = [
-    '如何理解与维护服装「绘画标签」：',
-    '1. 组标题右侧状态栏：可在「全部｜基础｜完好｜凌乱」之间按分组切换编辑，互不覆盖。',
-    '2. 「全部」视图：显示底层完整语法「基础|[状态]补充词」（如 white_shirt|[intact]tucked_in|[disheveled]open_shirt），适合整体核对与粘贴编辑。',
-    '3. 「基础」分层：填写服装固有款式、剪裁、主色调与材质（如 pleated_skirt, black_thighhighs），所有状态宏都会自动包含本层。',
-    '4. 「完好 / 凌乱」状态层：只需填写穿戴形态差异——「完好」记录扣紧、塞进腰间等规整状态，「凌乱」记录敞开、滑肩、掀裙、褪下等变化标签。在单状态分页直接输入逗号分隔标签，请勿手写 | 或 [状态] 前缀。',
-    '5. 调用与改错说明：对话使用 $服装名-宏名-状态$ 时按「基础 + 对应状态」自动展开；格式报错时会红框标出并阻断保存/导入，按提示修正后即可保存。',
-].join('\n');
-
-export const CHARACTER_TRIGGER_TOOLTIP =
-    '若为动漫、游戏等知名角色，填写绘图模型认识的角色与作品标签（例如 hatsune_miku, vocaloid 或 hayase_yuuka, blue_archive）；原创角色没有模型原生触发词时留空即可，生图将以下方各部位外貌描写的标签为准。填写触发词后，对话中使用无后缀的 $角色名$ 也会直接展开此处触发词以节省 Token。';
-
-export const OUTFIT_TRIGGER_TOOLTIP =
-    '若有成套制服或特定套装的高权重专用标签（例如 school_uniform, serafuku, maid_dress），可填写在此处；日常混搭或自设服饰没有专属触发词时留空即可，生图将以下方各服装部位描写为准。';
-
-/** 角色部位分页状态选项 */
-export const CHARACTER_LAYER_VIEW_OPTIONS: ReadonlyArray<{
-    readonly value: 'all' | 'common' | CharacterPartState;
-    readonly label: string;
-    readonly description: string;
-}> = [
-    { value: 'all', label: '全部', description: '原始多层语法视图（支持 |[状态]tags 分段）' },
-    { value: 'common', label: '基础', description: '所有状态共用的基础外观词条' },
-    { value: 'covered', label: '遮蔽', description: '[covered] 常规穿衣遮蔽状态词条' },
-    { value: 'exposed', label: '暴露', description: '[exposed] 半裸/局部露肤状态词条' },
-    { value: 'nude', label: '全裸', description: '[nude] 无遮挡全裸状态词条' },
-];
-
-/** 服装部位分页状态选项 */
-export const OUTFIT_LAYER_VIEW_OPTIONS: ReadonlyArray<{
-    readonly value: 'all' | 'common' | OutfitPartState;
-    readonly label: string;
-    readonly description: string;
-}> = [
-    { value: 'all', label: '全部', description: '原始多层语法视图（支持 |[状态]tags 分段）' },
-    { value: 'common', label: '基础', description: '所有状态共用的基础服饰词条' },
-    { value: 'intact', label: '完好', description: '[intact] 穿戴整洁完整状态词条' },
-    { value: 'disheveled', label: '凌乱', description: '[disheveled] 凌乱/敞开/半褪状态词条' },
-];
+const MATERIAL_LAYER_DISPLAY_LABELS: Readonly<Record<string, string>> = {
+    all: '全部',
+    common: '基础',
+    covered: '遮蔽',
+    exposed: '暴露',
+    nude: '全裸',
+    intact: '完好',
+    disheveled: '凌乱',
+};
 
 function getValidStatesForKind(kind: MaterialLayerKind): readonly string[] {
     return kind === 'character' ? CHARACTER_PART_STATES : OUTFIT_PART_STATES;
@@ -1051,7 +1011,7 @@ export function validateLayeredPartRawValue(
  * 校验单个分层（基础或特定状态）下的输入框文本是否误写了语法分隔符或状态前缀。
  */
 export function validateSingleLayerPartValue(
-    kind: MaterialLayerKind,
+    _kind: MaterialLayerKind,
     layer: MaterialPartSingleLayerKey,
     rawValue: string
 ): string | null {
@@ -1076,11 +1036,7 @@ export function validateSingleLayerPartValue(
             const body = (stateMatch[2] || '').trim();
             const bodyLooksCommaSeparated = /^[,，]/.test(body);
             if (KNOWN_LAYER_STATE_SET.has(lowerKey) || (body && !bodyLooksCommaSeparated)) {
-                const layerLabel =
-                    (kind === 'character'
-                        ? CHARACTER_LAYER_VIEW_OPTIONS
-                        : OUTFIT_LAYER_VIEW_OPTIONS
-                    ).find((opt) => opt.value === layer)?.label || layer;
+                const layerLabel = MATERIAL_LAYER_DISPLAY_LABELS[layer] || layer;
                 return `当前已处于「${layerLabel}」分层，请勿手写 [${rawKey}] 前缀`;
             }
         }

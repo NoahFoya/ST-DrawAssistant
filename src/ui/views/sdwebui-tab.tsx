@@ -26,6 +26,8 @@ import {
     createSDWebUIModelFields,
 } from '../composite';
 import { SDWEBUI_DEFAULT_SAMPLERS, SDWEBUI_DEFAULT_SCHEDULERS } from '../../domain';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabState } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 
@@ -48,16 +50,19 @@ export function SDWebUITab(props: {
         dirtyFields.has('cfgScale') ||
         dirtyFields.has('seed');
 
+    const tabCopy = uiCatalog.providers.tabs.sdwebui;
+
     return (
         <ProviderTabLayout
             vm={vm}
-            connectionTitle="服务连接"
-            urlPlaceholder="http://127.0.0.1:7860"
+            connectionTitle={tabCopy.connectionTitle}
+            connectionSubtitle={tabCopy.connectionSubtitle}
+            urlPlaceholder={tabCopy.urlPlaceholder}
             showApiKey={false}
             showWorkflowManager={false}
             showLoraInPromptManager={true}
         >
-            <CardView title="生图配置">
+            <CardView title={tabCopy.configCardTitle} subtitle={tabCopy.configCardSubtitle}>
                 <PresetToolbar
                     presets={presetController.toolbarItems.value}
                     activePresetId={presetController.activePresetId.value}
@@ -67,7 +72,7 @@ export function SDWebUITab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">模型与 VAE</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.model}</span>
                 </div>
 
                 <SchemaFieldsView
@@ -81,7 +86,7 @@ export function SDWebUITab(props: {
                 <PromptPollingPanelView vm={vm} />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">分辨率与画幅</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.dimensions}</span>
                 </div>
 
                 <DimensionPicker
@@ -98,7 +103,7 @@ export function SDWebUITab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">采样与步数</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.sampler}</span>
                 </div>
 
                 <SamplerCard
@@ -129,7 +134,8 @@ export function SDWebUITab(props: {
             <SchemaCard
                 schema={{
                     id: 'sdwebui-hires',
-                    title: '高清修复 (Hires. fix)',
+                    title: tabCopy.hiresCardTitle,
+                    subtitle: tabCopy.hiresCardSubtitle,
                     fields: hiresFields,
                 }}
                 model={draft}
@@ -178,20 +184,21 @@ export function createSDWebUITabView() {
         },
     });
 
+    const tabCopy = uiCatalog.providers.tabs.sdwebui;
+
     const modelFields = createSDWebUIModelFields({
         getModelOptions: () => vm.effectiveModelOptions.value,
         getVaeOptions: () => vm.effectiveVaeOptions.value,
         getPromptPresetOptions: () => vm.promptPresetOptions.value,
-        modelPlaceholder: '选择主模型文件',
-        promptPresetTooltip:
-            '出图时自动拼接在画面描述前后的正负向画风/质量词预设（也支持切换随机轮询，轮流套用不同画风）。如果想完全由剧情 AI 或手写指令决定画风，选「未选择提示词预设」留空即可。',
+        modelPlaceholder: tabCopy.modelPlaceholder,
+        promptPresetTooltip: tabCopy.promptPresetTooltip,
     });
 
     const hiresFields = SDWEBUI_HIRES_FIELDS;
 
     return createProviderTabView({
         id: 'sdwebui',
-        title: 'SD-WebUI / Forge',
+        title: getTabDisplayTitle('sdwebui'),
         className: 'da-tab-pane da-view-sdwebui',
         vm,
         render: () => <SDWebUITab vm={vm} modelFields={modelFields} hiresFields={hiresFields} />,

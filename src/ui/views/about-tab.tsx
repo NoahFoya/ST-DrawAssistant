@@ -19,6 +19,8 @@ import {
 } from '../framework';
 import { openChangelogModal } from '../modal/changelog-modal';
 import { EXTENSION_TITLE, EXTENSION_VERSION } from '../../config/constants';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 import { extractUrlHostLabel, normalizeSafeHttpUrl } from '../../util/browser-io';
 import { AboutState } from '../state';
 
@@ -27,6 +29,8 @@ export function AboutTab(props: { state: AboutState }): VNode {
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const env = state.envState.value;
     const update = state.updateState.value;
+    const aboutCopy = uiCatalog.workspaceTools.aboutTab;
+    const secCopy = aboutCopy.sections;
 
         // 1. 构建版本状态标签
         let statusPill: VNode | null = null;
@@ -102,15 +106,13 @@ export function AboutTab(props: { state: AboutState }): VNode {
                         </span>
                         {statusPill}
                     </div>
-                    <div className="da-about-header__desc">
-                        适用于 SillyTavern 的多后端 AI 生图扩展插件 · 作者: NoahFoya · 开源协议: GPL-3.0 License
-                    </div>
+                    <div className="da-about-header__desc">{aboutCopy.headerDesc}</div>
                     <div className="da-about-header__actions">
                         {update.hasUpdate && (
                             <ButtonControl
                                 label={
                                     update.isUpdating
-                                        ? '正在更新...'
+                                        ? aboutCopy.actions.updating
                                         : update.remoteCommitSha
                                           ? `更新至 ${update.remoteCommitSha}`
                                           : update.remoteVersion
@@ -124,14 +126,18 @@ export function AboutTab(props: { state: AboutState }): VNode {
                             />
                         )}
                         <ButtonControl
-                            label={update.isChecking ? '正在检查...' : '检查更新'}
+                            label={
+                                update.isChecking
+                                    ? aboutCopy.actions.checking
+                                    : aboutCopy.actions.checkUpdate
+                            }
                             variant="secondary"
                             size="sm"
                             disabled={update.isChecking || update.isUpdating}
                             onClick={() => void state.handleCheckUpdate(false)}
                         />
                         <ButtonControl
-                            label="更新说明"
+                            label={aboutCopy.actions.changelog}
                             variant="secondary"
                             size="sm"
                             onClick={() => {
@@ -139,7 +145,7 @@ export function AboutTab(props: { state: AboutState }): VNode {
                             }}
                         />
                         <ButtonControl
-                            label="GitHub ↗"
+                            label={aboutCopy.actions.github}
                             variant="ghost"
                             size="sm"
                             onClick={() => {
@@ -153,7 +159,7 @@ export function AboutTab(props: { state: AboutState }): VNode {
                             }}
                         />
                         <ButtonControl
-                            label="Issue ↗"
+                            label={aboutCopy.actions.issue}
                             variant="ghost"
                             size="sm"
                             onClick={() => {
@@ -171,28 +177,26 @@ export function AboutTab(props: { state: AboutState }): VNode {
 
                 {/* 分组 1: 状态与诊断 */}
                 <div className="da-settings-section">
-                    <h3 className="da-settings-section__title">状态与诊断</h3>
+                    <h3 className="da-settings-section__title">{secCopy.statusTitle}</h3>
                     <div className="da-settings-group">
                         {/* 行 1: 酒馆连接状态 */}
                         <div className="da-settings-row">
                             <div className="da-settings-row__main">
                                 <div className="da-settings-row__title">
-                                    <span>酒馆连接状态</span>
+                                    <span>{secCopy.stConnTitle}</span>
                                 </div>
-                                <div className="da-settings-row__desc">
-                                    扩展与当前酒馆页面的连接与运行状态
-                                </div>
+                                <div className="da-settings-row__desc">{secCopy.stConnDesc}</div>
                             </div>
                             <div className="da-settings-row__action">
                                 {env.hasST ? (
                                     <span className="da-version-pill da-version-pill--success">
                                         <span className="da-version-pill__dot" />
-                                        <span>已连接 (就绪)</span>
+                                        <span>{secCopy.stConnected}</span>
                                     </span>
                                 ) : (
                                     <span className="da-version-pill da-version-pill--warn">
                                         <span className="da-version-pill__dot" />
-                                        <span>未连接酒馆</span>
+                                        <span>{secCopy.stDisconnected}</span>
                                     </span>
                                 )}
                             </div>
@@ -202,16 +206,16 @@ export function AboutTab(props: { state: AboutState }): VNode {
                         <div className="da-settings-row">
                             <div className="da-settings-row__main">
                                 <div className="da-settings-row__title">
-                                    <span>当前默认出图服务</span>
+                                    <span>{secCopy.providerTitle}</span>
                                 </div>
-                                <div className="da-settings-row__desc">
-                                    当前选中的出图服务与网络连接方式
-                                </div>
+                                <div className="da-settings-row__desc">{secCopy.providerDesc}</div>
                             </div>
                             <div className="da-settings-row__action">
                                 <span className="da-tag-chip">
                                     {`${env.activeProvider.toUpperCase()} · ${
-                                        env.transport === 'direct' ? '浏览器直连' : '酒馆代理'
+                                        env.transport === 'direct'
+                                            ? secCopy.transportDirect
+                                            : secCopy.transportRelay
                                     }`}
                                 </span>
                             </div>
@@ -221,11 +225,9 @@ export function AboutTab(props: { state: AboutState }): VNode {
                         <div className="da-settings-row">
                             <div className="da-settings-row__main">
                                 <div className="da-settings-row__title">
-                                    <span>本机图库占用</span>
+                                    <span>{secCopy.storageTitle}</span>
                                 </div>
-                                <div className="da-settings-row__desc">
-                                    浏览器本机存储配额与图库图片占用空间
-                                </div>
+                                <div className="da-settings-row__desc">{secCopy.storageDesc}</div>
                             </div>
                             <div className="da-settings-row__action">
                                 <div className="da-meter-group">
@@ -254,10 +256,10 @@ export function AboutTab(props: { state: AboutState }): VNode {
                         <div className="da-settings-row">
                             <div className="da-settings-row__main">
                                 <div className="da-settings-row__title">
-                                    <span>问题诊断报告</span>
+                                    <span>{secCopy.diagnosticsTitle}</span>
                                 </div>
                                 <div className="da-settings-row__desc">
-                                    复制扩展版本、运行环境与当前配置信息到剪贴板，方便反馈或排查问题
+                                    {secCopy.diagnosticsDesc}
                                 </div>
                             </div>
                             <div className="da-settings-row__action">
@@ -269,7 +271,7 @@ export function AboutTab(props: { state: AboutState }): VNode {
                                     onClick={() => void state.handleCopyDiagnosticReport()}
                                 />
                                 <ButtonControl
-                                    label="刷新状态"
+                                    label={secCopy.refreshEnvBtn}
                                     variant="secondary"
                                     size="sm"
                                     onClick={() => void state.refreshEnvState()}
@@ -282,10 +284,14 @@ export function AboutTab(props: { state: AboutState }): VNode {
                 {/* 分组 2: 友情链接与常用工具 */}
                 <div id="da-about-friend-links" className="da-settings-section">
                     <div className="da-settings-section__header">
-                        <h3 className="da-settings-section__title">友情链接与常用工具</h3>
+                        <h3 className="da-settings-section__title">{secCopy.friendLinksTitle}</h3>
                         <div className="da-settings-section__actions">
                             <ButtonControl
-                                label={state.linkFormOpen.value ? '收起表单' : '+ 添加链接'}
+                                label={
+                                    state.linkFormOpen.value
+                                        ? secCopy.closeLinkFormBtn
+                                        : secCopy.openLinkFormBtn
+                                }
                                 variant="secondary"
                                 size="sm"
                                 onClick={() =>
@@ -296,7 +302,7 @@ export function AboutTab(props: { state: AboutState }): VNode {
                             />
                             {state.isCustomizedLinks.value && (
                                 <ButtonControl
-                                    label="恢复默认"
+                                    label={secCopy.resetLinksBtn}
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => void state.resetFriendLinksToDefault()}
@@ -308,13 +314,15 @@ export function AboutTab(props: { state: AboutState }): VNode {
                     {state.linkFormOpen.value && (
                         <div className="da-friend-link-editor">
                             <div className="da-friend-link-editor__title">
-                                {state.editingLinkId.value ? '编辑友情链接' : '添加友情链接'}
+                                {state.editingLinkId.value
+                                    ? secCopy.editLinkTitle
+                                    : secCopy.addLinkTitle}
                             </div>
                             <div className="da-friend-link-editor__grid">
                                 <label className="da-friend-link-editor__field">
-                                    <span>站点名称 *</span>
+                                    <span>{secCopy.linkTitleLabel}</span>
                                     <TextInputControl
-                                        placeholder="例如: 魔法咒语解析"
+                                        placeholder={secCopy.linkTitlePlaceholder}
                                         value={state.linkDraftTitle.value}
                                         onChange={(val) => {
                                             state.linkDraftTitle.value = val;
@@ -323,9 +331,9 @@ export function AboutTab(props: { state: AboutState }): VNode {
                                     />
                                 </label>
                                 <label className="da-friend-link-editor__field">
-                                    <span>分类标签（可选）</span>
+                                    <span>{secCopy.linkCategoryLabel}</span>
                                     <TextInputControl
-                                        placeholder="例如: 标签超市 / 解析工具"
+                                        placeholder={secCopy.linkCategoryPlaceholder}
                                         value={state.linkDraftCategory.value}
                                         onChange={(val) => {
                                             state.linkDraftCategory.value = val;
@@ -333,10 +341,10 @@ export function AboutTab(props: { state: AboutState }): VNode {
                                     />
                                 </label>
                                 <label className="da-friend-link-editor__field da-friend-link-editor__field--full">
-                                    <span>网址 *</span>
+                                    <span>{secCopy.linkUrlLabel}</span>
                                     <TextInputControl
                                         type="url"
-                                        placeholder="https://looyun.github.io/spell/"
+                                        placeholder={secCopy.linkUrlPlaceholder}
                                         value={state.linkDraftUrl.value}
                                         onChange={(val) => {
                                             state.linkDraftUrl.value = val;
@@ -345,9 +353,9 @@ export function AboutTab(props: { state: AboutState }): VNode {
                                     />
                                 </label>
                                 <label className="da-friend-link-editor__field da-friend-link-editor__field--full">
-                                    <span>简短说明（可选）</span>
+                                    <span>{secCopy.linkDescLabel}</span>
                                     <TextInputControl
-                                        placeholder="一句话说明该网站或工具的用途"
+                                        placeholder={secCopy.linkDescPlaceholder}
                                         value={state.linkDraftDescription.value}
                                         onChange={(val) => {
                                             state.linkDraftDescription.value = val;
@@ -362,13 +370,13 @@ export function AboutTab(props: { state: AboutState }): VNode {
                             )}
                             <div className="da-friend-link-editor__actions">
                                 <ButtonControl
-                                    label="取消"
+                                    label={secCopy.cancelBtn}
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => state.cancelFriendLinkForm()}
                                 />
                                 <ButtonControl
-                                    label="保存链接"
+                                    label={secCopy.saveLinkBtn}
                                     variant="primary"
                                     size="sm"
                                     onClick={() => {
@@ -381,9 +389,7 @@ export function AboutTab(props: { state: AboutState }): VNode {
 
                     {state.friendLinks.value.length === 0 ? (
                         <div className="da-friend-links-empty">
-                            <span>
-                                暂无友情链接，可点击「+ 添加链接」自建收藏或点击「恢复默认」载入推荐工具站。
-                            </span>
+                            <span>{secCopy.emptyLinksText}</span>
                         </div>
                     ) : (
                         <div className="da-friend-links-grid">
@@ -430,13 +436,13 @@ export function AboutTab(props: { state: AboutState }): VNode {
                                         </a>
                                         <div className="da-friend-link-card__actions">
                                             <ButtonControl
-                                                label="编辑"
+                                                label={secCopy.editBtn}
                                                 variant="ghost"
                                                 size="sm"
                                                 onClick={() => state.openEditFriendLink(link)}
                                             />
                                             <ButtonControl
-                                                label="移除"
+                                                label={secCopy.removeBtn}
                                                 variant="ghost"
                                                 size="sm"
                                                 onClick={() => void state.deleteFriendLink(link.id)}
@@ -451,7 +457,7 @@ export function AboutTab(props: { state: AboutState }): VNode {
 
                 {/* 分组 3: 配置备份与恢复 */}
                 <div className="da-settings-section">
-                    <h3 className="da-settings-section__title">配置备份与恢复</h3>
+                    <h3 className="da-settings-section__title">{secCopy.backupSectionTitle}</h3>
                     <div className="da-settings-group">
                         <input
                             ref={fileInputRef}
@@ -471,21 +477,19 @@ export function AboutTab(props: { state: AboutState }): VNode {
                         <div className="da-settings-row">
                             <div className="da-settings-row__main">
                                 <div className="da-settings-row__title">
-                                    <span>配置备份与导入</span>
+                                    <span>{secCopy.backupRowTitle}</span>
                                 </div>
-                                <div className="da-settings-row__desc">
-                                    导出全部设置与各类预设为 JSON 备份文件，或从本地备份文件恢复
-                                </div>
+                                <div className="da-settings-row__desc">{secCopy.backupRowDesc}</div>
                             </div>
                             <div className="da-settings-row__action">
                                 <ButtonControl
-                                    label="导出完整配置 (JSON)"
+                                    label={secCopy.exportFullBtn}
                                     variant="secondary"
                                     size="sm"
                                     onClick={() => state.handleExportFullSettings()}
                                 />
                                 <ButtonControl
-                                    label="导入配置备份 (JSON)"
+                                    label={secCopy.importFullBtn}
                                     variant="secondary"
                                     size="sm"
                                     onClick={() => fileInputRef.current?.click()}
@@ -498,16 +502,16 @@ export function AboutTab(props: { state: AboutState }): VNode {
                             <div className="da-settings-row__main">
                                 <div className="da-settings-row__title">
                                     <span className="da-text-danger">
-                                        恢复出厂设置
+                                        {secCopy.resetFactoryTitle}
                                     </span>
                                 </div>
                                 <div className="da-settings-row__desc">
-                                    清空自定义配置与预设并恢复出厂默认值，操作前建议先导出备份
+                                    {secCopy.resetFactoryDesc}
                                 </div>
                             </div>
                             <div className="da-settings-row__action">
                                 <ButtonControl
-                                    label="恢复出厂设置"
+                                    label={secCopy.resetFactoryBtn}
                                     variant="danger"
                                     size="sm"
                                     onClick={() => state.handleFactoryReset()}
@@ -530,7 +534,7 @@ export function createAboutTabView(): StatefulSettingsView<AboutState> {
     });
     return createPreactSettingsView<AboutState>({
         id: 'about',
-        title: '关于',
+        title: getTabDisplayTitle('about'),
         className: 'da-tab-pane da-view-about',
         state,
         render: () => <AboutTab state={state} />,

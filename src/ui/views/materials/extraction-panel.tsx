@@ -27,6 +27,9 @@ import {
 } from '../../../pipeline/archive-extractor';
 import { openArchiveConfirmModal } from '../../modal/archive-confirm-modal';
 import { DEFAULT_SANDBOX_SAMPLE } from './material-types';
+import { uiCatalog } from '../../../config/ui-catalog';
+
+const EXTRACTION_UI = uiCatalog.promptsAndMaterials.materialsTab.extractionPanel;
 
 export interface ExtractionPanelProps {
     extractionController: PresetController<MaterialExtractionPresetData>;
@@ -67,13 +70,14 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
 
             {/* 卡片 1: 楼层档案提取设置 */}
             <CardView
-                title="楼层档案提取设置"
-                subtitle="角色与服装档案正文提取规则"
-                tooltip={`从酒馆聊天消息里自动识别 <character> 与 <outfit> 档案数据块：\n- 自动解析角色/服装名、别名、外观与身体部位标签；\n- 支持弹窗预览后选择跳过或收入素材库。`}
+                title={EXTRACTION_UI.cards.settings.title}
+                subtitle={EXTRACTION_UI.cards.settings.subtitle}
+                tooltip={EXTRACTION_UI.cards.settings.tooltip}
                 className="da-card--padded"
             >
                 <FormFieldView
-                    label="启用楼层档案提取"
+                    label={EXTRACTION_UI.cards.settings.fields.enabled.label}
+                    tooltip={EXTRACTION_UI.cards.settings.fields.enabled.tooltip}
                     width="w-toggle"
                 >
                     <SwitchControl
@@ -85,8 +89,8 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                 </FormFieldView>
 
                 <FormFieldView
-                    label="AI 回复后自动检测并弹窗确认"
-                    tooltip="开启后，当 AI 回复中包含 <character> 或 <outfit> 档案数据块时，自动弹窗让你预览后收录或更新到素材库。"
+                    label={EXTRACTION_UI.cards.settings.fields.autoDetect.label}
+                    tooltip={EXTRACTION_UI.cards.settings.fields.autoDetect.tooltip}
                     width="w-toggle"
                 >
                     <SwitchControl
@@ -98,8 +102,8 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                 </FormFieldView>
 
                 <FormFieldView
-                    label="折叠楼层原始文本"
-                    tooltip="开启后，已解析成功的档案块将在聊天楼层折叠为轻量胶囊标记，点击可展开查看原文。"
+                    label={EXTRACTION_UI.cards.settings.fields.collapseFloorText.label}
+                    tooltip={EXTRACTION_UI.cards.settings.fields.collapseFloorText.tooltip}
                     width="w-toggle"
                 >
                     <SwitchControl
@@ -111,25 +115,25 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                 </FormFieldView>
 
                 <FormFieldView
-                    label="角色档案起止标记"
-                    tooltip="定义在 AI 回复中识别角色档案数据块的成对标记（默认 <character> 与 </character>）。"
+                    label={EXTRACTION_UI.cards.settings.fields.characterTags.label}
+                    tooltip={EXTRACTION_UI.cards.settings.fields.characterTags.tooltip}
                     width="auto"
                 >
                     <div className="da-tag-affix-group">
                         <div className="da-tag-affix-item">
-                            <span className="da-tag-affix-label">起始标记</span>
+                            <span className="da-tag-affix-label">{EXTRACTION_UI.cards.settings.startTagLabel}</span>
                             <TextInputControl
                                 value={ext.charStartTag}
-                                placeholder="<character>"
+                                placeholder={EXTRACTION_UI.cards.settings.fields.characterTags.startPlaceholder}
                                 inputClassName="da-input--sm da-tag-affix-input"
                                 onChange={(val) => updateExtractionConfig({ charStartTag: val })}
                             />
                         </div>
                         <div className="da-tag-affix-item">
-                            <span className="da-tag-affix-label">结束标记</span>
+                            <span className="da-tag-affix-label">{EXTRACTION_UI.cards.settings.endTagLabel}</span>
                             <TextInputControl
                                 value={ext.charEndTag}
-                                placeholder="</character>"
+                                placeholder={EXTRACTION_UI.cards.settings.fields.characterTags.endPlaceholder}
                                 inputClassName="da-input--sm da-tag-affix-input"
                                 onChange={(val) => updateExtractionConfig({ charEndTag: val })}
                             />
@@ -138,25 +142,25 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                 </FormFieldView>
 
                 <FormFieldView
-                    label="服装档案起止标记"
-                    tooltip="定义在 AI 回复中识别服装档案数据块的成对标记（默认 <outfit> 与 </outfit>）。"
+                    label={EXTRACTION_UI.cards.settings.fields.outfitTags.label}
+                    tooltip={EXTRACTION_UI.cards.settings.fields.outfitTags.tooltip}
                     width="auto"
                 >
                     <div className="da-tag-affix-group">
                         <div className="da-tag-affix-item">
-                            <span className="da-tag-affix-label">起始标记</span>
+                            <span className="da-tag-affix-label">{EXTRACTION_UI.cards.settings.startTagLabel}</span>
                             <TextInputControl
                                 value={ext.outfitStartTag}
-                                placeholder="<outfit>"
+                                placeholder={EXTRACTION_UI.cards.settings.fields.outfitTags.startPlaceholder}
                                 inputClassName="da-input--sm da-tag-affix-input"
                                 onChange={(val) => updateExtractionConfig({ outfitStartTag: val })}
                             />
                         </div>
                         <div className="da-tag-affix-item">
-                            <span className="da-tag-affix-label">结束标记</span>
+                            <span className="da-tag-affix-label">{EXTRACTION_UI.cards.settings.endTagLabel}</span>
                             <TextInputControl
                                 value={ext.outfitEndTag}
-                                placeholder="</outfit>"
+                                placeholder={EXTRACTION_UI.cards.settings.fields.outfitTags.endPlaceholder}
                                 inputClassName="da-input--sm da-tag-affix-input"
                                 onChange={(val) => updateExtractionConfig({ outfitEndTag: val })}
                             />
@@ -167,14 +171,14 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
 
             {/* 卡片 2: 档案提取测试 */}
             <CardView
-                title="档案提取测试"
-                subtitle="档案提取与部位拆解实时测试"
-                tooltip={`可在此处输入或粘贴包含 <character> 与 <outfit> 标签的酒馆 AI 回复文本，实时校验正文正则提取与部位拆解是否符合预期。`}
+                title={EXTRACTION_UI.cards.tester.title}
+                subtitle={EXTRACTION_UI.cards.tester.subtitle}
+                tooltip={EXTRACTION_UI.cards.tester.tooltip}
                 className="da-card--padded"
                 actions={
                     <div className="da-sandbox-actions">
                         <ButtonControl
-                            label="载入示例"
+                            label={EXTRACTION_UI.cards.tester.loadSampleBtn}
                             variant="secondary"
                             size="sm"
                             onClick={() => {
@@ -182,7 +186,7 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                             }}
                         />
                         <ButtonControl
-                            label="清空"
+                            label={EXTRACTION_UI.cards.tester.clearBtn}
                             variant="secondary"
                             size="sm"
                             disabled={!sandboxText.value}
@@ -191,7 +195,7 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                             }}
                         />
                         <ButtonControl
-                            label="测试导入"
+                            label={EXTRACTION_UI.cards.tester.runBtn}
                             variant="secondary"
                             size="sm"
                             disabled={previewItems.length === 0}
@@ -221,7 +225,7 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                     className="da-sandbox-textarea"
                     rows={4}
                     value={sandboxText.value}
-                    placeholder="粘贴包含 <character> 或 <outfit> 档案块的 AI 回复文本进行实时提取测试..."
+                    placeholder={EXTRACTION_UI.cards.tester.placeholder}
                     onChange={(val) => {
                         sandboxText.value = val;
                     }}
@@ -230,7 +234,7 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                 <div className="da-sandbox-preview">
                     {previewItems.length === 0 ? (
                         <div className="da-empty-hint da-empty-hint--compact">
-                            未匹配到有效档案块（需包含起止符以及 NAME 名称行）
+                            {EXTRACTION_UI.cards.tester.emptyPreviewHint}
                         </div>
                     ) : (
                         previewItems.map((item, i) => {

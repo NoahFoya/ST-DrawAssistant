@@ -15,6 +15,9 @@ import type { BadgeVariant } from '../types';
 import { ButtonControl, SelectControl, SwitchControl } from '../framework';
 import { renderIcon } from '../components/icons';
 import { normalizePresetNameKey } from '../../domain';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+
+const POLLING_UI = uiCatalog.promptsAndMaterials.promptsTab.pollingManager;
 
 export interface PromptPollingPoolSummary {
     readonly validEnabledCount: number;
@@ -61,8 +64,12 @@ export function summarizePromptPollingPool(
             validEnabledCount: 0,
             hasInvalidEntries: false,
             isInvalid: false,
-            managerLabel: `未指定池 · 自动轮询全部 (${availablePresets.length} 项)`,
-            entryLabel: `默认轮询全部 (${availablePresets.length})`,
+            managerLabel: formatUiText(POLLING_UI.summary.emptyManagerTemplate, {
+                count: availablePresets.length,
+            }),
+            entryLabel: formatUiText(POLLING_UI.summary.emptyEntryTemplate, {
+                count: availablePresets.length,
+            }),
             badgeVariant: 'neutral',
         };
     }
@@ -72,8 +79,8 @@ export function summarizePromptPollingPool(
             validEnabledCount: 0,
             hasInvalidEntries,
             isInvalid: true,
-            managerLabel: '已配置但无启用项 (将拦截生成)',
-            entryLabel: '无可用启用项',
+            managerLabel: POLLING_UI.summary.noEnabledManager,
+            entryLabel: POLLING_UI.summary.noEnabledEntry,
             badgeVariant: 'danger',
         };
     }
@@ -82,8 +89,14 @@ export function summarizePromptPollingPool(
         validEnabledCount,
         hasInvalidEntries,
         isInvalid: false,
-        managerLabel: `已启用 ${validEnabledCount} / ${list.length} 项${hasInvalidEntries ? ' · 含失效项' : ''}`,
-        entryLabel: `已启用 ${validEnabledCount} / ${list.length} 项${hasInvalidEntries ? ' (含失效)' : ''}`,
+        managerLabel: `${formatUiText(POLLING_UI.summary.activeManagerTemplate, {
+            validCount: validEnabledCount,
+            totalCount: list.length,
+        })}${hasInvalidEntries ? POLLING_UI.summary.invalidManagerSuffix : ''}`,
+        entryLabel: `${formatUiText(POLLING_UI.summary.activeEntryTemplate, {
+            validCount: validEnabledCount,
+            totalCount: list.length,
+        })}${hasInvalidEntries ? POLLING_UI.summary.invalidEntrySuffix : ''}`,
         badgeVariant: hasInvalidEntries ? 'warning' : 'primary',
     };
 }
@@ -94,7 +107,7 @@ function summarizePromptPreset(preset?: PresetItem<PromptPresetData>): string {
     const prefix = (preset.data.positivePrefix || '').trim();
     const suffix = (preset.data.positiveSuffix || '').trim();
     const preview = prefix || suffix;
-    if (!preview) return '空模板（仅基础设置）';
+    if (!preview) return POLLING_UI.emptyPreviewFallback;
     return preview.length > 68 ? `${preview.slice(0, 65)}...` : preview;
 }
 
@@ -163,12 +176,12 @@ export function PromptPollingManagerView(props: PromptPollingManagerViewProps): 
         <div className={panelClasses}>
             <div className="da-polling-header">
                 <div className="da-polling-title-wrap">
-                    {!embedded && <span className="da-polling-title">轮询候选池</span>}
+                    {!embedded && <span className="da-polling-title">{POLLING_UI.title}</span>}
                     <span className={badgeClass}>{summary.managerLabel}</span>
                 </div>
                 <div className="da-polling-quick-actions">
                     <ButtonControl
-                        label="添加全部"
+                        label={POLLING_UI.addAllLabel}
                         variant="secondary"
                         size="sm"
                         disabled={unadded.length === 0}
@@ -193,7 +206,7 @@ export function PromptPollingManagerView(props: PromptPollingManagerViewProps): 
                         }}
                     />
                     <ButtonControl
-                        label="全启/全停"
+                        label={POLLING_UI.toggleAllLabel}
                         variant="ghost"
                         size="sm"
                         disabled={items.length === 0}
@@ -210,7 +223,7 @@ export function PromptPollingManagerView(props: PromptPollingManagerViewProps): 
                     />
                     {!embedded && (
                         <ButtonControl
-                            label="清空"
+                            label={POLLING_UI.clearLabel}
                             variant="ghost"
                             size="sm"
                             disabled={items.length === 0}
@@ -227,13 +240,13 @@ export function PromptPollingManagerView(props: PromptPollingManagerViewProps): 
             <div className="da-polling-add-bar">
                 <SelectControl
                     value={selectedPresetId}
-                    placeholder="选择提示词预设加入轮询池..."
+                    placeholder={POLLING_UI.addPlaceholder}
                     options={addOptions}
                     disabled={unadded.length === 0}
                     onChange={setSelectedPresetId}
                 />
                 <ButtonControl
-                    label="添加"
+                    label={POLLING_UI.addLabel}
                     variant="secondary"
                     size="sm"
                     disabled={unadded.length === 0}
@@ -257,7 +270,7 @@ export function PromptPollingManagerView(props: PromptPollingManagerViewProps): 
             <div className="da-polling-list">
                 {items.length === 0 ? (
                     <div className="da-polling-empty">
-                        当前候选池为空：生图时将从当前服务的全部提示词预设中随机抽取。点击上方「添加全部」或下拉添加，即可像 LoRA 一样逐项勾选或停用特定画师串。
+                        {POLLING_UI.emptyHint}
                     </div>
                 ) : (
                     items.map((entry, idx) => {
@@ -300,19 +313,19 @@ export function PromptPollingManagerView(props: PromptPollingManagerViewProps): 
                                     <div className="da-polling-item__name">
                                         {matched
                                             ? matched.name
-                                            : `${entry.presetName || entry.presetId} (预设已删除/失效)`}
+                                            : `${entry.presetName || entry.presetId}${POLLING_UI.invalidSuffix}`}
                                     </div>
                                     <div className="da-polling-item__preview">
                                         {matched
                                             ? summarizePromptPreset(matched)
-                                            : '该提示词预设已不存在，建议移除或重新载入内置预设'}
+                                            : POLLING_UI.invalidPreview}
                                     </div>
                                 </div>
                                 <button
                                     type="button"
                                     className="da-polling-item__remove"
-                                    title="从轮询池移除"
-                                    aria-label="从轮询池移除"
+                                    title={POLLING_UI.removeTitle}
+                                    aria-label={POLLING_UI.removeTitle}
                                     onClick={() => {
                                         commitItems(items.filter((_, i) => i !== idx));
                                     }}

@@ -47,6 +47,9 @@ import {
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
+import { uiCatalog } from '../../config/ui-catalog';
+
+const CHANNELS_UI = uiCatalog.promptsAndMaterials.promptsTab.channels;
 
 export interface PromptChannelMeta {
     readonly id: PromptChannelId;
@@ -61,34 +64,34 @@ export const PROMPT_CHANNELS: readonly PromptChannelMeta[] = [
     {
         id: 'story',
         category: 'prompt_story',
-        label: '故事插画',
+        label: CHANNELS_UI.story.label,
         defaultDepth: 0,
         defaultOrder: 10,
-        desc: '默认开启的主通道，告诉 AI 什么时候出图、怎么写画面提示词；如果你已经挂载外部绘画世界书，可关闭本通道避免规则冲突。',
+        desc: CHANNELS_UI.story.desc,
     },
     {
         id: 'vocab',
         category: 'prompt_vocab',
-        label: '词汇指导',
+        label: CHANNELS_UI.vocab.label,
         defaultDepth: 7,
         defaultOrder: 200,
-        desc: '默认关闭的参考词表通道，会在距最新消息第 7 轮（@D=7）补充常用画风与构图词表供 AI 选用；它发给 AI 看，和「词库」里的本地打字联想相互独立。',
+        desc: CHANNELS_UI.vocab.desc,
     },
     {
         id: 'character',
         category: 'prompt_character',
-        label: '素材创作',
+        label: CHANNELS_UI.character.label,
         defaultDepth: 0,
         defaultOrder: 20,
-        desc: '默认关闭的建档指南通道，引导 AI 按「素材管理 → 解析设置」的标签格式生成角色与服装档案，方便直接收录进素材库。',
+        desc: CHANNELS_UI.character.desc,
     },
     {
         id: 'material',
         category: 'prompt_material',
-        label: '素材注入',
+        label: CHANNELS_UI.material.label,
         defaultDepth: 0,
         defaultOrder: 30,
-        desc: '默认关闭的素材发送通道，通过 {{角色启用列表}}、{{服装启用列表}} 等变量，把当前启用的角色和服装设定发给 AI 参考。',
+        desc: CHANNELS_UI.material.desc,
     },
 ];
 

@@ -6,9 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { VNode } from 'preact';
 import type { Signal } from '@preact/signals';
 import {
-    CHARACTER_LAYER_VIEW_OPTIONS,
     CHAR_PART_GROUPS,
-    OUTFIT_LAYER_VIEW_OPTIONS,
     OUTFIT_PART_GROUPS,
     estimateTagTokens,
     readLayeredPartLayerRaw,
@@ -28,6 +26,10 @@ import { BadgeView, SegmentedControlView, TextareaControl } from '../../framewor
 import { renderIcon } from '../../components/icons';
 import { lightboxModal } from '../../media/lightbox-modal';
 import { Toast } from '../../feedback/toast';
+import { uiCatalog } from '../../../config/ui-catalog';
+
+const MATERIALS_UI = uiCatalog.promptsAndMaterials.materialsTab;
+const AVATAR_UI = MATERIALS_UI.profileEditor.avatar;
 
 export {
     type MaterialsSubTab,
@@ -169,16 +171,18 @@ export function AvatarBox(options: RenderAvatarBoxOptions): VNode {
                 <div className="da-material-avatar-preview">
                     <img
                         src={avatarUrl}
-                        alt={displayTitle || '参考图'}
+                        alt={displayTitle || AVATAR_UI.altFallback}
                         className="da-material-avatar-img"
-                        title="点击放大预览"
+                        title={AVATAR_UI.previewTitle}
                         onClick={() =>
                             lightboxModal.openItems([
                                 {
                                     url: avatarUrl,
                                     title:
                                         displayTitle ||
-                                        (kind === 'character' ? '角色参考图' : '服装预览图'),
+                                        (kind === 'character'
+                                            ? AVATAR_UI.characterLightboxFallback
+                                            : AVATAR_UI.outfitLightboxFallback),
                                 },
                             ])
                         }
@@ -189,14 +193,14 @@ export function AvatarBox(options: RenderAvatarBoxOptions): VNode {
                             className="da-material-avatar-btn"
                             onClick={() => fileInputRef.current?.click()}
                         >
-                            更换
+                            {AVATAR_UI.changeBtn}
                         </button>
                         <button
                             type="button"
                             className="da-material-avatar-btn da-material-avatar-btn--danger"
                             onClick={onRemoveAvatar}
                         >
-                            移除
+                            {AVATAR_UI.removeBtn}
                         </button>
                     </div>
                 </div>
@@ -207,10 +211,12 @@ export function AvatarBox(options: RenderAvatarBoxOptions): VNode {
                     onClick={() => fileInputRef.current?.click()}
                 >
                     <span className="da-material-avatar-placeholder__title">
-                        {kind === 'character' ? '上传角色参考图' : '上传服装参考图'}
+                        {kind === 'character'
+                            ? AVATAR_UI.uploadCharacterTitle
+                            : AVATAR_UI.uploadOutfitTitle}
                     </span>
                     <span className="da-material-avatar-placeholder__sub">
-                        点击选择图片
+                        {AVATAR_UI.uploadSub}
                     </span>
                 </button>
             )}
@@ -271,7 +277,9 @@ export function MaterialPartsManager<K extends string>(
     });
 
     const layerOptions =
-        kind === 'character' ? CHARACTER_LAYER_VIEW_OPTIONS : OUTFIT_LAYER_VIEW_OPTIONS;
+        kind === 'character'
+            ? MATERIALS_UI.layerViewOptions.character
+            : MATERIALS_UI.layerViewOptions.outfit;
     const isWholePartsDirty = Boolean(dirtySet?.has('parts'));
 
     const activeErrors = useMemo(() => {

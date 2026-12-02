@@ -20,6 +20,9 @@ import {
 import { SessionActivationList, SessionImportBar } from '../../composite';
 import type { PresetController } from '../../state';
 import { getResolvedSessionMaterials, type ResolvedSessionMaterialItem } from '../../../store';
+import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
+
+const ACTIVATION_UI = uiCatalog.promptsAndMaterials.materialsTab.activationPanel;
 
 export interface ActivationPanelProps {
     charController: PresetController<CharacterPresetData>;
@@ -87,15 +90,15 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
                 globalPresets={globalPresets}
                 selectPlaceholder={selectPlaceholder}
                 emptyPlaceholder={emptyPresetPlaceholder}
-                addButtonLabel="添加至会话"
-                addButtonTooltip="从全局预设库拷入或覆盖至当前聊天会话"
+                addButtonLabel={ACTIVATION_UI.rowActions.addButtonLabel}
+                addButtonTooltip={ACTIVATION_UI.rowActions.addButtonTooltip}
                 onImport={(targetId) => onImportGlobalToSession(kind, targetId)}
                 extraButtons={
                     <ButtonControl
                         size="sm"
                         variant="primary"
                         label={createButtonLabel}
-                        tooltip="仅在当前聊天会话新建独立档案，不直接写入全局预设库"
+                        tooltip={ACTIVATION_UI.rowActions.createButtonTooltip}
                         onClick={() => onOpenSessionEditor(kind, 'create')}
                     />
                 }
@@ -110,22 +113,22 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
                         <ButtonControl
                             size="sm"
                             variant="secondary"
-                            label="编辑"
-                            tooltip="在独立弹窗中编辑当前会话档案，不影响全局预设"
+                            label={ACTIVATION_UI.rowActions.editLabel}
+                            tooltip={ACTIVATION_UI.rowActions.editTooltip}
                             onClick={() => onOpenSessionEditor(kind, 'edit', entry.item)}
                         />
                         <ButtonControl
                             size="sm"
                             variant="secondary"
-                            label="导出预设"
-                            tooltip="将当前会话档案导出或覆盖至全局预设库，并保留会话条目"
+                            label={ACTIVATION_UI.rowActions.exportLabel}
+                            tooltip={ACTIVATION_UI.rowActions.exportTooltip}
                             onClick={() => void onExportSessionToGlobal(kind, entry.id)}
                         />
                         <ButtonControl
                             size="sm"
                             variant="danger"
-                            label="移除"
-                            tooltip="仅从当前聊天会话中移除此档案，不影响全局预设库"
+                            label={ACTIVATION_UI.rowActions.removeLabel}
+                            tooltip={ACTIVATION_UI.rowActions.removeTooltip}
                             onClick={() => void onDeleteSessionMaterial(kind, entry.id)}
                         />
                     </>
@@ -156,11 +159,11 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
             <div className="da-activation-panel">
                 <CardView
                     className="da-card--padded"
-                    title="当前会话启用设置"
-                    subtitle="角色启用与服装启用按 SillyTavern 聊天记录隔离管理"
+                    title={ACTIVATION_UI.noSessionCard.title}
+                    subtitle={ACTIVATION_UI.noSessionCard.subtitle}
                 >
                     <div className="da-empty-hint da-activation-no-chat-hint">
-                        当前未打开聊天会话。请先进入任意 SillyTavern 聊天记录，再读取、添加或调整当前会话的角色与服装；全局「角色管理」与「服装管理」仍可照常维护预设模板。
+                        {ACTIVATION_UI.noSessionCard.emptyHint}
                     </div>
                 </CardView>
             </div>
@@ -177,13 +180,13 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
         <div className="da-activation-panel">
             <CardView
                 className="da-card--padded"
-                title="当前会话设置"
-                subtitle="以下设置仅保存在当前聊天记录中。开关仅决定是否将该条目自动注入上下文；未启用的会话条目仍可在对话中通过 $名称-宏-状态$ 直接调用。"
+                title={ACTIVATION_UI.sessionSettingsCard.title}
+                subtitle={ACTIVATION_UI.sessionSettingsCard.subtitle}
             >
                 <FormFieldView
-                    label="扫描近 N 层对话"
+                    label={ACTIVATION_UI.sessionSettingsCard.scanDepth.label}
                     width="w-120"
-                    tooltip="自动检测最近 N 条聊天消息中出现的角色或服装名称/别名（设为 0 则仅保留常驻条目）。"
+                    tooltip={ACTIVATION_UI.sessionSettingsCard.scanDepth.tooltip}
                 >
                     <NumberInputControl
                         value={sessionState.scanDepth ?? 2}
@@ -197,14 +200,16 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
 
             <ActivationListCard<CharacterPresetData>
                 kind="character"
-                title={`角色启用列表 (${resolved.characters.length})`}
-                subtitle="角色启用并触发注入时，其绑定的服装会一并放入角色的 {{outfits}} 中注入，无需在下方服装列表额外开启。"
-                emptyText="当前会话暂无角色档案。可从上方全局角色预设添加到会话，或点击「+ 新建会话角色」。"
+                title={formatUiText(ACTIVATION_UI.charactersList.titleTemplate, {
+                    count: resolved.characters.length,
+                })}
+                subtitle={ACTIVATION_UI.charactersList.subtitle}
+                emptyText={ACTIVATION_UI.charactersList.emptyText}
                 entries={resolved.characters}
                 globalPresets={globalChars}
-                selectPlaceholder="选择全局角色预设添加到当前会话..."
-                emptyPresetPlaceholder="全局角色预设库为空"
-                createButtonLabel="+ 新建会话角色"
+                selectPlaceholder={ACTIVATION_UI.charactersList.selectPlaceholder}
+                emptyPresetPlaceholder={ACTIVATION_UI.charactersList.emptyPresetPlaceholder}
+                createButtonLabel={ACTIVATION_UI.charactersList.createButtonLabel}
                 onUpdateRule={onUpdateSessionRule}
                 onImportGlobalToSession={onImportGlobalToSession}
                 onOpenSessionEditor={onOpenSessionEditor}
@@ -214,14 +219,16 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
 
             <ActivationListCard<OutfitPresetData>
                 kind="outfit"
-                title={`服装启用列表 (${resolved.outfits.length})`}
-                subtitle="独立管理当前会话服装是否注入「服装启用列表」上下文；已被关联角色绑定的服装随角色触发时仍会一并注入。"
-                emptyText="当前会话暂无服装档案。可从上方全局服装预设添加到会话，或点击「+ 新建会话服装」。"
+                title={formatUiText(ACTIVATION_UI.outfitsList.titleTemplate, {
+                    count: resolved.outfits.length,
+                })}
+                subtitle={ACTIVATION_UI.outfitsList.subtitle}
+                emptyText={ACTIVATION_UI.outfitsList.emptyText}
                 entries={resolved.outfits}
                 globalPresets={globalOutfits}
-                selectPlaceholder="选择全局服装预设添加到当前会话..."
-                emptyPresetPlaceholder="全局服装预设库为空"
-                createButtonLabel="+ 新建会话服装"
+                selectPlaceholder={ACTIVATION_UI.outfitsList.selectPlaceholder}
+                emptyPresetPlaceholder={ACTIVATION_UI.outfitsList.emptyPresetPlaceholder}
+                createButtonLabel={ACTIVATION_UI.outfitsList.createButtonLabel}
                 onUpdateRule={onUpdateSessionRule}
                 onImportGlobalToSession={onImportGlobalToSession}
                 onOpenSessionEditor={onOpenSessionEditor}

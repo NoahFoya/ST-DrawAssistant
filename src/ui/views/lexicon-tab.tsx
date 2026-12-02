@@ -28,6 +28,10 @@ import type { LocalLexiconStorage } from '../../store/local-lexicon-storage';
 import { Toast } from '../feedback/toast';
 import { createPointAnchorRect, openFloatingSurface } from '../layout/floating-sheet';
 import { LexiconState, type LexiconSubTab } from '../state/lexicon-state';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+
+const LEXICON_UI = uiCatalog.promptsAndMaterials.lexiconTab;
 
 export type { LexiconSubTab };
 
@@ -157,7 +161,9 @@ export function LexiconTab(props: LexiconTabProps): VNode {
 
         contextMenuHandleRef.current = openFloatingSurface({
             stackId: 'lexicon-context-menu',
-            title: item.tag ? `词条：${item.tag}` : '词条操作',
+            title: item.tag
+                ? formatUiText(LEXICON_UI.customCard.contextMenu.titleTemplate, { tag: item.tag })
+                : LEXICON_UI.customCard.contextMenu.fallbackTitle,
             anchorRect,
             preferredPlacement: 'bottom',
             align: anchorEl ? 'end' : 'start',
@@ -166,7 +172,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
             panelClassName: 'da-lexicon-context-menu',
             entries: [
                 {
-                    label: '复制英文 Tag',
+                    label: LEXICON_UI.customCard.contextMenu.copyTag,
                     onSelect: () => {
                         if (typeof navigator !== 'undefined' && navigator.clipboard) {
                             void navigator.clipboard.writeText(item.tag);
@@ -175,7 +181,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                     },
                 },
                 {
-                    label: '编辑此行',
+                    label: LEXICON_UI.customCard.contextMenu.editRow,
                     onSelect: () => {
                         const escapedId =
                             typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
@@ -190,14 +196,14 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                 },
                 { type: 'divider' },
                 {
-                    label: '在上方插入行',
+                    label: LEXICON_UI.customCard.contextMenu.insertAbove,
                     onSelect: () => {
                         state.beginInsertDraftAt(index);
                         focusCell('.da-lexicon-inserted-row', 'tag');
                     },
                 },
                 {
-                    label: '在下方插入行',
+                    label: LEXICON_UI.customCard.contextMenu.insertBelow,
                     onSelect: () => {
                         state.beginInsertDraftAt(index + 1);
                         focusCell('.da-lexicon-inserted-row', 'tag');
@@ -205,7 +211,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                 },
                 { type: 'divider' },
                 {
-                    label: '删除此词条',
+                    label: LEXICON_UI.customCard.contextMenu.deleteWord,
                     danger: true,
                     onSelect: () => {
                         void state.deleteCustomWord(item.id);
@@ -340,13 +346,13 @@ export function LexiconTab(props: LexiconTabProps): VNode {
         return (
             <CardView
                 className="da-card--padded"
-                title={`词汇文件 (${files.length})`}
-                subtitle="仅用于手动输入提示词时的联想补全，不会发给 AI（支持载入内置词库或导入 CSV / TSV / JSON）"
+                title={formatUiText(LEXICON_UI.filesCard.titleTemplate, { count: files.length })}
+                subtitle={LEXICON_UI.filesCard.subtitle}
                 actions={
                     <div className="da-extra-fields-toolbar">
                         {presetPacks.length > 0 && hasUnloadedPresetPacks && (
                             <ButtonControl
-                                label="一键载入"
+                                label={LEXICON_UI.filesCard.loadAllBtn}
                                 variant="secondary"
                                 size="sm"
                                 disabled={isAnyPackBusy}
@@ -355,7 +361,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                         )}
                         {presetPacks.length > 0 && hasLoadedPresetPacks && (
                             <ButtonControl
-                                label="一键卸载"
+                                label={LEXICON_UI.filesCard.unloadAllBtn}
                                 variant="secondary"
                                 size="sm"
                                 disabled={isAnyPackBusy}
@@ -364,7 +370,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                         )}
                         {files.length > 0 && (
                             <ButtonControl
-                                label="清空全部"
+                                label={LEXICON_UI.filesCard.clearAllBtn}
                                 variant="danger"
                                 size="sm"
                                 className="da-lexicon-clear-files-btn"
@@ -372,10 +378,10 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                             />
                         )}
                         <ButtonControl
-                            label="+ 导入文件"
+                            label={LEXICON_UI.filesCard.importFileBtn}
                             variant="primary"
                             size="sm"
-                            tooltip="支持导入 Danbooru/Tagcomplete 三列 CSV、双列中英 CSV/TSV 以及通用 JSON 词表（推荐 UTF-8 编码）。"
+                            tooltip={LEXICON_UI.filesCard.importFileTooltip}
                             className="da-lexicon-import-file-btn"
                             onClick={() => fileInputRef.current?.click()}
                         />
@@ -386,7 +392,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                     <div className="da-empty-hint da-lexicon-preset-error-bar">
                         <span>本地词库清单读取失败：{manifestError}</span>
                         <ButtonControl
-                            label="重试"
+                            label={LEXICON_UI.filesCard.retryBtn}
                             variant="secondary"
                             size="sm"
                             onClick={() => void state.ensurePresetManifestLoaded(true)}
@@ -395,12 +401,12 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                 )}
 
                 {manifestLoading && !manifest && (
-                    <div className="da-empty-hint">正在读取本地词库清单...</div>
+                    <div className="da-empty-hint">{LEXICON_UI.filesCard.loadingText}</div>
                 )}
 
                 {isAllEmpty ? (
                     <div className="da-empty-hint da-lexicon-empty-hint">
-                        当前尚未载入任何词汇文件，点击右上角「+ 导入文件」可载入本地词表。
+                        {LEXICON_UI.filesCard.emptyHint}
                     </div>
                 ) : (
                     <div className="da-lexicon-files-list">
@@ -424,7 +430,9 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                                         <strong>{file.fileName}</strong>
                                     </span>
                                     <span className="da-lexicon-file-meta">
-                                        {file.entryCount.toLocaleString()} 词条
+                                        {formatUiText(LEXICON_UI.filesCard.entryCountTemplate, {
+                                            count: file.entryCount.toLocaleString(),
+                                        })}
                                     </span>
                                 </div>
                                 <div className="da-lexicon-file-row__right">
@@ -472,28 +480,30 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                                             <strong>{pack.displayName}</strong>
                                         </span>
                                         <span className="da-lexicon-file-meta">
-                                            {pack.entryCount.toLocaleString()} 词条
+                                            {formatUiText(LEXICON_UI.filesCard.entryCountTemplate, {
+                                                count: pack.entryCount.toLocaleString(),
+                                            })}
                                         </span>
                                     </div>
                                     <div className="da-lexicon-file-row__right">
                                         {isLoaded ? (
                                             <ButtonControl
-                                                label="卸载"
+                                                label={LEXICON_UI.filesCard.unloadPackBtn}
                                                 variant="danger"
                                                 size="sm"
                                                 loading={isBusy}
-                                                loadingText="卸载中..."
+                                                loadingText={LEXICON_UI.filesCard.unloadingPackText}
                                                 disabled={isBusy}
                                                 className="da-lexicon-preset-unload-btn"
                                                 onClick={() => void state.unloadPresetPack(pack)}
                                             />
                                         ) : (
                                             <ButtonControl
-                                                label="载入"
+                                                label={LEXICON_UI.filesCard.loadPackBtn}
                                                 variant="primary"
                                                 size="sm"
                                                 loading={isBusy}
-                                                loadingText="载入中..."
+                                                loadingText={LEXICON_UI.filesCard.loadingPackText}
                                                 disabled={isBusy}
                                                 className="da-lexicon-preset-load-btn"
                                                 onClick={() => void state.loadPresetPack(pack)}
@@ -537,7 +547,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                         type="text"
                         className="da-input da-lexicon-cell da-lexicon-cell-tag"
                         value={draft.tag}
-                        placeholder="输入英文 Tag..."
+                        placeholder={LEXICON_UI.customCard.insertedTagPlaceholder}
                         autoFocus
                         onInput={(e) => {
                             if (state.insertedDraft.value) {
@@ -566,7 +576,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                         type="text"
                         className="da-input da-lexicon-cell da-lexicon-cell-cn"
                         value={draft.cn}
-                        placeholder="中文释义 (选填)..."
+                        placeholder={LEXICON_UI.customCard.insertedCnPlaceholder}
                         onInput={(e) => {
                             if (state.insertedDraft.value) {
                                 state.insertedDraft.value = {
@@ -595,12 +605,12 @@ export function LexiconTab(props: LexiconTabProps): VNode {
         return (
             <CardView
                 className="da-card--padded"
-                title={`自定义词库 (${allWords.length})`}
-                subtitle="整理常用生图标签与中文释义，在手动输入提示词时自动联想补全"
+                title={formatUiText(LEXICON_UI.customCard.titleTemplate, { count: allWords.length })}
+                subtitle={LEXICON_UI.customCard.subtitle}
                 actions={
                     <div className="da-extra-fields-toolbar">
                         <ButtonControl
-                            label="+ 添加词条"
+                            label={LEXICON_UI.customCard.addWordBtn}
                             variant="primary"
                             size="sm"
                             className="da-lexicon-add-word-btn"
@@ -611,8 +621,8 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                         <ButtonControl
                             label={
                                 state.showBatchBox.value
-                                    ? '收起批量录入'
-                                    : '批量录入 ▾'
+                                    ? LEXICON_UI.customCard.closeBatchBtn
+                                    : LEXICON_UI.customCard.openBatchBtn
                             }
                             variant="secondary"
                             size="sm"
@@ -622,7 +632,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                             }}
                         />
                         <ButtonControl
-                            label="导出 JSON"
+                            label={LEXICON_UI.customCard.exportJsonBtn}
                             variant="secondary"
                             size="sm"
                             disabled={allWords.length === 0}
@@ -631,7 +641,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                             }}
                         />
                         <ButtonControl
-                            label="导出 CSV"
+                            label={LEXICON_UI.customCard.exportCsvBtn}
                             variant="secondary"
                             size="sm"
                             disabled={allWords.length === 0}
@@ -641,7 +651,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                         />
                         {allWords.length > 0 && (
                             <ButtonControl
-                                label="清空全部"
+                                label={LEXICON_UI.customCard.clearAllBtn}
                                 variant="danger"
                                 size="sm"
                                 className="da-lexicon-clear-custom-btn"
@@ -658,16 +668,14 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                             className="da-lexicon-batch-textarea"
                             rows={5}
                             value={state.batchPasteText.value}
-                            placeholder={
-                                '每行一条 (支持 tag,中文 或 - tag（中文）)，例如:\n- cowboy_shot（七分身/美式镜头）\nover_the_shoulder, 过肩视角\ndutch_angle'
-                            }
+                            placeholder={LEXICON_UI.customCard.batchPlaceholder}
                             onChange={(val) => {
                                 state.batchPasteText.value = val;
                             }}
                         />
                         <div className="da-extra-fields-toolbar">
                             <ButtonControl
-                                label="确认批量解析并导入"
+                                label={LEXICON_UI.customCard.batchImportBtn}
                                 variant="primary"
                                 size="sm"
                                 className="da-lexicon-batch-import-btn"
@@ -686,7 +694,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                             value={state.customSearchQuery.value}
                             clearable
                             inputClassName="da-lexicon-custom-search-input"
-                            placeholder="搜索自定义英文 Tag 或中文释义..."
+                            placeholder={LEXICON_UI.customCard.searchPlaceholder}
                             onChange={(val) => {
                                 state.customSearchQuery.value = val;
                             }}
@@ -697,9 +705,9 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                 {/* 3. 自定义词汇表格数据网格 */}
                 <div className="da-lexicon-table-container">
                     <div className="da-lexicon-table-header">
-                        <span className="da-lexicon-th-tag">英文 Tag</span>
-                        <span className="da-lexicon-th-cn">中文释义 / 别名</span>
-                        <span className="da-lexicon-th-action">操作</span>
+                        <span className="da-lexicon-th-tag">{LEXICON_UI.customCard.tableHeaders.tag}</span>
+                        <span className="da-lexicon-th-cn">{LEXICON_UI.customCard.tableHeaders.cn}</span>
+                        <span className="da-lexicon-th-action">{LEXICON_UI.customCard.tableHeaders.action}</span>
                     </div>
 
                     <div className="da-lexicon-custom-list">
@@ -720,9 +728,9 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                                         <line x1="7" y1="7" x2="7.01" y2="7" />
                                     </svg>
                                 </div>
-                                <div className="da-lexicon-empty-state__title">暂无自定义词条</div>
+                                <div className="da-lexicon-empty-state__title">{LEXICON_UI.customCard.emptyTitle}</div>
                                 <div className="da-lexicon-empty-state__subtitle">
-                                    可在下方直接输入 Tag 录入，或点击右上角「批量录入」导入已有词表
+                                    {LEXICON_UI.customCard.emptySubtitle}
                                 </div>
                             </div>
                         )}
@@ -749,7 +757,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                                         type="text"
                                         className="da-input da-lexicon-cell da-lexicon-cell-tag"
                                         value={item.tag}
-                                        placeholder="英文 Tag"
+                                        placeholder={LEXICON_UI.customCard.rowTagPlaceholder}
                                         onFocus={(e) => {
                                             state.cellBackupValue.value = (
                                                 e.currentTarget as HTMLInputElement
@@ -798,7 +806,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                                         type="text"
                                         className="da-input da-lexicon-cell da-lexicon-cell-cn"
                                         value={item.cn || ''}
-                                        placeholder="中文释义"
+                                        placeholder={LEXICON_UI.customCard.rowCnPlaceholder}
                                         onFocus={(e) => {
                                             state.cellBackupValue.value = (
                                                 e.currentTarget as HTMLInputElement
@@ -921,7 +929,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                                     type="text"
                                     className="da-input da-lexicon-cell da-lexicon-cell-tag da-lexicon-tail-tag"
                                     value={state.tailDraft.value.tag}
-                                    placeholder="+ 输入英文 Tag，Enter 保存"
+                                    placeholder={LEXICON_UI.customCard.tailTagPlaceholder}
                                     onInput={(e) => {
                                         state.tailDraft.value = {
                                             ...state.tailDraft.value,
@@ -961,7 +969,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                                     type="text"
                                     className="da-input da-lexicon-cell da-lexicon-cell-cn da-lexicon-tail-cn"
                                     value={state.tailDraft.value.cn}
-                                    placeholder="中文释义 (选填)"
+                                    placeholder={LEXICON_UI.customCard.tailCnPlaceholder}
                                     onInput={(e) => {
                                         state.tailDraft.value = {
                                             ...state.tailDraft.value,
@@ -1035,8 +1043,18 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                     size="lg"
                     value={currentSubTab}
                     options={[
-                        { label: `词汇文件 (${files.length})`, value: 'files' },
-                        { label: `自定义词库 (${customWordsCount})`, value: 'custom' },
+                        {
+                            label: formatUiText(LEXICON_UI.subTabs.filesTemplate, {
+                                count: files.length,
+                            }),
+                            value: 'files',
+                        },
+                        {
+                            label: formatUiText(LEXICON_UI.subTabs.customTemplate, {
+                                count: customWordsCount,
+                            }),
+                            value: 'custom',
+                        },
                     ]}
                     onChange={(val) => {
                         state.subTab.value = val as LexiconSubTab;
@@ -1048,36 +1066,36 @@ export function LexiconTab(props: LexiconTabProps): VNode {
             <div className="da-lexicon-stat-banner">
                 <div className="da-lexicon-stat-group">
                     <span className="da-lexicon-stat-pill">
-                        <span className="da-lexicon-stat-label">词表文件:</span>
+                        <span className="da-lexicon-stat-label">{LEXICON_UI.stats.filesLabel}</span>
                         <strong className="da-lexicon-stat-val">
                             {enabledFilesCount} 启用 / 共 {files.length}
                         </strong>
                     </span>
                     <span className="da-lexicon-stat-pill">
-                        <span className="da-lexicon-stat-label">外部词条:</span>
+                        <span className="da-lexicon-stat-label">{LEXICON_UI.stats.externalWordsLabel}</span>
                         <strong className="da-lexicon-stat-val">
                             {enabledFileWordsCount.toLocaleString()}
                         </strong>
                     </span>
                     <span className="da-lexicon-stat-pill">
-                        <span className="da-lexicon-stat-label">自定义词条:</span>
+                        <span className="da-lexicon-stat-label">{LEXICON_UI.stats.customWordsLabel}</span>
                         <strong className="da-lexicon-stat-val">
                             {customWordsCount.toLocaleString()}
                         </strong>
                     </span>
                     <span className="da-lexicon-stat-pill da-lexicon-stat-pill--ready">
                         <span className="da-lexicon-stat-dot" />
-                        <span className="da-lexicon-stat-label">本地索引:</span>
-                        <strong className="da-lexicon-stat-val">正常</strong>
+                        <span className="da-lexicon-stat-label">{LEXICON_UI.stats.indexLabel}</span>
+                        <strong className="da-lexicon-stat-val">{LEXICON_UI.stats.indexReadyText}</strong>
                     </span>
                 </div>
                 <div className="da-lexicon-stat-actions">
                     <ButtonControl
-                        label="重建索引"
+                        label={LEXICON_UI.stats.reindexLabel}
                         variant="secondary"
                         size="sm"
                         className="da-lexicon-reindex-btn"
-                        tooltip="重新读取本机保存的词库文件与自定义词条并刷新联想目录；若刚改完词条未及时联想出来，可点此刷新。"
+                        tooltip={LEXICON_UI.stats.reindexTooltip}
                         onClick={() => void state.rebuildIndex()}
                     />
                 </div>
@@ -1097,7 +1115,7 @@ export function createLexiconTabView(
     const lifecycleBridge: LexiconLifecycleBridge = {};
     return createPreactSettingsView<LexiconState>({
         id: 'lexicon',
-        title: '词库',
+        title: getTabDisplayTitle('lexicon'),
         className: 'da-tab-pane da-view-lexicon',
         state,
         render: () => <LexiconTab state={state} lifecycleBridge={lifecycleBridge} />,

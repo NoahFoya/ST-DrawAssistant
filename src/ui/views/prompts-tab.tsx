@@ -22,6 +22,10 @@ import {
     type PromptChannelMeta,
     type PromptsSubTabId,
 } from '../state/prompts-state';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+
+const PROMPTS_UI = uiCatalog.promptsAndMaterials.promptsTab;
 
 export type { PromptsSubTabId };
 
@@ -41,10 +45,10 @@ function ChannelWorkspace(props: {
             {!isChannelEnabled && (
                 <div className="da-channel-disabled-banner">
                     <span>
-                        当前「{meta.label}」通道未开启注入（可在「启用设置」或此处直接开启）
+                        {formatUiText(PROMPTS_UI.disabledBanner.textTemplate, { label: meta.label })}
                     </span>
                     <ButtonControl
-                        label="立即开启"
+                        label={PROMPTS_UI.disabledBanner.actionLabel}
                         variant="secondary"
                         size="sm"
                         onClick={() => state.toggleChannelEnabled(meta.id, true)}
@@ -60,7 +64,11 @@ function ChannelWorkspace(props: {
                     onImportFiles={(files) => void state.handleImportFiles(meta.id, files)}
                 />
             </div>
-            <CardView className="da-prompt-channel-card">
+            <CardView
+                title={meta.label}
+                subtitle={PROMPTS_UI.channels[meta.id].cardSubtitle}
+                className="da-prompt-channel-card"
+            >
                 <PromptEntriesManager
                     key={meta.id}
                     entries={entries}
@@ -84,7 +92,7 @@ export function PromptsTab(props: { state: PromptsState }): VNode {
                     value={currentTab}
                     options={[
                         ...PROMPT_CHANNELS.map((c) => ({ label: c.label, value: c.id })),
-                        { label: '启用设置', value: 'preview' },
+                        { label: PROMPTS_UI.subTabs.previewLabel, value: 'preview' },
                     ]}
                     onChange={(val) => {
                         state.subTab.value = val as PromptsSubTabId;
@@ -121,7 +129,7 @@ export function createPromptsTabView(): StatefulSettingsView<PromptsState> {
     const state = new PromptsState();
     return createPreactSettingsView<PromptsState>({
         id: 'prompts',
-        title: '提示词',
+        title: getTabDisplayTitle('prompts'),
         className: 'da-tab-pane da-view-prompts',
         state,
         render: () => <PromptsTab state={state} />,

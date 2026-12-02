@@ -23,6 +23,9 @@ import {
     SwitchControl,
 } from '../../framework';
 import { QuickSection, QuickFormRow, type QuickPanelSubViewProps } from './quick-shared';
+import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
+
+const QUICK_MAT_UI = uiCatalog.promptsAndMaterials.materialsTab.quick;
 
 export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
     const { state, settings: s } = props;
@@ -63,15 +66,15 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
     return (
         <div className="da-fqp-tab-content" data-tab="materials">
             {!hasActiveChat ? (
-                <QuickSection title="当前会话启用设置">
+                <QuickSection title={QUICK_MAT_UI.sessionSectionTitle}>
                     <div className="da-fqp-empty">
-                        当前未打开聊天会话。请先进入任意 SillyTavern 聊天记录，再管理当前会话的角色与服装列表。
+                        {QUICK_MAT_UI.noChatHint}
                     </div>
                 </QuickSection>
             ) : (
                 <>
-                    <QuickSection title="当前会话启用设置">
-                        <QuickFormRow label="扫描近 N 层对话">
+                    <QuickSection title={QUICK_MAT_UI.sessionSectionTitle}>
+                        <QuickFormRow label={QUICK_MAT_UI.scanDepth.label}>
                             <NumberInputControl
                                 value={sessionState.scanDepth ?? 2}
                                 min={0}
@@ -83,26 +86,30 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                         <SessionImportBar<CharacterPresetData>
                             variant="compact"
                             globalPresets={globalCharacters}
-                            emptyPlaceholder="全局角色预设为空"
-                            selectPlaceholder="选择角色预设添加到当前会话..."
-                            addButtonLabel="添加角色"
+                            emptyPlaceholder={QUICK_MAT_UI.charactersList.emptyPlaceholder}
+                            selectPlaceholder={QUICK_MAT_UI.charactersList.selectPlaceholder}
+                            addButtonLabel={QUICK_MAT_UI.charactersList.addButtonLabel}
                             onImport={(id) => state.importGlobalPresetToSession('character', id)}
                         />
                         <SessionImportBar<OutfitPresetData>
                             variant="compact"
                             globalPresets={globalOutfits}
-                            emptyPlaceholder="全局服装预设为空"
-                            selectPlaceholder="选择服装预设添加到当前会话..."
-                            addButtonLabel="添加服装"
+                            emptyPlaceholder={QUICK_MAT_UI.outfitsList.emptyPlaceholder}
+                            selectPlaceholder={QUICK_MAT_UI.outfitsList.selectPlaceholder}
+                            addButtonLabel={QUICK_MAT_UI.outfitsList.addButtonLabel}
                             onImport={(id) => state.importGlobalPresetToSession('outfit', id)}
                         />
                     </QuickSection>
 
-                    <QuickSection title={`角色启用列表 (${resolved.characters.length})`}>
+                    <QuickSection
+                        title={formatUiText(QUICK_MAT_UI.charactersList.titleTemplate, {
+                            count: resolved.characters.length,
+                        })}
+                    >
                         <SessionActivationList<CharacterPresetData>
                             variant="compact"
                             entries={resolved.characters}
-                            emptyText="当前会话暂无角色，请从预设库添加或前往启用设置创建"
+                            emptyText={QUICK_MAT_UI.charactersList.emptyText}
                             getDisplayName={(entry) =>
                                 normalizeCharacterData(entry.item.data).name || entry.item.name
                             }
@@ -112,11 +119,15 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                         />
                     </QuickSection>
 
-                    <QuickSection title={`服装启用列表 (${resolved.outfits.length})`}>
+                    <QuickSection
+                        title={formatUiText(QUICK_MAT_UI.outfitsList.titleTemplate, {
+                            count: resolved.outfits.length,
+                        })}
+                    >
                         <SessionActivationList<OutfitPresetData>
                             variant="compact"
                             entries={resolved.outfits}
-                            emptyText="当前会话暂无服装，请从预设库添加或前往启用设置创建"
+                            emptyText={QUICK_MAT_UI.outfitsList.emptyText}
                             getDisplayName={(entry) =>
                                 normalizeOutfitData(entry.item.data).name || entry.item.name
                             }
@@ -128,14 +139,14 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                 </>
             )}
 
-            <QuickSection title="楼层解析与格式预设">
-                <QuickFormRow label="档案解析预设">
+            <QuickSection title={QUICK_MAT_UI.extractionAndFormatSectionTitle}>
+                <QuickFormRow label={QUICK_MAT_UI.fields.extractionPreset.label}>
                     <SelectControl
                         value={activeExtId}
                         disabled={extPresets.length === 0}
                         options={
                             extPresets.length === 0
-                                ? [{ label: '暂无解析预设', value: '' }]
+                                ? [{ label: QUICK_MAT_UI.fields.extractionPreset.emptyOption, value: '' }]
                                 : extPresets.map((ep) => ({
                                       label: ep.name,
                                       value: ep.id,
@@ -148,7 +159,7 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                 </QuickFormRow>
                 {activeExtPreset && (
                     <>
-                        <QuickFormRow label="启用楼层档案提取">
+                        <QuickFormRow label={QUICK_MAT_UI.fields.extractionEnabled.label}>
                             <SwitchControl
                                 value={extData.enabled !== false}
                                 onChange={(val) =>
@@ -158,7 +169,7 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                                 }
                             />
                         </QuickFormRow>
-                        <QuickFormRow label="AI 回复后自动检测并弹窗确认">
+                        <QuickFormRow label={QUICK_MAT_UI.fields.autoDetect.label}>
                             <SwitchControl
                                 value={extData.autoDetect !== false}
                                 onChange={(val) =>
@@ -168,7 +179,7 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                                 }
                             />
                         </QuickFormRow>
-                        <QuickFormRow label="折叠楼层原始文本">
+                        <QuickFormRow label={QUICK_MAT_UI.fields.collapseFloorText.label}>
                             <SwitchControl
                                 value={extData.collapseInFloor !== false}
                                 onChange={(val) =>
@@ -180,13 +191,13 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                         </QuickFormRow>
                     </>
                 )}
-                <QuickFormRow label="变量与宏格式预设">
+                <QuickFormRow label={QUICK_MAT_UI.fields.formatPreset.label}>
                     <SelectControl
                         value={activeFmtId}
                         disabled={fmtPresets.length === 0}
                         options={
                             fmtPresets.length === 0
-                                ? [{ label: '暂无格式预设', value: '' }]
+                                ? [{ label: QUICK_MAT_UI.fields.formatPreset.emptyOption, value: '' }]
                                 : fmtPresets.map((fp) => ({
                                       label: fp.name,
                                       value: fp.id,

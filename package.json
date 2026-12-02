@@ -17,6 +17,8 @@
     "test:all": "vitest run",
     "verify": "node tests/verify.mjs",
     "verify:ui": "node tests/ui-playground/verify-headless.mjs",
+    "docs:ui-catalog": "node scripts/sync-ui-docs.mjs",
+    "docs:ui-catalog:check": "node scripts/sync-ui-docs.mjs --check",
     "mock:openai": "node tests/helpers/start-mock-server.mjs",
     "preview:ui": "node tests/ui-playground/server.mjs",
     "check-terms": "node tests/check-terms.mjs",

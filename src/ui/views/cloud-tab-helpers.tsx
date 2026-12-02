@@ -3,6 +3,7 @@
  */
 
 import type { VNode } from 'preact';
+import { uiCatalog } from '../../config/ui-catalog';
 import { CardView, TextareaControl } from '../framework';
 import { CustomBodyJsonController } from '../state/custom-body-json-state';
 
@@ -20,15 +21,14 @@ export function CustomBodyJsonCard(props: CustomBodyJsonCardProps): VNode {
     const { controller, dirtyFields, invalidFields, placeholder } = props;
     const isJsonDirty = dirtyFields.has('customBodyJson');
     const isJsonInvalid = !controller.isValid.value || invalidFields.has('customBodyJson');
+    const jsonCardCopy = uiCatalog.providers.shared.customBodyJsonCard;
 
     return (
-        <CardView title="自定义请求参数 (JSON)">
+        <CardView title={jsonCardCopy.title} subtitle={jsonCardCopy.subtitle}>
             <div className="da-textarea-row">
                 <div className="da-textarea-header">
-                    <label className="da-field-label">JSON 附加参数</label>
-                    <span className="da-field-help">
-                        可选填入合法 JSON 对象，生图请求时将合并至请求体顶层
-                    </span>
+                    <label className="da-field-label">{jsonCardCopy.fieldLabel}</label>
+                    <span className="da-field-help">{jsonCardCopy.fieldHelp}</span>
                 </div>
                 <TextareaControl
                     className="da-custom-body-json"

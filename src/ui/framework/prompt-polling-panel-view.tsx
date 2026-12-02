@@ -5,6 +5,7 @@
 import { useRef } from 'preact/hooks';
 import type { VNode } from 'preact';
 import { PROMPT_POLLING_PRESET_ID } from '../../config/constants';
+import { uiCatalog } from '../../config/ui-catalog';
 import { summarizePromptPollingPool } from '../composite/prompt-polling-manager';
 import { openPromptPollingModal } from '../modal/prompt-polling-modal';
 import type { ProviderTabState } from '../state/provider-tab-state';
@@ -43,10 +44,12 @@ export function PromptPollingPanelView(props: PromptPollingPanelViewProps): VNod
         });
     };
 
+    const pollingCopy = uiCatalog.providers.shared.promptPollingPanel;
+
     return (
         <FormFieldView
-            label="轮询候选池"
-            tooltip="管理参与随机抽取的提示词预设列表；列表为空时自动从当前服务的全部可用预设中抽取"
+            label={pollingCopy.label}
+            tooltip={pollingCopy.tooltip}
             dirty={dirtyFields.has('promptPollingPool')}
             invalid={summary.isInvalid}
             className="da-polling-entry-row"
@@ -58,7 +61,7 @@ export function PromptPollingPanelView(props: PromptPollingPanelViewProps): VNod
                     dot={true}
                 />
                 <ButtonControl
-                    label="管理轮询池"
+                    label={pollingCopy.manageButtonLabel}
                     variant="secondary"
                     size="sm"
                     onClick={handleOpenModal}

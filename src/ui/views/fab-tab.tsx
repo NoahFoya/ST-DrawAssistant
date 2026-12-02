@@ -24,15 +24,19 @@ import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
 import { verifyUploadedImageFile } from '../../util/browser-io';
 import { Toast } from '../feedback/toast';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 
 type FabAnimationOption = NonNullable<DrawAssistantSettings['ui']['fab']['animationType']>;
 
+const fabTabCopy = uiCatalog.workspaceTools.fabTab;
+
 const FAB_ANIMATION_OPTIONS: readonly { value: FabAnimationOption; label: string }[] = [
-    { value: 'starlight', label: '星光环绕' },
-    { value: 'orbit-ring', label: '流光环绕' },
-    { value: 'aurora-pulse', label: '呼吸脉冲' },
-    { value: 'ripple', label: '波纹扩散' },
-    { value: 'none', label: '禁用' },
+    { value: 'starlight', label: fabTabCopy.animationLabels.starlight },
+    { value: 'orbit-ring', label: fabTabCopy.animationLabels['orbit-ring'] },
+    { value: 'aurora-pulse', label: fabTabCopy.animationLabels['aurora-pulse'] },
+    { value: 'ripple', label: fabTabCopy.animationLabels.ripple },
+    { value: 'none', label: fabTabCopy.animationLabels.none },
 ];
 
 export const FAB_BUILTIN_ICONS: Record<string, string> = {
@@ -49,10 +53,10 @@ interface BuiltinIconItem {
 }
 
 const BUILTIN_ICON_LIST: BuiltinIconItem[] = [
-    { id: 'palette', label: '调色盘', svg: FAB_BUILTIN_ICONS.palette },
-    { id: 'sparkles', label: '星星', svg: FAB_BUILTIN_ICONS.sparkles },
-    { id: 'image', label: '画作', svg: FAB_BUILTIN_ICONS.image },
-    { id: 'brush', label: '画笔', svg: FAB_BUILTIN_ICONS.brush },
+    { id: 'palette', label: fabTabCopy.iconLabels.palette, svg: FAB_BUILTIN_ICONS.palette },
+    { id: 'sparkles', label: fabTabCopy.iconLabels.sparkles, svg: FAB_BUILTIN_ICONS.sparkles },
+    { id: 'image', label: fabTabCopy.iconLabels.image, svg: FAB_BUILTIN_ICONS.image },
+    { id: 'brush', label: fabTabCopy.iconLabels.brush, svg: FAB_BUILTIN_ICONS.brush },
 ];
 
 function isCustomFabIcon(icon: string): boolean {
@@ -133,24 +137,35 @@ export function FabTab(): VNode {
         : 'starlight';
     const isCustom = isCustomFabIcon(currentIcon);
 
+    const basicCopy = fabTabCopy.cards.basic;
+    const appearanceCopy = fabTabCopy.cards.appearance;
+
     return (
         <>
-            <CardView title="基础配置">
-                <FormFieldView label="启用悬浮球" width="w-toggle">
+            <CardView title={basicCopy.title} subtitle={basicCopy.subtitle}>
+                <FormFieldView
+                    label={basicCopy.fields.visible.label}
+                    tooltip={basicCopy.fields.visible.tooltip}
+                    width="w-toggle"
+                >
                     <SwitchControl
                         value={visible}
                         onChange={(checked) => updateFabSettings({ visible: checked })}
                     />
                 </FormFieldView>
 
-                <FormFieldView label="悬浮球不透明度" width="w-240">
+                <FormFieldView
+                    label={basicCopy.fields.opacity.label}
+                    tooltip={basicCopy.fields.opacity.tooltip}
+                    width="w-240"
+                >
                     <NumberInputControl
                         min={20}
                         max={100}
                         step={5}
                         precision={0}
                         value={opacityPct}
-                        unit="%"
+                        unit={basicCopy.fields.opacity.unit}
                         onChange={(val) =>
                             updateFabSettings({
                                 opacity: Number((val / 100).toFixed(2)),
@@ -159,9 +174,12 @@ export function FabTab(): VNode {
                     />
                 </FormFieldView>
 
-                <FormFieldView label="悬浮球位置">
+                <FormFieldView
+                    label={basicCopy.fields.position.label}
+                    tooltip={basicCopy.fields.position.tooltip}
+                >
                     <ButtonControl
-                        label="重置默认位置"
+                        label={basicCopy.fields.position.buttonLabel}
                         variant="secondary"
                         onClick={() => {
                             eventBus.emit('ui:reset-fab-position');
@@ -171,9 +189,9 @@ export function FabTab(): VNode {
                 </FormFieldView>
 
                 <FormFieldView
-                    label="启用快捷面板"
+                    label={basicCopy.fields.quickPanelEnabled.label}
                     width="w-toggle"
-                    tooltip="开启后单击悬浮球可展开或收起快捷面板，快速切换生图服务、预设与高频开关；双击悬浮球或点击面板顶栏「主设置」可直接打开主设置窗口。"
+                    tooltip={basicCopy.fields.quickPanelEnabled.tooltip}
                 >
                     <SwitchControl
                         value={quickPanelEnabled}
@@ -184,8 +202,11 @@ export function FabTab(): VNode {
                 </FormFieldView>
             </CardView>
 
-            <CardView title="图标与外观">
-                <FormFieldView label="预设图标">
+            <CardView title={appearanceCopy.title} subtitle={appearanceCopy.subtitle}>
+                <FormFieldView
+                    label={appearanceCopy.fields.builtinIcon.label}
+                    tooltip={appearanceCopy.fields.builtinIcon.tooltip}
+                >
                     <div className="da-fab-icon-grid">
                         {BUILTIN_ICON_LIST.map((item) => {
                             const isActive = !isCustom && currentIcon === item.id;
@@ -205,13 +226,13 @@ export function FabTab(): VNode {
                 </FormFieldView>
 
                 <FormFieldView
-                    label="自定义图标"
-                    tooltip="支持上传本地图片（PNG / JPG / WebP）作为悬浮球头像，图片保存在浏览器本地并自动居中裁切。"
+                    label={appearanceCopy.fields.customIcon.label}
+                    tooltip={appearanceCopy.fields.customIcon.tooltip}
                 >
                     <div className="da-fab-custom-icon-wrapper">
                         <div className={`da-fab-preview-avatar${isCustom ? ' has-custom' : ''}`}>
                             {isCustom ? (
-                                <img alt="自定义头像预览" src={currentIcon} />
+                                <img alt={appearanceCopy.fields.customIcon.altText} src={currentIcon} />
                             ) : (
                                 <div
                                     className="da-fab-icon"
@@ -226,14 +247,18 @@ export function FabTab(): VNode {
 
                         <div className="da-fab-action-group">
                             <ButtonControl
-                                label={isCustom ? '更换图片' : '上传本地图片'}
+                                label={
+                                    isCustom
+                                        ? appearanceCopy.fields.customIcon.replaceLabel
+                                        : appearanceCopy.fields.customIcon.uploadLabel
+                                }
                                 variant="secondary"
                                 size="sm"
                                 onClick={() => fileInputRef.current?.click()}
                             />
                             {isCustom && (
                                 <ButtonControl
-                                    label="移除"
+                                    label={appearanceCopy.fields.customIcon.removeLabel}
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => {
@@ -258,7 +283,11 @@ export function FabTab(): VNode {
                     </div>
                 </FormFieldView>
 
-                <FormFieldView label="绘图动效" width="w-240">
+                <FormFieldView
+                    label={appearanceCopy.fields.animationType.label}
+                    tooltip={appearanceCopy.fields.animationType.tooltip}
+                    width="w-240"
+                >
                     <SelectControl
                         value={currentAnim}
                         options={[...FAB_ANIMATION_OPTIONS]}
@@ -275,7 +304,7 @@ export function FabTab(): VNode {
 export function createFabTabView(): SettingsView {
     return createPreactSettingsView({
         id: 'fab',
-        title: '悬浮球',
+        title: getTabDisplayTitle('fab'),
         className: 'da-tab-pane da-view-fab',
         render: () => <FabTab />,
     });

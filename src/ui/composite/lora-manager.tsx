@@ -25,6 +25,7 @@ import { overlayStack } from '../framework/overlay-stack';
 import { computeAnchoredPosition, viewportService } from '../layout/viewport';
 import { collectKeywordRegexErrors } from '../../pipeline/material-definitions';
 import { DEFAULT_LORA_WEIGHTS, formatLoraWeightSummary } from '../../domain/lora/lora-syntax';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { attachTagAutocomplete } from './tag-autocomplete';
 
 /** 单个已挂载 LoRA 条目数据模型 */
@@ -115,14 +116,12 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
         .filter(Boolean)
         .join(' ');
 
+    const loraCopy = uiCatalog.providers.shared.loraManager;
+
     return (
         <div
             className={rootClasses}
-            title={
-                isMissing
-                    ? '服务端未检测到此模型，请确认文件位置或重新同步模型列表'
-                    : undefined
-            }
+            title={isMissing ? loraCopy.missingModelTitle : undefined}
         >
             <div className="da-lora-item__row--header">
                 <div className="da-lora-item__identity">
@@ -138,11 +137,11 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
                                 className="da-lora-item__name"
                                 title={item.modelName || ''}
                             >
-                                {item.modelName || '(未命名模型)'}
+                                {item.modelName || loraCopy.unnamedModelFallback}
                             </span>
                             <span
                                 className="da-lora-item__missing-dot"
-                                title="服务端未检测到此模型，请确认文件位置或重新同步模型列表"
+                                title={loraCopy.missingModelTitle}
                                 style={{ display: isMissing ? 'inline-block' : 'none' }}
                             />
                         </div>
@@ -158,8 +157,8 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
                         disabled={!item.enabled}
                         className="da-lora-item__trigger-seg"
                         options={[
-                            { label: '常驻', value: 'always' },
-                            { label: '关键词', value: 'keyword' },
+                            { label: loraCopy.triggerModeOptions.always, value: 'always' },
+                            { label: loraCopy.triggerModeOptions.keyword, value: 'keyword' },
                         ]}
                         onChange={(val) =>
                             onUpdate(item.id, {
@@ -170,14 +169,14 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
                     <button
                         type="button"
                         className="da-lora-item__delete-badge da-lora-item__remove-btn"
-                        aria-label="移除该 LoRA"
-                        title="移除该 LoRA"
+                        aria-label={loraCopy.removeButtonTitle}
+                        title={loraCopy.removeButtonTitle}
                         onClick={(e) => {
                             e.stopPropagation();
                             onDelete(item.id);
                         }}
                     >
-                        移除
+                        {loraCopy.removeButtonLabel}
                     </button>
                 </div>
             </div>
@@ -186,14 +185,12 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
                 className={`da-lora-item__row--keywords${isKeywordMode ? '' : ' da-hidden'}`}
             >
                 <div className="da-lora-kw-field">
-                    <label className="da-lora-param-label">
-                        触发关键词 (当次生图提示词命中任一词或正则时挂载该 LoRA)
-                    </label>
+                    <label className="da-lora-param-label">{loraCopy.keywordsFieldLabel}</label>
                     <textarea
                         ref={kwInputRef}
                         className={`da-textarea da-lora-kw-input${firstError ? ' is-invalid' : ''}`}
                         rows={2}
-                        placeholder="输入触发关键词或 /正则/i（支持 Tag 联想，多个用英文逗号分隔）..."
+                        placeholder={loraCopy.keywordsPlaceholder}
                         value={item.keywords || ''}
                         disabled={!item.enabled}
                         aria-invalid={firstError ? 'true' : 'false'}
@@ -213,7 +210,7 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
 
             <div className="da-lora-item__row--params">
                 <div className="da-lora-param-group">
-                    <span className="da-lora-param-label">模型权重</span>
+                    <span className="da-lora-param-label">{loraCopy.modelWeightLabel}</span>
                     <NumberInputControl
                         value={item.modelWeight ?? DEFAULT_LORA_WEIGHTS.modelWeight}
                         min={-2.0}
@@ -225,7 +222,7 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
                     />
                 </div>
                 <div className="da-lora-param-group">
-                    <span className="da-lora-param-label">CLIP 权重</span>
+                    <span className="da-lora-param-label">{loraCopy.clipWeightLabel}</span>
                     <NumberInputControl
                         value={item.clipWeight ?? DEFAULT_LORA_WEIGHTS.clipWeight}
                         min={-2.0}
@@ -239,9 +236,9 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
                 <div className="da-lora-param-group">
                     <span
                         className="da-lora-param-label"
-                        title="仅在使用包含 ComfyUI-WeiLin 节点的工作流时生效"
+                        title={loraCopy.triggerWeightTitle}
                     >
-                        触发词权重 (仅 WeiLin)
+                        {loraCopy.triggerWeightLabel}
                     </span>
                     <NumberInputControl
                         value={item.triggerWeight ?? DEFAULT_LORA_WEIGHTS.triggerWeight}
@@ -272,9 +269,10 @@ export interface LoraManagerViewProps {
  * 声明式 Preact LoRA 管理器组件。
  */
 export function LoraManagerView(props: LoraManagerViewProps): VNode {
+    const loraCopy = uiCatalog.providers.shared.loraManager;
     const {
-        title = 'LoRA 模型管理',
-        subtitle = '检索并配置生图 LoRA 模型及权重',
+        title = loraCopy.defaultTitle,
+        subtitle = loraCopy.defaultSubtitle,
         embedded = false,
         availableModels = [],
         items,
@@ -533,8 +531,8 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
         Boolean(selectedAddModelName) && availableModels.includes(selectedAddModelName);
     const placeholder =
         availableModels.length > 0
-            ? `输入关键词联想或点击下拉选择 LoRA 模型 (共 ${availableModels.length} 个)...`
-            : '暂未同步服务端 LoRA 列表，请先在服务连接卡片中测试并同步';
+            ? formatUiText(loraCopy.searchPlaceholderTemplate, { count: availableModels.length })
+            : loraCopy.emptySyncPlaceholder;
 
     const innerContent = (
         <>
@@ -545,10 +543,7 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
                         dangerouslySetInnerHTML={{ __html: renderIcon('info', 14) }}
                     />
                     <span className="da-lora-capability-note__text">
-                        <strong>Model / CLIP 权重</strong>由当前引擎与工作流自动注入（SD-WebUI 转{' '}
-                        <code>{'<lora:...>'}</code>，ComfyUI 原生工作流自动拼接内置节点）。若需使用
-                        <strong>触发词权重 (Trigger)</strong>等更精细的 LoRA 控制，需安装{' '}
-                        <strong>ComfyUI-WeiLin</strong> 插件并选用含 WeiLin 节点的工作流。
+                        {loraCopy.capabilityNote}
                     </span>
                 </div>
 
@@ -633,7 +628,7 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
                             <button
                                 type="button"
                                 className="da-lora-combobox__clear"
-                                title="清空输入"
+                                title={loraCopy.clearInputTitle}
                                 style={{
                                     display: inputText.length > 0 ? 'inline-flex' : 'none',
                                 }}
@@ -650,7 +645,7 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
                             <button
                                 type="button"
                                 className="da-lora-combobox__toggle"
-                                title="展开/收起候选模型列表"
+                                title={loraCopy.toggleDropdownTitle}
                                 disabled={availableModels.length === 0}
                                 onClick={(e) => {
                                     e.stopPropagation();
@@ -669,7 +664,7 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
                     </div>
 
                     <ButtonControl
-                        label="添加"
+                        label={loraCopy.addButtonLabel}
                         variant="secondary"
                         size="sm"
                         disabled={!canAdd}
@@ -695,7 +690,7 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
                 className="da-lora-list__empty"
                 style={{ display: count === 0 ? 'block' : 'none' }}
             >
-                暂无已挂载 LoRA 模型，可从上方下拉框选择并添加
+                {loraCopy.emptyListText}
             </div>
         </>
     );

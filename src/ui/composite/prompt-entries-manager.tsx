@@ -27,6 +27,9 @@ import {
     TextInputControl,
     TextareaControl,
 } from '../framework';
+import { uiCatalog } from '../../config/ui-catalog';
+
+const ENTRIES_UI = uiCatalog.promptsAndMaterials.promptsTab.entriesManager;
 
 export interface WiPositionOption {
     readonly value: number;
@@ -38,11 +41,11 @@ export interface WiPositionOption {
 
 /** SillyTavern setExtensionPrompt 实际支持的 5 个插入位置枚举 */
 export const WI_POSITION_OPTIONS: readonly WiPositionOption[] = [
-    { value: 0, label: '角色定义前', isDepthEnabled: false, position: 2, role: 0 },
-    { value: 1, label: '角色定义后', isDepthEnabled: false, position: 0, role: 0 },
-    { value: 40, label: '[系统] 深度 @D', isDepthEnabled: true, position: 1, role: 0 },
-    { value: 41, label: '[用户] 深度 @D', isDepthEnabled: true, position: 1, role: 1 },
-    { value: 42, label: '[AI] 深度 @D', isDepthEnabled: true, position: 1, role: 2 },
+    { value: 0, label: ENTRIES_UI.positionOptions[0].label, isDepthEnabled: false, position: 2, role: 0 },
+    { value: 1, label: ENTRIES_UI.positionOptions[1].label, isDepthEnabled: false, position: 0, role: 0 },
+    { value: 40, label: ENTRIES_UI.positionOptions[2].label, isDepthEnabled: true, position: 1, role: 0 },
+    { value: 41, label: ENTRIES_UI.positionOptions[3].label, isDepthEnabled: true, position: 1, role: 1 },
+    { value: 42, label: ENTRIES_UI.positionOptions[4].label, isDepthEnabled: true, position: 1, role: 2 },
 ];
 
 /** 从条目的 position 与 role 映射到位置下拉选项值 */
@@ -328,8 +331,8 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                             variant="primary"
                             size="md"
                             icon={ICONS.plus}
-                            label="新建条目"
-                            tooltip="新增提示词条目"
+                            label={ENTRIES_UI.toolbar.addLabel}
+                            tooltip={ENTRIES_UI.toolbar.addTooltip}
                             className="da-wi-btn--add"
                             onClick={handleAddEntry}
                         />
@@ -337,8 +340,8 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                             variant="secondary"
                             size="md"
                             icon={ICONS.chevronsUpDown}
-                            tooltip="展开/收起全部条目"
-                            ariaLabel="展开/收起全部条目"
+                            tooltip={ENTRIES_UI.toolbar.expandAllTooltip}
+                            ariaLabel={ENTRIES_UI.toolbar.expandAllTooltip}
                             className="da-btn--icon da-wi-btn--icon"
                             onClick={toggleAllExpand}
                         />
@@ -346,8 +349,8 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                             variant="secondary"
                             size="md"
                             icon={ICONS.toggleRight}
-                            tooltip="全部开启/全部关闭条目"
-                            ariaLabel="全部开启/全部关闭条目"
+                            tooltip={ENTRIES_UI.toolbar.toggleAllTooltip}
+                            ariaLabel={ENTRIES_UI.toolbar.toggleAllTooltip}
                             className="da-btn--icon da-wi-btn--icon"
                             onClick={toggleAllEnabled}
                         />
@@ -358,7 +361,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                             value={searchQuery}
                             prefixIcon={ICONS.search}
                             clearable
-                            placeholder="搜索标题或关键词..."
+                            placeholder={ENTRIES_UI.toolbar.searchPlaceholder}
                             className="da-wi-search-wrapper"
                             inputClassName="da-wi-search-input"
                             onChange={setSearchQuery}
@@ -370,11 +373,11 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                 setFilterMode(val as typeof filterMode)
                             }
                             options={[
-                                { value: 'all', label: '全部类型' },
-                                { value: 'always', label: '常驻注入' },
-                                { value: 'keyword', label: '条件触发' },
-                                { value: 'enabled', label: '仅已启用' },
-                                { value: 'disabled', label: '仅已停用' },
+                                { value: 'all', label: ENTRIES_UI.toolbar.filterOptions.all },
+                                { value: 'always', label: ENTRIES_UI.toolbar.filterOptions.always },
+                                { value: 'keyword', label: ENTRIES_UI.toolbar.filterOptions.keyword },
+                                { value: 'enabled', label: ENTRIES_UI.toolbar.filterOptions.enabled },
+                                { value: 'disabled', label: ENTRIES_UI.toolbar.filterOptions.disabled },
                             ]}
                         />
                     </div>
@@ -383,20 +386,20 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                 {/* 2.2 表头列标 */}
                 <div className="da-wi-header-labels">
                     <span className="da-wi-col-expand-toggle" />
-                    <span className="da-wi-col-title">条目标题 / 备注</span>
-                    <span className="da-wi-col-trigger">触发策略</span>
-                    <span className="da-wi-col-pos">插入位置</span>
-                    <span className="da-wi-col-depth">深度</span>
-                    <span className="da-wi-col-order">顺序</span>
-                    <span className="da-wi-col-actions">操作</span>
+                    <span className="da-wi-col-title">{ENTRIES_UI.headers.title}</span>
+                    <span className="da-wi-col-trigger">{ENTRIES_UI.headers.trigger}</span>
+                    <span className="da-wi-col-pos">{ENTRIES_UI.headers.position}</span>
+                    <span className="da-wi-col-depth">{ENTRIES_UI.headers.depth}</span>
+                    <span className="da-wi-col-order">{ENTRIES_UI.headers.order}</span>
+                    <span className="da-wi-col-actions">{ENTRIES_UI.headers.actions}</span>
                 </div>
 
                 {/* 2.3 条目列表与抽屉 */}
                 {filteredEntries.length === 0 ? (
                     <div className="da-wi-empty">
                         {searchQuery
-                            ? '未找到符合条件的提示词条目'
-                            : '当前预设暂无条目，请点击上方「新建条目」添加'}
+                            ? ENTRIES_UI.empty.noMatch
+                            : ENTRIES_UI.empty.emptyPreset}
                     </div>
                 ) : (
                     <div className="da-wi-rows-container">
@@ -406,8 +409,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                             const matchedWiOpt = WI_POSITION_OPTIONS.find((o) => o.value === wiPosVal);
                             const isDepthActive = matchedWiOpt?.isDepthEnabled ?? entry.position === 1;
                             const isAlwaysMode = entry.triggerMode === 'always';
-                            const alwaysModeHint =
-                                '当前为常驻触发模式，切换为「条件」触发后可配置';
+                            const alwaysModeHint = ENTRIES_UI.row.alwaysModeHint;
                             const depthVal =
                                 numDrafts[`${entry.id}:depth`] ??
                                 String(isDepthActive ? entry.depth ?? 0 : 0);
@@ -438,7 +440,11 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                         <button
                                             type="button"
                                             className={`da-wi-toggle-arrow ${isExpanded ? 'is-open' : ''}`}
-                                            title={isExpanded ? '收起抽屉' : '展开抽屉编辑提示词'}
+                                            title={
+                                                isExpanded
+                                                    ? ENTRIES_UI.row.collapseTooltip
+                                                    : ENTRIES_UI.row.expandTooltip
+                                            }
                                             onClick={() => toggleExpand(entry.id)}
                                         >
                                             <span dangerouslySetInnerHTML={{ __html: ICONS.chevronDown }} />
@@ -448,7 +454,11 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                         <button
                                             type="button"
                                             className={`da-wi-enable-pill ${entry.enabled ? 'is-active' : ''}`}
-                                            title={entry.enabled ? '点击禁用' : '点击启用'}
+                                            title={
+                                                entry.enabled
+                                                    ? ENTRIES_UI.row.disableTooltip
+                                                    : ENTRIES_UI.row.enableTooltip
+                                            }
                                             onClick={() =>
                                                 handlePatchEntry(entry.id, {
                                                     enabled: !entry.enabled,
@@ -462,7 +472,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                         <input
                                             type="text"
                                             className="da-wi-title-input"
-                                            placeholder="条目标题或备注..."
+                                            placeholder={ENTRIES_UI.row.titlePlaceholder}
                                             value={entry.name}
                                             onInput={(e) =>
                                                 handlePatchEntry(entry.id, {
@@ -479,8 +489,8 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                 }`}
                                                 tooltip={
                                                     isAlwaysMode
-                                                        ? '常驻注入 (每轮生效)'
-                                                        : '条件触发 (关键词命中时生效)'
+                                                        ? ENTRIES_UI.row.triggerAlwaysTooltip
+                                                        : ENTRIES_UI.row.triggerKeywordTooltip
                                                 }
                                                 value={entry.triggerMode || 'keyword'}
                                                 onChange={(val) =>
@@ -489,8 +499,8 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                     })
                                                 }
                                                 options={[
-                                                    { value: 'always', label: '常驻' },
-                                                    { value: 'keyword', label: '条件' },
+                                                    { value: 'always', label: ENTRIES_UI.row.triggerOptions.always },
+                                                    { value: 'keyword', label: ENTRIES_UI.row.triggerOptions.keyword },
                                                 ]}
                                             />
                                         </div>
@@ -566,7 +576,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                             min={0}
                                             max={9999}
                                             value={orderVal}
-                                            title="同位置/深度排序权重 Order（数值越小越靠前）"
+                                            title={ENTRIES_UI.row.orderTitle}
                                             onInput={(e) =>
                                                 handleNumericInput(
                                                     entry.id,
@@ -594,8 +604,8 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                 variant="ghost"
                                                 size="sm"
                                                 icon={ICONS.copy}
-                                                tooltip="复制此条目"
-                                                ariaLabel="复制此条目"
+                                                tooltip={ENTRIES_UI.row.duplicateTooltip}
+                                                ariaLabel={ENTRIES_UI.row.duplicateTooltip}
                                                 className="da-btn--icon"
                                                 onClick={() => handleCloneEntry(entry)}
                                             />
@@ -603,8 +613,8 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                 variant="ghost"
                                                 size="sm"
                                                 icon={ICONS.trash}
-                                                tooltip="删除此条目"
-                                                ariaLabel="删除此条目"
+                                                tooltip={ENTRIES_UI.row.deleteTooltip}
+                                                ariaLabel={ENTRIES_UI.row.deleteTooltip}
                                                 className="da-btn--icon da-btn--danger"
                                                 onClick={() => handleDeleteEntry(entry.id)}
                                             />
@@ -617,10 +627,12 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                             {/* 第一排：主关键词 + 匹配逻辑 + 次要关键词 (过滤) */}
                                             <div className="da-wi-drawer__row da-wi-drawer__keywords-block">
                                                 <div className="da-wi-field da-wi-field--main-kw">
-                                                    <label className="da-wi-label">主关键词</label>
+                                                    <label className="da-wi-label">
+                                                        {ENTRIES_UI.drawer.primaryKeywordsLabel}
+                                                    </label>
                                                     <TextInputControl
                                                         value={entry.keywords || ''}
-                                                        placeholder="关键词或 /正则/i（多个用 , 分隔）"
+                                                        placeholder={ENTRIES_UI.drawer.primaryKeywordsPlaceholder}
                                                         disabled={isAlwaysMode}
                                                         invalid={mainKwErrors.length > 0}
                                                         tooltip={
@@ -643,7 +655,9 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                 </div>
 
                                                 <div className="da-wi-field da-wi-field--logic">
-                                                    <label className="da-wi-label">匹配逻辑</label>
+                                                    <label className="da-wi-label">
+                                                        {ENTRIES_UI.drawer.logicLabel}
+                                                    </label>
                                                     <SelectControl
                                                         className="da-wi-drawer-select"
                                                         value={entry.logicType || 'and_any'}
@@ -655,18 +669,20 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                             })
                                                         }
                                                         options={[
-                                                            { value: 'and_any', label: '满足任意 (包含任一)' },
-                                                            { value: 'and_all', label: '全部满足 (包含所有)' },
-                                                            { value: 'not_any', label: '排除任意 (出现则排除)' },
+                                                            { value: 'and_any', label: ENTRIES_UI.drawer.logicOptions.and_any },
+                                                            { value: 'and_all', label: ENTRIES_UI.drawer.logicOptions.and_all },
+                                                            { value: 'not_any', label: ENTRIES_UI.drawer.logicOptions.not_any },
                                                         ]}
                                                     />
                                                 </div>
 
                                                 <div className="da-wi-field da-wi-field--filter-kw">
-                                                    <label className="da-wi-label">次要关键词 (过滤)</label>
+                                                    <label className="da-wi-label">
+                                                        {ENTRIES_UI.drawer.secondaryKeywordsLabel}
+                                                    </label>
                                                     <TextInputControl
                                                         value={entry.secondaryKeywords || ''}
-                                                        placeholder="次要关键词或 /正则/i（留空则不限制）"
+                                                        placeholder={ENTRIES_UI.drawer.secondaryKeywordsPlaceholder}
                                                         disabled={isAlwaysMode}
                                                         invalid={filterKwErrors.length > 0}
                                                         tooltip={
@@ -696,10 +712,12 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                     title={
                                                         isAlwaysMode
                                                             ? alwaysModeHint
-                                                            : '关键词模式下向前扫描最近几条聊天消息（0 表示不扫描聊天消息，默认 2 条）'
+                                                            : ENTRIES_UI.drawer.scanDepthTooltip
                                                     }
                                                 >
-                                                    <span className="da-wi-label">扫描深度</span>
+                                                    <span className="da-wi-label">
+                                                        {ENTRIES_UI.drawer.scanDepthLabel}
+                                                    </span>
                                                     <input
                                                         type="number"
                                                         min={0}
@@ -731,7 +749,9 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                             )
                                                         }
                                                     />
-                                                    <span className="da-wi-option-unit">条</span>
+                                                    <span className="da-wi-option-unit">
+                                                        {ENTRIES_UI.drawer.scanDepthUnit}
+                                                    </span>
                                                 </div>
 
                                                 <label
@@ -747,7 +767,9 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                             })
                                                         }
                                                     />
-                                                    <span className="da-wi-label">区分大小写</span>
+                                                    <span className="da-wi-label">
+                                                        {ENTRIES_UI.drawer.caseSensitiveLabel}
+                                                    </span>
                                                 </label>
 
                                                 <label
@@ -755,7 +777,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                     title={
                                                         isAlwaysMode
                                                             ? alwaysModeHint
-                                                            : '开启后，纯 ASCII/英文关键词仅在完整词边界处命中，避免短词误触发'
+                                                            : ENTRIES_UI.drawer.matchWholeWordsTooltip
                                                     }
                                                 >
                                                     <SwitchControl
@@ -767,14 +789,18 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                             })
                                                         }
                                                     />
-                                                    <span className="da-wi-label">全词匹配</span>
+                                                    <span className="da-wi-label">
+                                                        {ENTRIES_UI.drawer.matchWholeWordsLabel}
+                                                    </span>
                                                 </label>
                                             </div>
 
                                             {/* 第二排：正文编辑区 + Token 与字符数实时统计 */}
                                             <div className="da-wi-drawer__textarea-wrapper">
                                                 <div className="da-wi-drawer__textarea-header">
-                                                    <span className="da-wi-content-title">提示词内容</span>
+                                                    <span className="da-wi-content-title">
+                                                        {ENTRIES_UI.drawer.contentTitle}
+                                                    </span>
                                                     <div className="da-wi-textarea-stats">
                                                         <span className="da-wi-stat-badge">
                                                             (Token: ~{Math.ceil((entry.content || '').length / 4)})
@@ -787,7 +813,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                 <TextareaControl
                                                     className="da-wi-textarea"
                                                     rows={5}
-                                                    placeholder="输入提示词正文，支持 Tagcomplete 自动联想、{{出图数量}} / {{生图开始标记}} / {{生图结束标记}} 与酒馆 {{// 注释}}..."
+                                                    placeholder={ENTRIES_UI.drawer.contentPlaceholder}
                                                     value={entry.content || ''}
                                                     onChange={(val) =>
                                                         handlePatchEntry(entry.id, {

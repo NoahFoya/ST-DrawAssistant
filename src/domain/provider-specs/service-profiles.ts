@@ -277,6 +277,3 @@ export const IMAGE_STORAGE_QUALITY_OPTIONS: ReadonlyArray<{
     { value: 'jpeg-high', label: 'JPEG 高画质 (92%)' },
     { value: 'jpeg-medium', label: 'JPEG 标准 (85%)' },
 ];
-
-export const IMAGE_STORAGE_QUALITY_TOOLTIP =
-    '「原图」保留出图服务原始格式并写入完整绘图参数；「无损 PNG」兼容下载后拖入 ComfyUI 读取参数，WebP 与 JPEG 体积更小且同样保留参数。';

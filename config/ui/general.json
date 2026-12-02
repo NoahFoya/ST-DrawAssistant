@@ -1,0 +1,205 @@
+{
+  "$schema": "st-drawassistant-ui-catalog-v1",
+  "cards": {
+    "basic": {
+      "id": "general-basic",
+      "title": "基础配置",
+      "subtitle": "控制扩展总开关、当前生图服务、网络通道与超时取消策略",
+      "fields": {
+        "enabled": {
+          "label": "启用插件",
+          "tooltip": "关闭后暂停楼层生图按钮、自动出图与提示词注入，已存配置与本机图库不受影响。"
+        },
+        "activeProvider": {
+          "label": "生图服务",
+          "tooltip": "选择点击生图或自动出图时调用的生图后端，各后端详细参数请在左侧对应子页配置。"
+        },
+        "transport": {
+          "label": "连接方式",
+          "tooltip": "默认由浏览器直连；遇到跨域拦截或远程 HTTPS 访问本地服务时切为「酒馆代理」（需在 config.yaml 开启 enableCorsProxy；ComfyUI 局部重绘不支持代理）。",
+          "tooltipTauriSuffix": " 当前为 TauriTavern 环境，不支持「酒馆代理」，请保持「浏览器直连」。",
+          "options": {
+            "direct": "浏览器直连",
+            "relay": "酒馆代理"
+          }
+        },
+        "timeoutSec": {
+          "label": "请求超时",
+          "unit": "秒",
+          "tooltip": "单次出图或接口响应的最长等待时间；高清放大或生图较慢时建议适当调大，避免中途超时中断。"
+        },
+        "cancelOnChatChange": {
+          "label": "切换聊天时取消任务",
+          "tooltip": "默认开启：切到其他聊天时取消未完成的任务；关闭后继续后台出图，成图仅存入「本地图库」。"
+        },
+        "cancelOnSwipe": {
+          "label": "重 roll 时取消旧分支任务",
+          "tooltip": "默认开启：右滑重 roll 生成新分支时自动取消旧分支未完成的任务；翻看已有分支保留队列。"
+        }
+      }
+    },
+    "interact": {
+      "id": "general-interact",
+      "title": "交互与触发",
+      "subtitle": "配置正文生图标记识别、楼层交互入口与历史消息正则清理",
+      "fields": {
+        "promptStartTag": {
+          "label": "生图开始标记",
+          "placeholder": "例如: image###",
+          "tooltip": "在 AI 回复正文中成对识别生图指令，支持用「|」同时分隔正负向词（如 image### 1girl | lowres ###），模板中可用 {{生图开始标记}} 引用。"
+        },
+        "promptEndTag": {
+          "label": "生图结束标记",
+          "placeholder": "例如: ###",
+          "tooltip": "与生图开始标记成对闭合（默认 ###），可在提示词模板中通过 {{生图结束标记}} 引用。"
+        },
+        "storyImageCount": {
+          "label": "出图数量",
+          "unit": "处",
+          "tooltip": "注入提示词模板的 {{出图数量}} 变量（1–10，默认 2）；内置故事插画预设会按此数量在正文中安排画面。"
+        },
+        "autoGenerate": {
+          "label": "AI 回复后自动出图",
+          "tooltip": "开启后，当 AI 完成回复并解析出有效生图指令时自动触发出图，无需手动点击楼层按钮。"
+        },
+        "hideButtonOnDone": {
+          "label": "出图后隐藏按钮",
+          "tooltip": "开启后，出图完成将隐藏该楼层下方的生图按钮；需要重绘时可通过右键、长按或大图预览菜单操作。"
+        },
+        "imageActionPanelEnabled": {
+          "label": "图片编辑面板",
+          "tooltip": "开启后，桌面端右键图片、移动端长按（500ms）或在大图预览菜单中可打开编辑与重绘面板。"
+        },
+        "lightboxEnabled": {
+          "label": "点击查看大图",
+          "tooltip": "开启后点击楼层图片可全屏放大查看，支持手势缩放、翻页对比历史版本与查阅生成参数。"
+        },
+        "lightboxHistoryLimit": {
+          "label": "历史对比保留上限",
+          "unit": "张",
+          "tooltip": "楼层图重绘后在放大预览中保留的翻页对比数量（默认 10 张，0 为不保留）；超出仅解除关联，不删原图。"
+        },
+        "cleanPromptPunctuation": {
+          "label": "标点与空行自动整理",
+          "tooltip": "开启后自动合并重复标点、清理多余逗号并压缩连续空白行；关闭后保留原始标点与换行。"
+        },
+        "normalizeChinesePunctuation": {
+          "label": "中文标点转英文逗号",
+          "tooltip": "开启后将中文全角逗号「，」与顿号「、」转为英文半角「, 」，兼容仅按英文逗号分词的模型；默认关闭。"
+        },
+        "thinkingDisplayMode": {
+          "label": "思考标签显示",
+          "tooltip": "设置对话中 <imagethink> 与 <designthink> 标签块的前端展示方式，不影响通用思考链 <think>（不生成这两类标签则无额外变化）。选「折叠」或「隐藏」时同步写入酒馆全局正则，停用插件后仍生效。",
+          "options": {
+            "show": "显示",
+            "collapse": "折叠",
+            "hide": "隐藏"
+          }
+        },
+        "cleanHistoryThinking": {
+          "label": "清理历史思考标签",
+          "tooltip": "同步写入酒馆全局正则：发送对话上下文前自动剥离历史消息中的 <imagethink> 与 <designthink> 标签块（不影响通用 <think>；未生成这两类标签则无额外效果），停用插件后仍生效。"
+        },
+        "cleanHistoryMarkup": {
+          "label": "清理历史绘画指令",
+          "tooltip": "同步写入酒馆全局正则：发送上下文前自动剥离历史消息中的生图指令块，节省 Token 且不影响已出图片，停用插件后仍生效。"
+        },
+        "cleanHistoryArchive": {
+          "label": "清理历史档案标签",
+          "tooltip": "同步写入酒馆全局正则：发送上下文前自动剥离历史消息中的 <character>、<outfit> 及自定义档案标签，停用插件后仍生效。"
+        }
+      }
+    },
+    "display": {
+      "id": "general-display",
+      "title": "图片显示",
+      "subtitle": "调整楼层内生成图片的对齐位置、缩放填充方式与隐私遮罩",
+      "fields": {
+        "align": {
+          "label": "对齐方式",
+          "tooltip": "设置楼层图片在消息容器中的水平对齐位置。",
+          "options": {
+            "flex-start": "靠左对齐",
+            "center": "居中对齐",
+            "flex-end": "靠右对齐"
+          },
+          "compactOptions": {
+            "flex-start": "靠左",
+            "center": "居中",
+            "flex-end": "靠右"
+          }
+        },
+        "objectFit": {
+          "label": "缩放模式",
+          "tooltip": "完整显示：保持比例完整展示；裁剪填充：铺满容器并裁切溢出边缘；原始尺寸：按原像素大小显示。",
+          "options": {
+            "contain": "完整显示",
+            "cover": "裁剪填充",
+            "none": "原始尺寸"
+          },
+          "compactOptions": {
+            "contain": "完整",
+            "cover": "裁剪",
+            "none": "原始"
+          }
+        },
+        "maxWidthPct": {
+          "label": "最大宽度",
+          "unit": "%",
+          "tooltip": "限制楼层图片占消息正文宽度的最大百分比（默认 100%）。"
+        },
+        "maxHeight": {
+          "label": "最大高度",
+          "unit": "px",
+          "tooltip": "限制楼层图片的最大显示高度（默认 480px），超出时按缩放模式适配。"
+        },
+        "rounded": {
+          "label": "圆角显示",
+          "tooltip": "开启后为楼层图片应用圆角边框，关闭则以直角显示。"
+        },
+        "displayMode": {
+          "label": "显示模式",
+          "tooltip": "正常：直接显示完整图片；模糊：默认高斯模糊遮罩，悬停或查看大图恢复清晰；折叠：默认收起，点击展开。",
+          "options": {
+            "normal": "正常",
+            "blur": "模糊",
+            "collapse": "折叠"
+          }
+        }
+      }
+    },
+    "storage": {
+      "id": "general-storage",
+      "title": "存储设置",
+      "subtitle": "配置本地图库的图片保存格式与酒馆服务器同步备份策略",
+      "fields": {
+        "imageQuality": {
+          "label": "图片存储格式",
+          "tooltip": "「原图」保留出图服务原始格式并写入绘图参数；「无损 PNG」兼容拖入 ComfyUI 读图；WebP / JPEG 体积更小且同样保留参数。",
+          "options": {
+            "original": "原图",
+            "png": "无损 PNG",
+            "webp-high": "WebP 高画质 (90%)",
+            "webp-medium": "WebP 标准 (80%)",
+            "jpeg-high": "JPEG 高画质 (92%)",
+            "jpeg-medium": "JPEG 标准 (85%)"
+          }
+        },
+        "saveToServer": {
+          "label": "同步转存至酒馆",
+          "tooltip": "出图成功后同步上传一份图片到酒馆服务器目录，方便跨设备同步或备份聊天数据时保留图片。"
+        }
+      }
+    }
+  },
+  "notices": {
+    "tauriRelay": {
+      "compactStrong": "TauriTavern 不支持「酒馆代理」：",
+      "compactBody": "请切回「浏览器直连」。",
+      "compactAction": "切为直连",
+      "fullStrong": "当前宿主（TauriTavern）不支持「酒馆代理」：",
+      "fullBody": "宿主机壳未提供 `/proxy/` 转发接口，继续使用将直接报错拦截，请切换为「浏览器直连」。",
+      "fullAction": "切换为浏览器直连"
+    }
+  }
+}

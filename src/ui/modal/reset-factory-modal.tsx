@@ -24,6 +24,9 @@ import {
 import { overlayStack } from '../framework/overlay-stack';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+
+const RESET_UI = uiCatalog.modals.resetFactory;
 
 export interface ResetFactoryModalOptions {
     /** 恢复完成后的回调 */
@@ -68,92 +71,92 @@ interface ResetGroupDef {
 
 const RESET_GROUPS: ResetGroupDef[] = [
     {
-        title: '核心配置与预设',
-        subtitle: '选定项目将恢复为默认值并重载对应内置默认预设',
+        title: RESET_UI.groups.core.title,
+        subtitle: RESET_UI.groups.core.subtitle,
         options: [
             {
                 key: 'general',
-                label: '全局基础设置',
-                desc: '生图总开关、通信传输模式、任务超时、生图标记与卡片联动规则',
+                label: RESET_UI.options.general.label,
+                desc: RESET_UI.options.general.desc,
                 defaultChecked: true,
             },
             {
                 key: 'providers',
-                label: '生图后端服务配置',
-                desc: 'SD-WebUI / ComfyUI / NovelAI / OpenAI / Gemini / Grok 服务的连接地址与参数',
+                label: RESET_UI.options.providers.label,
+                desc: RESET_UI.options.providers.desc,
                 defaultChecked: true,
             },
             {
                 key: 'ui',
-                label: '界面交互与排版设置',
-                desc: '悬浮球外观与绘图动效、大图预览、楼层按钮、图片编辑面板与图片显示设置',
+                label: RESET_UI.options.ui.label,
+                desc: RESET_UI.options.ui.desc,
                 defaultChecked: true,
             },
             {
                 key: 'themePresets',
-                label: '界面主题预设',
-                desc: '重置本地主题预设并恢复默认配色方案',
+                label: RESET_UI.options.themePresets.label,
+                desc: RESET_UI.options.themePresets.desc,
                 defaultChecked: true,
             },
             {
                 key: 'drawingPresets',
-                label: '生图参数预设',
-                desc: '本地采样器、CFG、步数、分辨率等默认生图参数预设',
+                label: RESET_UI.options.drawingPresets.label,
+                desc: RESET_UI.options.drawingPresets.desc,
                 defaultChecked: true,
             },
             {
                 key: 'promptPresets',
-                label: '提示词模板预设',
-                desc: '正向/负向提示词模板与默认 LoRA 挂载规则',
+                label: RESET_UI.options.promptPresets.label,
+                desc: RESET_UI.options.promptPresets.desc,
                 defaultChecked: true,
             },
             {
                 key: 'workflowPresets',
-                label: 'ComfyUI 工作流预设',
-                desc: '本地 ComfyUI 工作流 API 图结构与节点映射',
+                label: RESET_UI.options.workflowPresets.label,
+                desc: RESET_UI.options.workflowPresets.desc,
                 defaultChecked: true,
             },
             {
                 key: 'promptChannels',
-                label: '提示词四大通道预设',
-                desc: '故事插画、词汇指导、素材创作与素材注入通道模板与启用状态',
+                label: RESET_UI.options.promptChannels.label,
+                desc: RESET_UI.options.promptChannels.desc,
                 defaultChecked: true,
             },
             {
                 key: 'characterPresets',
-                label: '角色档案库',
-                desc: '本地示例角色档案、基础特征与各部位标签模板',
+                label: RESET_UI.options.characterPresets.label,
+                desc: RESET_UI.options.characterPresets.desc,
                 defaultChecked: true,
             },
             {
                 key: 'outfitPresets',
-                label: '服装档案库',
-                desc: '本地示例服装档案、基础特征与各部位标签模板',
+                label: RESET_UI.options.outfitPresets.label,
+                desc: RESET_UI.options.outfitPresets.desc,
                 defaultChecked: true,
             },
             {
                 key: 'materialExtractionAndFormat',
-                label: '楼层提取与格式预设',
-                desc: '楼层素材提取规则、起止标记、宏映射规则与部位宏定义',
+                label: RESET_UI.options.materialExtractionAndFormat.label,
+                desc: RESET_UI.options.materialExtractionAndFormat.desc,
                 defaultChecked: true,
             },
         ],
     },
     {
-        title: '本地持久化数据与缓存 (谨慎操作)',
-        subtitle: '包含本地已持久化的词库与图库数据，清空后无法撤销，请谨慎操作',
+        title: RESET_UI.groups.localData.title,
+        subtitle: RESET_UI.groups.localData.subtitle,
         options: [
             {
                 key: 'resetLocalLexicon',
-                label: '清空本机联想词库',
-                desc: '清空所有已导入的词库文件与自定义词汇表（默认不勾选）',
+                label: RESET_UI.options.resetLocalLexicon.label,
+                desc: RESET_UI.options.resetLocalLexicon.desc,
                 defaultChecked: false,
                 isDanger: true,
             },
             {
                 key: 'resetLocalGallery',
-                label: '清空本机生成图库与图片缓存',
-                desc: '清空浏览器本机保存的历史图片与参数记录（默认不勾选）',
+                label: RESET_UI.options.resetLocalGallery.label,
+                desc: RESET_UI.options.resetLocalGallery.desc,
                 defaultChecked: false,
                 isDanger: true,
             },
@@ -280,12 +283,12 @@ function ResetFactoryModalView(props: {
         <ModalShell
             id="reset-factory-modal"
             size="md"
-            title="恢复出厂设置"
-            subtitle="勾选需要重置的项目。选定分类将清空自建项并重新载入官方推荐静态文件，未勾选项完整保留。"
+            title={RESET_UI.title}
+            subtitle={RESET_UI.subtitle}
             backdropClassName="da-reset-factory-backdrop"
             panelClassName="da-reset-factory-panel"
             bodyClassName="da-reset-factory-body"
-            closeButtonAriaLabel="关闭弹窗"
+            closeButtonAriaLabel={RESET_UI.closeAriaLabel}
             closeOnBackdrop={!submitting}
             closeOnEscape={!submitting}
             onBeforeClose={() => !submittingRef.current}
@@ -293,7 +296,9 @@ function ResetFactoryModalView(props: {
             onClose={onDisposeModal}
             footerLeft={
                 <span className="da-reset-factory-count">
-                    {`已勾选 ${selectedCount} 项${hasDanger ? ' (含高危本地数据)' : ''}`}
+                    {`${formatUiText(RESET_UI.selectedCountTemplate, { count: selectedCount })}${
+                        hasDanger ? RESET_UI.dangerCountSuffix : ''
+                    }`}
                 </span>
             }
             footerRight={
@@ -301,7 +306,7 @@ function ResetFactoryModalView(props: {
                     <ButtonControl
                         variant="secondary"
                         size="sm"
-                        label="取消"
+                        label={RESET_UI.cancelBtn}
                         disabled={submitting}
                         onClick={() => {
                             void shellControllerRef.current?.requestClose();
@@ -311,20 +316,24 @@ function ResetFactoryModalView(props: {
                         variant="danger"
                         size="sm"
                         loading={submitting}
-                        loadingText="正在恢复..."
+                        loadingText={RESET_UI.loadingText}
                         disabled={selectedCount === 0}
-                        label={selectedCount === 0 ? '请勾选项目' : `恢复所选 (${selectedCount})`}
+                        label={
+                            selectedCount === 0
+                                ? RESET_UI.emptySubmitBtn
+                                : formatUiText(RESET_UI.submitTemplate, { count: selectedCount })
+                        }
                         onClick={() => handleConfirm()}
                     />
                 </>
             }
         >
             <div className="da-reset-factory-toolbar">
-                <span className="da-reset-factory-toolbar__label">快捷勾选:</span>
+                <span className="da-reset-factory-toolbar__label">{RESET_UI.toolbarLabel}</span>
                 <ButtonControl
                     variant="secondary"
                     size="sm"
-                    label="全选 (不含本地数据)"
+                    label={RESET_UI.quickAllBtn}
                     className="da-reset-factory-quick-btn"
                     disabled={submitting}
                     onClick={() =>
@@ -336,7 +345,7 @@ function ResetFactoryModalView(props: {
                 <ButtonControl
                     variant="secondary"
                     size="sm"
-                    label="仅预设配置"
+                    label={RESET_UI.quickPresetsBtn}
                     className="da-reset-factory-quick-btn"
                     disabled={submitting}
                     onClick={() => applyQuickSelect((k) => PRESET_QUICK_KEYS.includes(k))}
@@ -344,7 +353,7 @@ function ResetFactoryModalView(props: {
                 <ButtonControl
                     variant="secondary"
                     size="sm"
-                    label="仅基础设置"
+                    label={RESET_UI.quickBasicBtn}
                     className="da-reset-factory-quick-btn"
                     disabled={submitting}
                     onClick={() => applyQuickSelect((k) => BASIC_QUICK_KEYS.includes(k))}
@@ -352,7 +361,7 @@ function ResetFactoryModalView(props: {
                 <ButtonControl
                     variant="secondary"
                     size="sm"
-                    label="清空选择"
+                    label={RESET_UI.quickClearBtn}
                     className="da-reset-factory-quick-btn"
                     disabled={submitting}
                     onClick={() => applyQuickSelect(() => false)}

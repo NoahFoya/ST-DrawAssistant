@@ -1,0 +1,580 @@
+{
+  "$schema": "st-drawassistant-ui-catalog-v1",
+  "tabs": [
+    {
+      "id": "general",
+      "title": "插件设置",
+      "group": "general",
+      "navOrder": 1,
+      "dividerBefore": false,
+      "isProvider": false,
+      "guideSection": "plugin",
+      "quickPanelTabId": "general",
+      "description": "扩展总开关、网络连接方式、楼层交互行为与本地图片保存策略"
+    },
+    {
+      "id": "comfyui",
+      "title": "ComfyUI",
+      "group": "provider",
+      "navOrder": 2,
+      "dividerBefore": false,
+      "isProvider": true,
+      "guideSection": "provider",
+      "quickPanelTabId": "provider",
+      "description": "本地或远程 ComfyUI 服务连接、API 工作流与采样绘图参数"
+    },
+    {
+      "id": "sdwebui",
+      "title": "SD-WebUI / Forge",
+      "group": "provider",
+      "navOrder": 3,
+      "dividerBefore": false,
+      "isProvider": true,
+      "guideSection": "provider",
+      "quickPanelTabId": "provider",
+      "description": "Automatic1111 / Forge / reForge 服务连接、大模型与绘图参数"
+    },
+    {
+      "id": "novelai",
+      "title": "NovelAI",
+      "group": "provider",
+      "navOrder": 4,
+      "dividerBefore": false,
+      "isProvider": true,
+      "guideSection": "provider",
+      "quickPanelTabId": "provider",
+      "description": "NovelAI 官方/反代连接、V3/V4.5/V5 模型规格与专属绘图参数"
+    },
+    {
+      "id": "openai",
+      "title": "OpenAI 兼容",
+      "group": "provider",
+      "navOrder": 5,
+      "dividerBefore": false,
+      "isProvider": true,
+      "guideSection": "provider",
+      "quickPanelTabId": "provider",
+      "description": "OpenAI 及兼容格式生图服务连接、模型设置与自定义请求参数"
+    },
+    {
+      "id": "gemini",
+      "title": "Google Gemini",
+      "group": "provider",
+      "navOrder": 6,
+      "dividerBefore": false,
+      "isProvider": true,
+      "guideSection": "provider",
+      "quickPanelTabId": "provider",
+      "description": "Google Gemini / Imagen 生图连接、画幅比例与分辨率分档"
+    },
+    {
+      "id": "grok",
+      "title": "xAI Grok",
+      "group": "provider",
+      "navOrder": 7,
+      "dividerBefore": false,
+      "isProvider": true,
+      "guideSection": "provider",
+      "quickPanelTabId": "provider",
+      "description": "xAI Grok Imagine 生图连接、画幅比例与出图规格设置"
+    },
+    {
+      "id": "prompts",
+      "title": "提示词",
+      "group": "workspace",
+      "navOrder": 8,
+      "dividerBefore": false,
+      "isProvider": false,
+      "guideSection": "prompts",
+      "quickPanelTabId": "prompts",
+      "description": "多通道提示词条目注入、词汇指导、深度分配与最终预览"
+    },
+    {
+      "id": "materials",
+      "title": "素材管理",
+      "group": "workspace",
+      "navOrder": 9,
+      "dividerBefore": false,
+      "isProvider": false,
+      "guideSection": "materials",
+      "quickPanelTabId": "materials",
+      "description": "角色与服装档案管理、分层标签解析、动态宏与自动提取设置"
+    },
+    {
+      "id": "lexicon",
+      "title": "词库",
+      "group": "workspace",
+      "navOrder": 10,
+      "dividerBefore": false,
+      "isProvider": false,
+      "guideSection": "prompts",
+      "description": "Danbooru / 本地标签词库检索、分类筛选与自定义词汇增删"
+    },
+    {
+      "id": "presets",
+      "title": "预设管理",
+      "group": "workspace",
+      "navOrder": 11,
+      "dividerBefore": false,
+      "isProvider": false,
+      "guideSection": "tools",
+      "description": "跨模块预设总览、内置预设库载入卸载与批量导入导出"
+    },
+    {
+      "id": "gallery",
+      "title": "本地图库",
+      "group": "workspace",
+      "navOrder": 12,
+      "dividerBefore": true,
+      "isProvider": false,
+      "guideSection": "gallery",
+      "description": "本机 IndexedDB 生图作品浏览、收藏筛选、元数据查看与重绘"
+    },
+    {
+      "id": "theme",
+      "title": "主题设置",
+      "group": "system",
+      "navOrder": 13,
+      "dividerBefore": false,
+      "isProvider": false,
+      "guideSection": "tools",
+      "description": "界面色彩主题预设切换、实时预览与自定义色板调校"
+    },
+    {
+      "id": "fab",
+      "title": "悬浮球",
+      "group": "system",
+      "navOrder": 14,
+      "dividerBefore": false,
+      "isProvider": false,
+      "guideSection": "tools",
+      "description": "桌面与移动端悬浮球显隐、图标动效、快捷面板开关与位置重置"
+    },
+    {
+      "id": "logs",
+      "title": "日志与统计",
+      "group": "system",
+      "navOrder": 15,
+      "dividerBefore": true,
+      "isProvider": false,
+      "guideSection": "tools",
+      "description": "生图耗时与成功率统计趋势图及按等级筛选的实时运行日志"
+    },
+    {
+      "id": "about",
+      "title": "关于",
+      "group": "system",
+      "navOrder": 16,
+      "dividerBefore": false,
+      "isProvider": false,
+      "guideSection": "tools",
+      "description": "版本检查更新、环境连接诊断导出、精选友情链接与恢复默认"
+    }
+  ],
+  "settingsShell": {
+    "brandPrefix": "ST-DrawAssistant ",
+    "versionBadgeText": "v{version}",
+    "versionUpdateBadgeText": "v{version} · 可更新",
+    "versionTitle": "点击查看关于与诊断信息",
+    "versionUpdateTitle": "检测到新版本，点击前往「关于」查看并更新",
+    "themeSelectAriaLabel": "快捷切换界面主题",
+    "themeDefaultTitle": "快捷切换界面主题",
+    "themeInvalidTitleTemplate": "当前主题预设不存在或已失效 (ID: {id})",
+    "themeEmptyOption": "暂无可用主题",
+    "helpAriaLabel": "打开使用引导",
+    "helpTitle": "查看功能说明与使用引导",
+    "closeAriaLabel": "关闭设置面板",
+    "navAriaLabel": "设置选项卡导航",
+    "providerToggleAriaLabel": "展开或收起生图服务抽屉",
+    "disabledTabTitle": "功能规划中",
+    "placeholderDefaultDesc": "模块装配就绪"
+  },
+  "quickPanel": {
+    "ariaLabel": "ST-DrawAssistant 快捷设置面板",
+    "title": "ST-DrawAssistant",
+    "versionTemplate": "v{version}",
+    "mainSettingsBtn": "主设置",
+    "mainSettingsTitle": "打开主设置窗口 (或双击悬浮球)",
+    "closeTitle": "关闭快捷面板 (Esc)",
+    "closeAriaLabel": "关闭快捷面板",
+    "tabs": [
+      { "id": "general", "label": "插件设置", "description": "高频开关、代理方式与图片显示设置" },
+      { "id": "provider", "label": "服务设置", "description": "快速切换当前生图服务与模型参数" },
+      { "id": "prompts", "label": "提示词", "description": "快速开关各注入通道与无素材跳过规则" },
+      { "id": "materials", "label": "素材管理", "description": "快速浏览并切换当前会话启用角色" }
+    ]
+  },
+  "drawer": {
+    "openSettingsTitleTemplate": "打开 {title} 设置面板",
+    "enabledTitle": "启用绘画助手",
+    "enabledDesc": "控制扩展核心调度、楼层提取与提示词注入处理流程",
+    "fabVisibleTitle": "显示常驻悬浮球",
+    "fabVisibleDesc": "在酒馆主视窗右下角显示快捷唤起入口",
+    "openButtonText": "打开绘画助手设置面板",
+    "resetFabButtonText": "复位悬浮球位置",
+    "resetFabTitle": "将悬浮球坐标重置为右下角默认初始位置",
+    "resetFabToast": "已将悬浮球复位至右下角初始位置"
+  },
+  "modals": {
+    "changelog": {
+      "title": "版本更新说明",
+      "subtitle": "查看 ST-DrawAssistant 版本更新与变更记录",
+      "closeAriaLabel": "关闭弹窗",
+      "gotoPresetsBtn": "前往预设管理",
+      "confirmBtn": "知道了",
+      "emptyText": "暂无更新日志记录",
+      "expandTooltipTemplate": "展开全部 {count} 项更新",
+      "collapseTooltip": "收起更新细节",
+      "collapseBtn": "收起"
+    },
+    "lora": {
+      "title": "LoRA 模型与权重配置",
+      "subtitle": "从已同步的服务端模型列表检索添加，可调节权重与触发词条",
+      "clearBtn": "清空列表",
+      "cancelBtn": "取消",
+      "applyBtn": "应用配置"
+    },
+    "promptPolling": {
+      "title": "提示词轮询候选池",
+      "subtitle": "挑选参与随机轮询的提示词预设；列表为空时自动轮询全部预设",
+      "clearBtn": "清空列表",
+      "cancelBtn": "取消",
+      "applyBtn": "应用配置"
+    },
+    "resetFactory": {
+      "title": "恢复出厂设置",
+      "subtitle": "选定分类将重置为内置默认配置并重载默认预设，未勾选项保持不变",
+      "closeAriaLabel": "关闭弹窗",
+      "selectedCountTemplate": "已勾选 {count} 项",
+      "dangerCountSuffix": " (含高危本地数据)",
+      "cancelBtn": "取消",
+      "loadingText": "正在恢复...",
+      "emptySubmitBtn": "请勾选项目",
+      "submitTemplate": "恢复所选 ({count})",
+      "toolbarLabel": "快捷勾选:",
+      "quickAllBtn": "全选 (不含本地数据)",
+      "quickPresetsBtn": "仅预设配置",
+      "quickBasicBtn": "仅基础设置",
+      "quickClearBtn": "清空选择",
+      "groups": {
+        "core": {
+          "title": "核心配置与预设",
+          "subtitle": "选定项目将恢复为默认值并重载对应内置默认预设"
+        },
+        "localData": {
+          "title": "本地持久化数据与缓存 (谨慎操作)",
+          "subtitle": "包含本地已持久化的词库与图库数据，清空后无法撤销，请谨慎操作"
+        }
+      },
+      "options": {
+        "general": {
+          "label": "全局基础设置",
+          "desc": "生图总开关、网络接入方式、任务超时、生图标记与卡片联动规则"
+        },
+        "providers": {
+          "label": "生图后端服务配置",
+          "desc": "SD-WebUI / ComfyUI / NovelAI / OpenAI / Gemini / Grok 服务的连接地址与参数"
+        },
+        "ui": {
+          "label": "界面交互与排版设置",
+          "desc": "悬浮球外观与绘图动效、大图预览、楼层按钮、图片编辑面板与图片显示设置"
+        },
+        "themePresets": {
+          "label": "界面主题预设",
+          "desc": "重置本地主题预设并恢复默认配色方案"
+        },
+        "drawingPresets": {
+          "label": "生图参数预设",
+          "desc": "本地采样器、引导系数、步数、分辨率等默认生图参数预设"
+        },
+        "promptPresets": {
+          "label": "提示词模板预设",
+          "desc": "正向/负向提示词模板与默认 LoRA 挂载规则"
+        },
+        "workflowPresets": {
+          "label": "ComfyUI 工作流预设",
+          "desc": "本地 ComfyUI 工作流 API 图结构与节点映射"
+        },
+        "promptChannels": {
+          "label": "提示词四大通道预设",
+          "desc": "故事插画、词汇指导、素材创作与素材注入通道模板与启用状态"
+        },
+        "characterPresets": {
+          "label": "角色档案库",
+          "desc": "本地示例角色档案、基础特征与各部位标签模板"
+        },
+        "outfitPresets": {
+          "label": "服装档案库",
+          "desc": "本地示例服装档案、基础特征与各部位标签模板"
+        },
+        "materialExtractionAndFormat": {
+          "label": "楼层提取与格式预设",
+          "desc": "楼层素材提取规则、起止标记、宏规则与部位宏定义"
+        },
+        "resetLocalLexicon": {
+          "label": "清空本机联想词库",
+          "desc": "清空所有已导入的词库文件与自定义词汇表（默认不勾选）"
+        },
+        "resetLocalGallery": {
+          "label": "清空本机生成图库与图片缓存",
+          "desc": "清空浏览器本机保存的历史图片与参数记录（默认不勾选）"
+        }
+      }
+    },
+    "worldbookImport": {
+      "importModal": {
+        "titleTemplate": "导入酒馆原生世界书：{name}",
+        "subtitleTemplate": "共解析 {count} 条世界书条目（完整保留原书分隔线与注释项），请勾选需要导入的条目",
+        "defaultPresetName": "导入的世界书预设",
+        "createModeLabel": "新建为独立预设",
+        "appendModeNamedTemplate": "追加至当前预设（{name}）",
+        "appendModeUnnamed": "追加至当前预设",
+        "closeAriaLabel": "关闭弹窗",
+        "selectedCountTemplate": "已勾选 {selected} / {total} 条",
+        "cancelBtn": "取消",
+        "confirmBtn": "确认导入",
+        "namePlaceholder": "输入新预设名称",
+        "selectAllBtn": "全选",
+        "selectNoneBtn": "全不选",
+        "selectEnabledBtn": "仅选原启用项",
+        "badgeOriginalEnabled": "原启用",
+        "badgeOriginalDisabled": "原禁用",
+        "badgeAlways": "常驻",
+        "badgeKeywordTemplate": "关键词 ({count})"
+      },
+      "exportFormatModal": {
+        "fallbackPresetName": "提示词预设",
+        "titleTemplate": "导出提示词预设：{name}",
+        "subtitleTemplate": "当前预设共包含 {count} 条提示词条目，请选择需要导出的 JSON 文件格式：",
+        "closeAriaLabel": "关闭弹窗",
+        "cancelBtn": "取消",
+        "exportStWorldbookBtn": "导出为酒馆原生世界书 JSON",
+        "exportPluginPresetBtn": "导出为插件预设 JSON"
+      }
+    },
+    "sessionMaterialEditor": {
+      "createCharacterTitle": "新建会话角色档案",
+      "createOutfitTitle": "新建会话服装档案",
+      "editCharacterTitleTemplate": "编辑会话角色 · {name}",
+      "editOutfitTitleTemplate": "编辑会话服装 · {name}",
+      "unnamedFallback": "未命名",
+      "subtitle": "仅修改当前聊天会话内的独立档案副本；如需同步全局预设，可通过下方导入/导出条操作。",
+      "dirtyStatusText": "存在尚未保存的会话修改",
+      "syncedStatusText": "当前内容已同步",
+      "cancelBtn": "取消",
+      "saveBtn": "保存至会话",
+      "loadGlobalLabel": "从全局预设载入：",
+      "emptyGlobalOption": "暂无全局预设",
+      "loadOverwriteBtn": "载入覆盖",
+      "exportGlobalLabel": "导出至全局库：",
+      "saveNewGlobalOption": "另存为新全局预设",
+      "overwriteGlobalTemplate": "覆盖: {name}",
+      "exportBtn": "导出预设",
+      "boundOutfitsCard": {
+        "titleTemplate": "角色绑定服装 ({count} 套)",
+        "subtitle": "从当前会话选择服装；所绑服装随本角色一并注入。",
+        "selectLabel": "会话服装：",
+        "emptySelectLabel": "当前会话暂无服装",
+        "allBoundSelectLabel": "已添加当前会话全部服装",
+        "emptyListHint": "暂未绑定服装",
+        "invalidBadgeText": "当前会话无此服装"
+      }
+    },
+    "archiveConfirm": {
+      "title": "检测到角色 / 服装档案",
+      "ariaLabel": "核对并导入档案",
+      "subtitleSession": "核对并编辑提取出的基本属性、绘画标签与服装关联，确认后导入当前聊天会话。",
+      "subtitleGlobal": "当前未打开聊天会话：核对并编辑提取档案后，将直接保存至全局预设库。",
+      "autoActivateLabel": "导入后允许注入上下文（关键词触发）",
+      "alsoExportGlobalLabel": "同时导出/覆盖至全局预设库",
+      "cancelBtn": "暂不导入",
+      "confirmBtn": "确认应用",
+      "strategies": {
+        "overwrite": "覆盖更新同名档案",
+        "fillEmpty": "仅填补空字段",
+        "skipConflict": "跳过不处理",
+        "importNew": "导入为新档案",
+        "skipNew": "跳过不导入"
+      },
+      "boundOutfitsCard": {
+        "title": "绑定服装",
+        "subtitle": "填写随本角色注入的服装名（以 , 或 | 分隔），已有同名服装自动关联",
+        "fieldLabel": "绑定服装列表（以 , 或 | 分隔）",
+        "placeholder": "例如: 学院制服, 居家常服"
+      }
+    },
+    "blueprint": {
+      "title": "ComfyUI 蓝图可视化节点编辑器",
+      "subtitle": "可视化筛选工作流节点，编辑参数并绑定生图变量宏",
+      "closeAriaLabel": "关闭蓝图编辑器",
+      "nodeCountTemplate": "{count} 个节点",
+      "searchPlaceholder": "搜索节点 ID、类型或字段...",
+      "categories": {
+        "ALL": "全部",
+        "CORE": "核心节点",
+        "PROMPT": "文本编码",
+        "SAMPLER": "采样与模型",
+        "SIZE": "尺寸输出"
+      },
+      "zoomOutTooltip": "缩小画布",
+      "zoomResetTooltip": "重置为原始比例",
+      "zoomInTooltip": "放大画布",
+      "cancelBtn": "取消",
+      "saveBtn": "保存工作流修改",
+      "emptyNodesText": "未检索到匹配的节点",
+      "dirtyNodeTitle": "该节点参数已有未保存修改",
+      "inspectorTitle": "节点属性检视器",
+      "inspectorEmptyHint": "点击左侧节点卡片，在此检视与配置参数",
+      "recVarTooltipTemplate": "推荐: {variable} ({label}) - 点击替换",
+      "selectVarTooltip": "选择参数变量进行替换"
+    },
+    "imageActionPanel": {
+      "defaultTitle": "图像编辑",
+      "galleryTitle": "图像编辑 · 本地图库",
+      "floorTitleTemplate": "图像编辑 · 楼层 #{messageId}",
+      "closeAriaLabel": "关闭图像编辑面板",
+      "positiveLabel": "正向提示词",
+      "positivePlaceholder": "输入正向描述提示词...",
+      "negativeLabel": "负向提示词",
+      "negativePlaceholder": "输入负向过滤提示词...",
+      "expandMacroBtn": "展开宏",
+      "undoExpandMacroBtn": "撤销展开",
+      "expandMacroTooltip": "将文本中的 $素材宏$ 展开替换为具体标签",
+      "undoExpandMacroTooltip": "还原为展开前的 $素材宏$ 原文",
+      "copyBtn": "复制",
+      "previewAlt": "当前编辑图像",
+      "activeEnginePrefixTemplate": "当前服务：{engineLabel}",
+      "paramModeLabel": "参数模式",
+      "replayOriginalLabel": "复现原参数",
+      "replayCurrentLabel": "按当前配置",
+      "seedLabel": "随机种子",
+      "copySeedTooltip": "点击复制原图种子",
+      "seedRandomLabel": "随机新种子",
+      "seedFixedLabel": "锁定原种子",
+      "metadataBtn": "元信息",
+      "metadataTooltip": "查看完整生成参数",
+      "copyImageBtn": "复制图片",
+      "copyImageTooltip": "复制图片到剪贴板（支持直接粘贴到 QQ / 微信）",
+      "downloadBtn": "下载",
+      "downloadTooltip": "下载图片到本地",
+      "cancelBtn": "取消",
+      "inpaintBtn": "局部重绘",
+      "inpaintEnabledTooltip": "打开局部重绘画板涂抹修改细节",
+      "inpaintUnsupportedTooltip": "当前生图服务不支持局部重绘（仅 ComfyUI / SD-WebUI 支持）",
+      "regenerateBtn": "重新生成",
+      "regenerateTooltip": "重新生成 (Ctrl+Enter)"
+    },
+    "imageInfo": {
+      "title": "生图信息与参数",
+      "closeAriaLabel": "关闭生图信息弹窗",
+      "inpaintBadge": "局部重绘",
+      "txt2imgBadge": "文生图",
+      "positiveLabel": "正向提示词",
+      "negativeLabel": "负向提示词",
+      "copyBtn": "复制",
+      "emptyContentText": "(无内容)",
+      "copyParamTooltip": "点击复制此参数值",
+      "previewZoomTooltip": "点击放大预览原图",
+      "previewOpenTabTooltip": "点击在新标签页打开原图",
+      "previewAlt": "图像预览",
+      "zoomBadgePreview": "放大预览",
+      "zoomBadgeOpenTab": "打开原图",
+      "editAndRegenBtn": "编辑与重新生成",
+      "downloadBtn": "下载图片",
+      "copyJsonBtn": "复制参数 JSON",
+      "deleteBtn": "删除此记录",
+      "closeBtn": "关闭",
+      "sections": {
+        "core": "核心生成参数",
+        "model": "模型与工作流",
+        "ext": "重绘与服务扩展参数"
+      },
+      "techLabels": {
+        "fileSize": "文件体积",
+        "mimeType": "媒体类型",
+        "duration": "生成耗时",
+        "createdAt": "生成时间"
+      },
+      "paramLabels": {
+        "mode": "生成模式",
+        "dimensions": "输出分辨率",
+        "sampler": "采样算法",
+        "scheduler": "调度器",
+        "steps": "采样步数",
+        "cfgScale": "引导系数 (CFG)",
+        "seed": "随机种子",
+        "baseModel": "主模型",
+        "clipName": "CLIP 模型",
+        "vaeName": "VAE 模型",
+        "clipSkip": "CLIP 跳过层数",
+        "extraModels": "附加模型",
+        "loras": "LoRA 模型",
+        "workflowId": "工作流模板",
+        "drawingPreset": "生图预设",
+        "promptPreset": "提示词预设",
+        "denoiseStrength": "重绘幅度",
+        "maskBlur": "蒙版羽化",
+        "enableHires": "高清修复",
+        "hiresUpscaler": "放大算法",
+        "hiresScale": "放大倍率",
+        "hiresSteps": "高清修复步数",
+        "hiresDenoise": "高清修复重绘幅度",
+        "qualityToggle": "官方画质标签",
+        "ucPreset": "官方负向预设",
+        "cfgRescale": "CFG 重缩放",
+        "smeaMode": "SMEA 采样增强",
+        "decrisper": "焦黑抑制 (Decrisper)",
+        "variety": "多样性增强 (Variety+)",
+        "skipCfgAboveSigma": "Variety+ Sigma",
+        "v5Effort": "V5 推理档位",
+        "straightAlpha": "透明背景 (Straight Alpha)",
+        "quality": "生成画质",
+        "style": "画面风格",
+        "background": "背景模式",
+        "outputFormat": "输出格式",
+        "aspectRatio": "画幅比例",
+        "resolution": "分辨率档位"
+      },
+      "valueLabels": {
+        "enabled": "开启",
+        "disabled": "关闭",
+        "v5EffortMedium": "Medium (14 步快速)",
+        "v5EffortHigh": "High (标准高质量)"
+      }
+    },
+    "inpaint": {
+      "title": "局部重绘画板",
+      "loadingBadge": "加载中...",
+      "closeAriaLabel": "关闭",
+      "closeTooltip": "关闭 (Esc)",
+      "tools": {
+        "brush": "画笔",
+        "eraser": "橡皮擦",
+        "pan": "平移"
+      },
+      "brushSizeLabel": "大小",
+      "undoBtn": "撤销",
+      "undoTooltip": "撤销 (Ctrl+Z)",
+      "redoBtn": "重做",
+      "redoTooltip": "重做 (Ctrl+Y / Ctrl+Shift+Z)",
+      "clearMaskBtn": "清空蒙版",
+      "zoomOutAriaLabel": "缩小视图",
+      "zoomResetAriaLabel": "重置视图",
+      "zoomResetTooltip": "重置 100% 视图",
+      "zoomInAriaLabel": "放大视图",
+      "stageHint": "左键涂抹 · 滚轮缩放画布 · Alt/Shift+滚轮调画笔 · 空格拖拽/中右键平移 · Ctrl+Z/Y 撤销重做 · Ctrl+Enter 提交",
+      "paramsSectionTitle": "重绘参数",
+      "denoiseLabel": "重绘幅度",
+      "denoiseNote": "0.05~1.00",
+      "maskBlurLabel": "蒙版羽化",
+      "maskBlurNote": "边缘柔化",
+      "promptSectionTitle": "重绘提示词",
+      "positiveLabel": "正向描述",
+      "positivePlaceholder": "输入针对涂抹选区的局部重绘描述...",
+      "negativeLabel": "负向过滤 (可选)",
+      "negativePlaceholder": "过滤不需要的内容...",
+      "cancelBtn": "取消",
+      "confirmBtn": "确认重绘"
+    }
+  }
+}

@@ -12,6 +12,7 @@ import type { VNode } from 'preact';
 import { useRef } from 'preact/hooks';
 import type { SelectOption } from '../types';
 import { ICONS } from '../components/icons';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { ButtonControl, SelectControl } from '../framework/controls';
 
 /** 预设操作动作类型 */
@@ -56,6 +57,8 @@ export interface PresetToolbarProps {
     className?: string;
 }
 
+const toolbarCopy = uiCatalog.providers.shared.presetToolbar;
+
 /** 将内部预设列表映射为 SelectControl 所需的选项列表 */
 export function buildPresetToolbarOptions(
     items: PresetToolbarItem[],
@@ -65,7 +68,7 @@ export function buildPresetToolbarOptions(
         if (activeId) {
             return [{ label: activeId, value: activeId }];
         }
-        return [{ label: '未选择预设', value: '' }];
+        return [{ label: toolbarCopy.emptySelectLabel, value: '' }];
     }
     const options: SelectOption[] = items.map((p) => ({
         label: p.name,
@@ -88,8 +91,8 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
     const hasActive = Boolean(activeId && props.presets.some((p) => p.id === activeId));
     const isInvalid = Boolean(activeId && !props.presets.some((p) => p.id === activeId));
     const selectTooltip = isInvalid
-        ? `预设不存在或已失效 (ID: ${activeId})`
-        : props.dirtyHint || (isDirty ? '当前预设存在未保存的修改' : '');
+        ? formatUiText(toolbarCopy.invalidSelectTemplate, { id: activeId })
+        : props.dirtyHint || (isDirty ? toolbarCopy.dirtySelectTooltip : '');
 
     const options = buildPresetToolbarOptions(props.presets, activeId);
     const rootClass = ['da-preset-toolbar', props.className || ''].filter(Boolean).join(' ');
@@ -119,7 +122,7 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
             <div className="da-preset-toolbar-right">
                 <ButtonControl
                     variant="icon"
-                    tooltip="保存预设修改"
+                    tooltip={toolbarCopy.actions.save}
                     className={`da-preset-btn--save${isDirty ? ' is-dirty' : ''}`}
                     icon={ICONS.save}
                     disabled={!hasActive && props.presets.length > 0 && !isDirty}
@@ -127,47 +130,47 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
                 />
                 <ButtonControl
                     variant="icon"
-                    tooltip="新建 / 另存为新预设"
+                    tooltip={toolbarCopy.actions.saveAs}
                     icon={ICONS.plus}
                     onClick={() => void emitAction('saveAs')}
                 />
                 <ButtonControl
                     variant="icon"
-                    tooltip="重命名当前预设"
+                    tooltip={toolbarCopy.actions.rename}
                     icon={ICONS.edit}
                     disabled={!hasActive}
                     onClick={() => void emitAction('rename')}
                 />
                 <ButtonControl
                     variant="icon"
-                    tooltip="重置修改 (放弃草稿并恢复为当前预设初始值)"
+                    tooltip={toolbarCopy.actions.reset}
                     icon={ICONS.refresh}
                     disabled={!hasActive || !isDirty}
                     onClick={() => void emitAction('reset')}
                 />
                 <ButtonControl
                     variant="icon"
-                    tooltip="导入预设 (支持多选 / 合集 JSON)"
+                    tooltip={toolbarCopy.actions.import}
                     icon={ICONS.fileImport}
                     onClick={() => fileInputRef.current?.click()}
                 />
                 <ButtonControl
                     variant="icon"
-                    tooltip="导出当前预设 (JSON)"
+                    tooltip={toolbarCopy.actions.export}
                     icon={ICONS.fileExport}
                     disabled={!hasActive}
                     onClick={() => void emitAction('export')}
                 />
                 <ButtonControl
                     variant="icon"
-                    tooltip="批量导出全部预设 (JSON)"
+                    tooltip={toolbarCopy.actions.exportAll}
                     icon={ICONS.batchExport}
                     disabled={props.presets.length === 0}
                     onClick={() => void emitAction('exportAll')}
                 />
                 <ButtonControl
                     variant="icon"
-                    tooltip="删除当前预设"
+                    tooltip={toolbarCopy.actions.delete}
                     className="da-preset-btn--danger"
                     icon={ICONS.trash}
                     disabled={!hasActive}

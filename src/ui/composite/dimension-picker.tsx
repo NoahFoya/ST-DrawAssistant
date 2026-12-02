@@ -11,6 +11,7 @@
 import type { VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SelectOption } from '../types';
+import { uiCatalog } from '../../config/ui-catalog';
 import {
     BadgeView,
     CardView,
@@ -100,9 +101,11 @@ export function detectDimensionRatio(
     return 'custom';
 }
 
+const dimCopy = uiCatalog.providers.shared.dimensionPicker;
+
 function formatDimensionBadgeText(width: number, height: number, ratioId?: string): string {
     if (ratioId === 'auto') {
-        return '自动 (由模型决定)';
+        return dimCopy.autoOptionLabel;
     }
     const mp = ((width * height) / 1000000).toFixed(2);
     const ratioLabel = ratioId && ratioId !== 'custom' ? ` · ${ratioId}` : '';
@@ -145,12 +148,12 @@ export function DimensionPicker(props: DimensionPickerProps): VNode {
     const isAutoMode = allowAuto && localData.aspectRatio === 'auto';
 
     const selectOptions: SelectOption[] = [
-        ...(allowAuto ? [{ value: 'auto', label: '自动 (由模型决定)' }] : []),
+        ...(allowAuto ? [{ value: 'auto', label: dimCopy.autoOptionLabel }] : []),
         ...aspectRatios.map((p) => ({
             value: p.id,
             label: `${p.label} (${p.width} × ${p.height})`,
         })),
-        { value: 'custom', label: '自定义尺寸' },
+        { value: 'custom', label: dimCopy.customOptionLabel },
     ];
 
     const badgeText = formatDimensionBadgeText(
@@ -162,11 +165,11 @@ export function DimensionPicker(props: DimensionPickerProps): VNode {
     const fields = (
         <>
             <FormFieldView
-                label="画幅比例"
+                label={dimCopy.fields.aspectRatio.label}
                 tooltip={
                     allowAuto
-                        ? '支持选用「自动 (由模型决定)」交由模型自定构图，或快速切换常用画幅比例与推荐分辨率（涵盖 1:1 正方形、3:4 / 9:16 竖屏人像与 16:9 宽屏风光等）。'
-                        : '快速切换常用画幅比例与推荐分辨率（涵盖 1:1 正方形、3:4 / 9:16 竖屏人像与 16:9 宽屏风光等）。'
+                        ? dimCopy.fields.aspectRatio.tooltipAuto
+                        : dimCopy.fields.aspectRatio.tooltipFixed
                 }
             >
                 <SelectControl
@@ -203,8 +206,8 @@ export function DimensionPicker(props: DimensionPickerProps): VNode {
 
             {!isAutoMode && (
                 <FormFieldView
-                    label="画幅尺寸"
-                    tooltip="设置出图宽高像素分辨率，支持自由输入任意合法尺寸（范围 64~4096）。"
+                    label={dimCopy.fields.dimensions.label}
+                    tooltip={dimCopy.fields.dimensions.tooltip}
                 >
                     <div className="da-dimension-picker__size-group">
                         <NumberInputControl
@@ -270,8 +273,8 @@ export function DimensionPicker(props: DimensionPickerProps): VNode {
 
     return (
         <CardView
-            title={props.title ?? '画幅比例与尺寸'}
-            subtitle={props.subtitle}
+            title={props.title ?? dimCopy.defaultTitle}
+            subtitle={props.subtitle ?? dimCopy.defaultSubtitle}
             dirty={props.dirty}
             className={props.className}
             badges={<BadgeView text={badgeText} variant="neutral" />}

@@ -1,0 +1,477 @@
+{
+  "$schema": "st-drawassistant-ui-catalog-v1",
+  "shared": {
+    "connectionCard": {
+      "defaultTitle": "服务连接",
+      "defaultSubtitle": "配置后端服务地址与鉴权凭据，并检测服务连通与模型可用性",
+      "defaultUrlPlaceholder": "http://127.0.0.1:8188",
+      "syncButtonLabel": "测试连接/同步模型",
+      "testButtonLabel": "测试连接",
+      "idleBadgeText": "未检测",
+      "checkingBadgeText": "检测中...",
+      "connectedBadgeText": "已连接",
+      "needCompleteBadgeText": "地址需补全",
+      "failedBadgeText": "连接失败",
+      "failedBadgeTitle": "点击查看排查指引与详细错误",
+      "suggestionTextTemplate": "检测到可用地址: {url}",
+      "suggestionApplyLabel": "应用",
+      "customServiceOptionLabel": "自定义服务",
+      "fields": {
+        "servicePreset": {
+          "label": "服务商",
+          "tooltip": "选择预设的云端服务商接口，或选「自定义服务」填写中转地址。"
+        },
+        "serverUrl": {
+          "label": "服务地址",
+          "tooltip": "生图服务的 HTTP 基础地址；本机通常为 http://127.0.0.1:端口，跨设备访问请填局域网或公网转发地址。"
+        },
+        "apiKey": {
+          "label": "API Key",
+          "placeholder": "输入 API Key 或访问令牌",
+          "tooltip": "云端服务商要求的认证密钥，发起生图请求时将自动附带在鉴权请求头中。"
+        }
+      }
+    },
+    "presetToolbar": {
+      "emptySelectLabel": "未选择预设",
+      "invalidSelectTemplate": "预设不存在或已失效 (ID: {id})",
+      "dirtySelectTooltip": "当前预设存在未保存的修改",
+      "actions": {
+        "save": "保存预设修改",
+        "saveAs": "新建 / 另存为新预设",
+        "rename": "重命名当前预设",
+        "reset": "重置修改 (放弃草稿并恢复为当前预设初始值)",
+        "import": "导入预设 (支持多选 / 合集 JSON)",
+        "export": "导出当前预设 (JSON)",
+        "exportAll": "批量导出全部预设 (JSON)",
+        "delete": "删除当前预设"
+      }
+    },
+    "dimensionPicker": {
+      "defaultTitle": "画幅比例与尺寸",
+      "defaultSubtitle": "快捷套用常用画幅比例或自由设定输出像素宽高",
+      "autoOptionLabel": "自动 (由模型决定)",
+      "customOptionLabel": "自定义尺寸",
+      "fields": {
+        "aspectRatio": {
+          "label": "画幅比例",
+          "tooltipAuto": "可选「自动 (由模型决定)」交由模型自行构图，或直接套用 1:1、3:4、16:9 等常用比例与推荐分辨率。",
+          "tooltipFixed": "快速切换常用画幅比例与推荐分辨率（含 1:1 正方形、3:4 / 9:16 竖屏与 16:9 宽屏等）。"
+        },
+        "dimensions": {
+          "label": "画幅尺寸",
+          "tooltip": "设定生图输出宽高像素，可自由输入 64 至 4096 之间的整数尺寸。"
+        }
+      }
+    },
+    "samplerCard": {
+      "defaultTitle": "采样参数",
+      "defaultSubtitle": "配置采样算法、调度曲线、步数、引导系数与随机种子",
+      "seedRandomBadge": "动态随机",
+      "seedFixedBadgeTemplate": "固定: {seed}",
+      "refreshButtonLabel": "刷新可用参数",
+      "seedRandomButtonLabel": "随机新值",
+      "seedRandomButtonTooltip": "随机生成一个具体的种子正整数",
+      "seedResetButtonLabel": "重置 (-1)",
+      "seedResetButtonTooltip": "重置为 -1，每次出图由后端自动随机生成",
+      "fields": {
+        "samplerName": {
+          "label": "采样算法",
+          "tooltip": "决定去噪算法与画风质感：二次元常用 Euler a / DPM++ 2S a，写实常用 DPM++ 2M / UniPC，Flux 优先 Euler。"
+        },
+        "scheduler": {
+          "label": "调度器",
+          "tooltip": "控制去噪步进节奏：Karras 侧重细节锐度，Normal 与 Simple 较为均衡，SGM Uniform 适配部分新架构模型。"
+        },
+        "steps": {
+          "label": "采样步数",
+          "tooltip": "去噪迭代轮次：SD 1.5 推荐 20–28 步，SDXL 推荐 25–35 步，Flux Schnell 仅需 4 步；过高会明显拖慢出图。"
+        },
+        "cfgScale": {
+          "label": "引导系数 (CFG)",
+          "tooltip": "控制画面对提示词的遵循强度：动漫推荐 6.0–7.5，写实推荐 4.5–6.0，Flux / Pony 推荐 1.0–3.5；过高易过曝崩坏。"
+        },
+        "seed": {
+          "label": "随机种子",
+          "placeholder": "-1",
+          "tooltip": "设为 -1 时每次随机生成；需要微调提示词或保持角色构图一致时，可锁定为固定正整数。"
+        }
+      }
+    },
+    "workflowCard": {
+      "title": "ComfyUI 工作流设置",
+      "subtitle": "编辑并校验 API 格式工作流 JSON，支持变量自动替换与可视化蓝图编排",
+      "jsonSectionTitle": "工作流 JSON 定义",
+      "formatButtonLabel": "格式化变量",
+      "formatButtonTooltip": "自动识别工作流节点并替换为标准占位符（模型、提示词、尺寸、步数、CFG 与种子等）",
+      "blueprintButtonLabel": "打开蓝图",
+      "blueprintButtonTooltip": "查看详细工作流蓝图或在线编辑",
+      "jsonPlaceholder": "{\n  \"3\": {\n    \"class_type\": \"KSampler\",\n    \"inputs\": { \"seed\": \"%seed%\", \"steps\": \"%steps%\" }\n  }\n}",
+      "weilinNoticePrefix": "检测到当前工作流包含 ",
+      "weilinNoticeNodeLabel": "WeiLin 节点",
+      "weilinNoticeMiddle": "：如需使用触发词权重或 WeiLin 词库等更精细的 LoRA 控制，请确认已在 ComfyUI Manager 搜索安装 ",
+      "weilinNoticePluginLabel": "ComfyUI-WeiLin",
+      "weilinNoticeSuffix": "（WeiLin-Comfyui-Tools）插件，生图时会自动将 LoRA 按 <wlr:...> 语法传给该节点；切换为原生工作流则无需安装任何第三方插件。",
+      "dismissWeilinBtn": "不再提示",
+      "formatModal": {
+        "title": "工作流变量分析与格式化诊断",
+        "cancelBtn": "取消",
+        "blueprintBtn": "打开蓝图手动配置",
+        "applyBtn": "应用变量替换",
+        "parseErrorFallback": "解析失败",
+        "matchedBadge": "全部匹配",
+        "unmatchedBadge": "部分未匹配",
+        "replacedSectionTitleTemplate": "已成功自动匹配替换 ({count})",
+        "unmatchedSectionTitleTemplate": "未自动匹配到的变量 ({count})"
+      }
+    },
+    "promptPresetCard": {
+      "title": "提示词预设",
+      "subtitle": "配置生图预设自动拼接的正负向提示词与挂载 LoRA 模型",
+      "positivePrefixLabel": "正向提示词前缀",
+      "positivePrefixHelp": "常驻在主体描述词之前的画质、风格与通用修饰词",
+      "positiveSuffixLabel": "正向提示词后缀",
+      "positiveSuffixHelp": "常驻在主体描述词之后的通用细节强化与附加描述词",
+      "negativePromptLabel": "负向提示词",
+      "negativePromptHelp": "生成时自动注入的基础过滤词，抑制畸变、水印及低画质特征",
+      "loraLabel": "LoRA 模型",
+      "manageLoraBtn": "管理 LoRA",
+      "manageLoraTitle": "打开独立模态弹窗管理 LoRA 模型与权重",
+      "loraEmptyHint": "暂未挂载任何 LoRA（点击右上角“管理 LoRA”从服务端列表检索选择添加）",
+      "loraRemoveTitle": "移除该 LoRA",
+      "loraTriggerKeywordBadge": "关键词"
+    },
+    "loraManager": {
+      "defaultTitle": "LoRA 模型管理",
+      "defaultSubtitle": "检索并配置生图 LoRA 模型及权重",
+      "searchPlaceholderTemplate": "输入关键词联想或点击下拉选择 LoRA 模型 (共 {count} 个)...",
+      "emptySyncPlaceholder": "暂未同步服务端 LoRA 列表，请先在服务连接卡片中测试并同步",
+      "capabilityNote": "权重由当前引擎与工作流自动注入（SD-WebUI 转为 <lora:...> 语法，ComfyUI 原生工作流自动串联内置节点）；若需触发词权重需搭配 ComfyUI-WeiLin 节点工作流。",
+      "clearInputTitle": "清空输入",
+      "toggleDropdownTitle": "展开/收起候选模型列表",
+      "addButtonLabel": "添加",
+      "emptyListText": "暂无已挂载 LoRA 模型，可从上方下拉框选择并添加",
+      "removeButtonLabel": "移除",
+      "removeButtonTitle": "移除该 LoRA",
+      "missingModelTitle": "服务端未检测到此模型，请确认文件位置或重新同步模型列表",
+      "unnamedModelFallback": "(未命名模型)",
+      "keywordsFieldLabel": "触发关键词 (当次生图提示词命中任一词或正则时挂载该 LoRA)",
+      "keywordsPlaceholder": "输入触发关键词或 /正则/i（支持 Tag 联想，多个用英文逗号分隔）...",
+      "modelWeightLabel": "模型权重",
+      "clipWeightLabel": "CLIP 权重",
+      "triggerWeightLabel": "触发词权重 (仅 WeiLin)",
+      "triggerWeightTitle": "仅在使用包含 ComfyUI-WeiLin 节点的工作流时生效",
+      "triggerModeOptions": {
+        "always": "常驻",
+        "keyword": "关键词"
+      }
+    },
+    "promptPollingPanel": {
+      "label": "轮询候选池",
+      "tooltip": "管理参与随机抽取的提示词预设列表；列表为空时自动从当前服务的全部可用预设中抽取",
+      "manageButtonLabel": "管理轮询池"
+    },
+    "customBodyJsonCard": {
+      "title": "自定义请求参数 (JSON)",
+      "subtitle": "可选附加合法 JSON 对象，发起请求时合并至请求体顶层",
+      "fieldLabel": "JSON 附加参数",
+      "fieldHelp": "例如模型厂商扩展开关、自定义采样参数或安全设置"
+    },
+    "drawingFields": {
+      "promptPreset": {
+        "label": "提示词预设",
+        "tooltip": "自动拼接在画面描述前后的画风与质量词预设（支持随机轮询）；若完全由剧情 AI 或正文指令控制画风，请保持「未选择提示词预设」。",
+        "invalidTooltipTemplate": "关联的提示词预设不存在或已失效 (ID: {id})"
+      },
+      "customModel": {
+        "label": "自定义模型标识"
+      },
+      "baseModelCloud": {
+        "label": "生图模型"
+      },
+      "comfyWorkflow": {
+        "txt2img": {
+          "label": "文生图工作流 (txt2img)",
+          "compactLabel": "文生图工作流",
+          "tooltip": "选择 API 格式工作流：单文件底模选 Checkpoint，分立底模（如 Flux / Qwen）选 UNet，均支持自动挂载 LoRA。",
+          "invalidTooltipTemplate": "关联的文生图工作流不存在或已失效 (ID: {id})"
+        },
+        "inpaint": {
+          "label": "局部重绘工作流 (Inpaint)",
+          "compactLabel": "局部重绘工作流",
+          "tooltip": "画板局部重绘专用，需选用包含底图与蒙版输入节点的工作流。",
+          "invalidTooltipTemplate": "关联的局部重绘工作流不存在或已失效 (ID: {id})"
+        }
+      },
+      "comfyModel": {
+        "baseModel": {
+          "label": "主模型",
+          "tooltip": "单文件整合模型请配合 Checkpoint 工作流；分立扩散模型（diffusion_models / unet）请配合 UNet 工作流并在下方指定 CLIP 与 VAE。",
+          "invalidTooltipTemplate": "当前服务端未检测到该主模型 ({name})"
+        },
+        "clipName": {
+          "label": "CLIP 模型",
+          "tooltip": "Checkpoint 整合模型保持「使用模型内置」即可；UNet 分立模型须指定配套 CLIP 编码器。",
+          "invalidTooltipTemplate": "当前服务端未检测到该 CLIP ({name})"
+        },
+        "vaeName": {
+          "label": "VAE 模型",
+          "tooltip": "Checkpoint 整合模型保持「使用模型内置」即可；UNet 分立模型须指定配套 VAE。",
+          "invalidTooltipTemplate": "当前服务端未检测到该 VAE ({name})"
+        }
+      },
+      "sdwebui": {
+        "baseModel": {
+          "label": "主模型",
+          "invalidTooltipTemplate": "当前服务端未检测到该主模型 ({name})"
+        },
+        "vaeName": {
+          "label": "VAE 模型",
+          "tooltip": "负责将潜空间特征解码为图像色彩；若出图发灰或偏色，请检查并更换匹配的 VAE，内置 VAE 模型选 automatic 即可。",
+          "invalidTooltipTemplate": "当前服务端未检测到该 VAE ({name})"
+        },
+        "clipSkip": {
+          "label": "CLIP 跳过层数 (CLIP Skip)",
+          "compactLabel": "CLIP 跳过层数",
+          "unit": " 层",
+          "tooltip": "截断 CLIP 文本编码层数：二次元/动漫模型常用 2，真实系与 SDXL 多推荐设为 1。"
+        },
+        "enableHires": {
+          "label": "启用高清修复 (Hires. fix)",
+          "compactLabel": "启用高清修复"
+        },
+        "hiresUpscaler": {
+          "label": "放大算法",
+          "tooltip": "Latent 通过二次去噪补充细节（显存占用较高）；R-ESRGAN 与 4x-UltraSharp 增强清晰度且显存友好，动漫推荐 R-ESRGAN 4x+ Anime6B。"
+        },
+        "hiresScale": {
+          "label": "放大倍率",
+          "unit": "x"
+        },
+        "hiresSteps": {
+          "label": "高清修复步数",
+          "unit": " 步",
+          "tooltip": "二次重绘去噪步数：设为 0 时复用基础采样步数，通常推荐 10–20 步，过高易耗时并产生伪影。"
+        },
+        "hiresDenoise": {
+          "label": "重绘幅度",
+          "tooltip": "决定放大阶段允许重绘细节的幅度（推荐 0.35–0.50）；过低易模糊，过高可能改变原画面构图。"
+        }
+      },
+      "novelai": {
+        "baseModel": {
+          "label": "生图模型",
+          "tooltip": "Full 完整模型画风与构图泛化更强，适合复杂画师串；Curated 精选模型线条简洁均衡。"
+        },
+        "customModel": {
+          "label": "自定义模型标识",
+          "placeholder": "可选填写第三方接口模型标识（若填写将覆盖上述下拉选项）",
+          "tooltip": "可选填未内置的新版模型或反代中转自定义模型名；填写后会覆盖上方下拉选择。"
+        },
+        "qualityToggle": {
+          "label": "官方画质标签",
+          "tooltip": "默认开启：按所选模型版本自动附加官方画质修饰标签（对应网页端 Add Quality Tags）。"
+        },
+        "ucPreset": {
+          "label": "官方负向预设",
+          "tooltip": "按模型版本自动适配官方负向词预设（默认 Heavy）；若提示词预设已自带完整负向词，可切换为「关闭 (None)」。"
+        },
+        "variety": {
+          "label": "多样性增强 (Variety+)",
+          "tooltip": "按分辨率动态放宽早期引导阈值，缓解多画师串或复杂场景的画面僵硬感（仅 V3 / V4 / V4.5 支持，V5 自动隐藏）。"
+        },
+        "smeaMode": {
+          "label": "SMEA 采样增强",
+          "tooltip": "仅 V3 模型可用：提高高分辨率下的肢体与构图稳定性；选用 ddim_v3 时自动禁用。"
+        },
+        "decrisper": {
+          "label": "焦黑抑制 (Decrisper)",
+          "tooltip": "仅 V3 模型可用：平滑高对比度边缘的过锐化与焦黑噪点。"
+        },
+        "v5Effort": {
+          "label": "推理档位 (Effort)",
+          "tooltip": "仅 nai-diffusion-5-full 支持：Medium 快速档固定 14 步与 k_euler_ancestral 且禁用 CFG 重缩放；切回 High 恢复自定义参数。"
+        },
+        "straightAlpha": {
+          "label": "透明背景 (Straight Alpha)",
+          "tooltip": "仅 V5 模型可用：输出带透明通道的图像并附带透明背景标识，适合立绘与去背景素材。"
+        },
+        "cfgRescale": {
+          "label": "CFG 重缩放 (CFG Rescale)",
+          "compactLabel": "CFG 重缩放",
+          "tooltip": "高引导系数下平衡画面对比度与色彩饱和度，防止过曝发焦（推荐 0.0–0.4；V5 Medium 档位下自动禁用）。"
+        }
+      },
+      "openai": {
+        "qualityDallE3": {
+          "label": "生成画质 (Quality)",
+          "compactLabel": "生成画质",
+          "tooltip": "DALL-E 3 画质档位：hd（超清）纹理与轮廓细节更精细，费用约为 standard（标准）的两倍。"
+        },
+        "styleDallE3": {
+          "label": "画面风格 (Style)",
+          "compactLabel": "画面风格",
+          "tooltip": "DALL-E 3 风格倾向：vivid 色彩更浓烈且具戏剧光影；natural 色彩柔和更接近实拍。"
+        },
+        "qualityGptImage": {
+          "label": "生成画质 (Quality)",
+          "compactLabel": "生成画质",
+          "tooltip": "GPT Image 系列模型画质档位（auto / low / medium / high）。"
+        },
+        "backgroundGptImage": {
+          "label": "背景模式 (Background)",
+          "compactLabel": "背景模式",
+          "tooltip": "GPT Image 支持生成透明背景图像（需配合 png 或 webp 输出格式）。"
+        },
+        "outputFormatGptImage": {
+          "label": "输出格式 (Output Format)",
+          "compactLabel": "输出格式",
+          "tooltip": "GPT Image 返回图像编码格式（png / jpeg / webp）。"
+        }
+      },
+      "gemini": {
+        "aspectRatio": {
+          "label": "画幅比例",
+          "tooltip": "控制生成画幅比例；选「自动」时由模型或参考图自行决定构图。"
+        },
+        "imageSize": {
+          "label": "分辨率档位",
+          "tooltip": "仅部分高阶模型支持该参数（3.1 Flash 支持 512px/1K/2K/4K，3 Pro 支持 1K/2K/4K）；选「自动」交由模型默认决定，2.5 Flash 自动隐藏。"
+        }
+      },
+      "grok": {
+        "aspectRatio": {
+          "label": "画幅比例",
+          "tooltip": "Grok Imagine 原生画幅比例（选「自动」交由模型决定）；旧版 grok-2-image 不支持该参数。"
+        },
+        "resolution": {
+          "label": "分辨率档位",
+          "tooltip": "Grok Imagine 支持 1K 与 2K 两种输出分辨率档位。"
+        }
+      }
+    }
+  },
+  "tabs": {
+    "comfyui": {
+      "connectionTitle": "服务连接",
+      "connectionSubtitle": "填写本机或远程 ComfyUI 地址，检测连通性并同步模型与节点列表",
+      "urlPlaceholder": "http://127.0.0.1:8188",
+      "configCardTitle": "生图配置",
+      "configCardSubtitle": "切换参数预设、绑定 API 工作流与模型编码器，并调整分辨率与采样步数",
+      "sections": {
+        "workflow": "工作流模板",
+        "model": "模型配置",
+        "dimensions": "分辨率与画幅",
+        "sampler": "采样与步数"
+      },
+      "txt2imgPlaceholder": "选择文生图工作流",
+      "modelPlaceholder": "选择主模型文件",
+      "promptPresetTooltip": "出图时自动拼接在画面描述前后的正负向画风/质量词预设（支持多预设轮询）；若完全由剧情 AI 控制画风，选「未选择提示词预设」即可。"
+    },
+    "sdwebui": {
+      "connectionTitle": "服务连接",
+      "connectionSubtitle": "连接 Automatic1111 / Forge / reForge 接口并拉取大模型、VAE 与 LoRA 列表",
+      "urlPlaceholder": "http://127.0.0.1:7860",
+      "configCardTitle": "生图配置",
+      "configCardSubtitle": "切换参数预设，配置主模型、VAE、分辨率与采样规则",
+      "hiresCardTitle": "高清修复 (Hires. fix)",
+      "hiresCardSubtitle": "开启后对初版成图执行二次放大与局部细节重绘",
+      "sections": {
+        "model": "模型与 VAE",
+        "dimensions": "分辨率与画幅",
+        "sampler": "采样与步数"
+      },
+      "modelPlaceholder": "选择主模型文件",
+      "promptPresetTooltip": "出图时自动拼接在画面描述前后的正负向画风/质量词预设（支持多预设轮询）；若完全由剧情 AI 控制画风，选「未选择提示词预设」即可。"
+    },
+    "novelai": {
+      "connectionTitle": "服务连接",
+      "connectionSubtitle": "切换官方服务、反代或第三方中转，验证密钥并查询账户 Anlas 额度",
+      "presetLabel": "服务商",
+      "presetTooltip": "选择 NovelAI 官方服务、仅走标准请求头的 NovelAI 反代，或需在请求体附带 token 的第三方中转服务",
+      "urlPlaceholder": "例如 https://example.com/novelai",
+      "quotaLabel": "账户额度",
+      "quotaTooltip": "向官方或反代查询当前订阅等级与 Anlas 余额；官网直连若遇浏览器跨域拦截，可切换「酒馆代理」或支持跨域的反代。",
+      "quotaDefaultText": "尚未查询（点击右侧按钮校验密钥并读取 Anlas 与订阅等级）",
+      "quotaButtonLabel": "查询额度",
+      "quotaEmptyKeyWarn": "请先填写 API Key",
+      "quotaErrorFallback": "订阅额度查询失败",
+      "configCardTitle": "生图配置",
+      "configCardSubtitle": "切换参数预设，配置模型版本、官方画质预设、分辨率与采样参数",
+      "sections": {
+        "model": "模型与画质",
+        "dimensions": "分辨率与画幅",
+        "sampler": "采样与步数"
+      },
+      "lockedSamplerTooltip": "当前 V5 Medium 快速档位在服务端固定使用 k_euler_ancestral（切换回 High 档位可恢复自由选择）",
+      "v3DdimSchedulerTooltip": "V3 DDIM 采样器不使用独立调度器",
+      "v5SchedulerTooltip": "V5 噪点调度表：默认建议选「不指定」，由模型使用原生调度策略",
+      "lockedStepsTooltip": "当前 V5 Medium 快速档位固定为 14 步推理，原步数已保留（切回 High 档位自动恢复）",
+      "promptPresetTooltip": "选择生图时自动拼接的正负向提示词预设（或启用多预设随机轮询）；插件会原样保留并传递 weight::tag:: 与 {}/[] 语法。"
+    },
+    "openai": {
+      "connectionTitle": "服务连接",
+      "connectionSubtitle": "选择 OpenAI 官方、硅基流动或兼容中转接口，并配置认证密钥",
+      "configCardTitle": "生图配置",
+      "configCardSubtitle": "切换参数预设，选择模型规格、画幅比例与图像输出选项",
+      "sections": {
+        "model": "生图模型",
+        "dimensions": "分辨率与画幅",
+        "dalle3": "画质与风格 (DALL-E 3)",
+        "gptImage": "GPT Image 专属参数"
+      },
+      "customModelPlaceholder": "可选填写非标或中转模型标识（若填写将覆盖上述下拉选项）",
+      "customModelTooltip": "第三方中转代理、聚合 API 或特殊微调模型的服务标识名（如硅基流动 FLUX、Kolors 等）；填写后将覆盖上方下拉选择。",
+      "customBodyPlaceholder": "{\n  \"response_format\": \"b64_json\"\n}"
+    },
+    "gemini": {
+      "connectionTitle": "服务连接",
+      "connectionSubtitle": "配置 Google AI Studio 密钥与接口地址，检测连通性并拉取可用生图模型",
+      "apiKeyPlaceholder": "输入 Google AI Studio API Key",
+      "apiKeyTooltip": "Gemini 原生接口使用 x-goog-api-key 请求头进行鉴权。",
+      "urlPlaceholder": "https://generativelanguage.googleapis.com/v1beta",
+      "configCardTitle": "生图配置",
+      "configCardSubtitle": "切换参数预设，选择 Gemini 生图模型、画幅比例与分辨率分档",
+      "sections": {
+        "model": "生图模型",
+        "imageConfig": "原生图像参数 (imageConfig)"
+      },
+      "customModelPlaceholder": "可选填写模型 ID（如 gemini-3.1-flash-image-preview）",
+      "customModelTooltip": "若填写，将覆盖上方下拉选择并直接使用该模型名称发起请求。",
+      "customBodyPlaceholder": "{\n  \"safetySettings\": []\n}"
+    },
+    "grok": {
+      "connectionTitle": "服务连接",
+      "connectionSubtitle": "配置 xAI API Key 与接口地址，检测服务连通状态",
+      "apiKeyPlaceholder": "输入 xAI API Key (Bearer)",
+      "urlPlaceholder": "https://api.x.ai/v1",
+      "configCardTitle": "生图配置",
+      "configCardSubtitle": "切换参数预设，选择 Grok Imagine 模型、画幅比例与出图分辨率",
+      "sections": {
+        "model": "生图模型",
+        "imageConfig": "原生图像参数"
+      },
+      "customModelPlaceholder": "可选填写模型 ID（如 grok-imagine-image-pro）",
+      "customModelTooltip": "若填写，将覆盖上方下拉选择并直接使用该模型名称发起请求。",
+      "customBodyPlaceholder": "{\n  \"user\": \"st-draw\"\n}"
+    }
+  },
+  "quickParams": {
+    "presetSectionTitle": "预设与模型",
+    "currentServiceHintTemplate": "当前服务: {label}",
+    "drawingPresetLabel": "生图参数预设",
+    "noDrawingPresetOption": "暂无可用预设",
+    "serviceProfileLabel": "服务商",
+    "dimensionsSectionTitle": "分辨率与画幅",
+    "aspectRatioLabel": "画幅比例",
+    "samplerSectionTitle": "采样与步数",
+    "sdwebuiHiresSectionTitle": "高清修复 (Hires. fix)",
+    "novelaiQualitySectionTitle": "模型与画质",
+    "cloudParamsSectionTitle": "画面参数",
+    "unselectedOption": "-- 未选择 --",
+    "pollingOption": "使用轮询",
+    "builtinOption": "-- 使用模型内置 --",
+    "vaeAutomaticOption": "自动匹配 (automatic)",
+    "vaeNoneOption": "不使用外置 VAE (None)"
+  }
+}

@@ -8,6 +8,7 @@
 
 import type { UIComponent } from '../types';
 import { renderIcon } from '../components/icons';
+import { uiCatalog } from '../../config/ui-catalog';
 
 /** 楼层生图按钮状态定义 */
 export type FloorButtonState = 'ready' | 'pending' | 'generating' | 'done' | 'error';
@@ -57,7 +58,7 @@ export class FloorActionButton implements UIComponent {
 
         this.textSpan = document.createElement('span');
         this.textSpan.className = 'da-floor-action-btn__text';
-        this.textSpan.textContent = '点击生图';
+        this.textSpan.textContent = uiCatalog.workspaceTools.floorAction.ready;
 
         this.buttonElement.appendChild(this.iconSpan);
         this.buttonElement.appendChild(this.spinnerSpan);
@@ -80,7 +81,7 @@ export class FloorActionButton implements UIComponent {
                         this.setState(prevState);
                     }
                 } catch {
-                    this.setState('error', '生成失败，点击重试');
+                    this.setState('error', uiCatalog.workspaceTools.floorAction.error);
                 }
             } else if ((this.state === 'pending' || this.state === 'generating') && this.options.onCancel) {
                 // 防止快速双击误将刚入队的任务取消，设置 400ms 冷却时间
@@ -123,39 +124,40 @@ export class FloorActionButton implements UIComponent {
             'da-floor-action-btn--error'
         );
 
+        const floorActionCopy = uiCatalog.workspaceTools.floorAction;
         switch (state) {
             case 'ready':
                 this.iconSpan.style.display = '';
                 this.iconSpan.innerHTML = renderIcon('palette', 14);
                 this.spinnerSpan.style.display = 'none';
-                this.textSpan.textContent = customText || '点击生图';
+                this.textSpan.textContent = customText || floorActionCopy.ready;
                 break;
             case 'pending':
                 this.buttonElement.classList.add('da-floor-action-btn--pending');
                 this.iconSpan.style.display = '';
                 this.iconSpan.innerHTML = renderIcon('clock', 14);
                 this.spinnerSpan.style.display = 'none';
-                this.textSpan.textContent = customText || '排队中... (点击取消)';
+                this.textSpan.textContent = customText || floorActionCopy.pending;
                 break;
             case 'generating':
                 this.buttonElement.classList.add('da-floor-action-btn--generating');
                 this.iconSpan.style.display = 'none';
                 this.spinnerSpan.style.display = '';
-                this.textSpan.textContent = customText || '正在生成... (点击取消)';
+                this.textSpan.textContent = customText || floorActionCopy.generating;
                 break;
             case 'done':
                 this.buttonElement.classList.add('da-floor-action-btn--done');
                 this.spinnerSpan.style.display = 'none';
                 this.iconSpan.style.display = '';
                 this.iconSpan.innerHTML = renderIcon('refresh', 14);
-                this.textSpan.textContent = customText || '重新生成';
+                this.textSpan.textContent = customText || floorActionCopy.done;
                 break;
             case 'error':
                 this.buttonElement.classList.add('da-floor-action-btn--error');
                 this.spinnerSpan.style.display = 'none';
                 this.iconSpan.style.display = '';
                 this.iconSpan.innerHTML = renderIcon('warning', 14);
-                this.textSpan.textContent = customText || '生成失败，点击重试';
+                this.textSpan.textContent = customText || floorActionCopy.error;
                 break;
         }
     }

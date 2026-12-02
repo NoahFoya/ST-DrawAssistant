@@ -22,6 +22,9 @@ import {
 import { overlayStack } from '../framework/overlay-stack';
 import { updateService } from '../../pipeline/update-service';
 import { logger } from '../../util/logger';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+
+const CHANGELOG_UI = uiCatalog.modals.changelog;
 
 export interface ChangelogModalOptions {
     /** 自定义传入的更新日志列表，未提供时由 UpdateService 自动读取 */
@@ -76,14 +79,14 @@ function ChangelogModalView(props: {
         <ModalShell
             id="changelog-modal"
             size="md"
-            title={<span className="da-changelog-title">版本更新说明</span>}
-            ariaLabel="版本更新说明"
-            subtitle="查看 ST-DrawAssistant 版本更新与变更记录"
+            title={<span className="da-changelog-title">{CHANGELOG_UI.title}</span>}
+            ariaLabel={CHANGELOG_UI.title}
+            subtitle={CHANGELOG_UI.subtitle}
             backdropClassName="da-changelog-backdrop"
             panelClassName="da-changelog-modal-panel"
             headerClassName="da-changelog-header"
             bodyClassName="da-changelog-content"
-            closeButtonAriaLabel="关闭弹窗"
+            closeButtonAriaLabel={CHANGELOG_UI.closeAriaLabel}
             controllerRef={shellControllerRef}
             onClose={onUserClose}
             footerLeft={
@@ -91,7 +94,7 @@ function ChangelogModalView(props: {
                     <ButtonControl
                         variant="secondary"
                         size="sm"
-                        label="前往预设管理"
+                        label={CHANGELOG_UI.gotoPresetsBtn}
                         className="da-changelog-goto-presets-btn"
                         onClick={handleNavigateToPresets}
                     />
@@ -101,7 +104,7 @@ function ChangelogModalView(props: {
                 <ButtonControl
                     variant="primary"
                     size="sm"
-                    label="知道了"
+                    label={CHANGELOG_UI.confirmBtn}
                     onClick={() => {
                         void shellControllerRef.current?.requestClose();
                     }}
@@ -110,7 +113,7 @@ function ChangelogModalView(props: {
         >
             <div className="da-changelog-versions">
                 {items.length === 0 ? (
-                    <div className="da-changelog-empty">暂无更新日志记录</div>
+                    <div className="da-changelog-empty">{CHANGELOG_UI.emptyText}</div>
                 ) : (
                     items.map((item, idx) => {
                         const detailItems = Array.isArray(item.items) ? item.items : [];
@@ -118,8 +121,10 @@ function ChangelogModalView(props: {
                         const isExpanded = Boolean(expandedMap[idx]);
                         const detailsId = `da-changelog-details-${idx}`;
                         const collapsedText = `...+${detailItems.length}`;
-                        const expandHint = `展开全部 ${detailItems.length} 项更新`;
-                        const collapseHint = '收起更新细节';
+                        const expandHint = formatUiText(CHANGELOG_UI.expandTooltipTemplate, {
+                            count: detailItems.length,
+                        });
+                        const collapseHint = CHANGELOG_UI.collapseTooltip;
                         const toggleHint = isExpanded ? collapseHint : expandHint;
 
                         return (
@@ -154,7 +159,7 @@ function ChangelogModalView(props: {
                                             title={toggleHint}
                                             onClick={() => toggleExpand(idx)}
                                         >
-                                            {isExpanded ? '收起' : collapsedText}
+                                            {isExpanded ? CHANGELOG_UI.collapseBtn : collapsedText}
                                         </button>
                                         <div
                                             id={detailsId}

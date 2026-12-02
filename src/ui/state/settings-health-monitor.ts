@@ -15,19 +15,18 @@ import type {
     ProviderType,
 } from '@types';
 import { PROVIDER_SELECT_OPTIONS } from '../../domain';
+import {
+    resolveTabGuideContext,
+    type UiGuideSectionId,
+} from '../../config/tab-descriptors';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { providerRegistry } from '../../provider/registry';
 import { updateService } from '../../pipeline/update-service';
 import { settingsStore } from '../../store/settings-store';
 import { logConnectionFailure } from '../feedback/error-feedback';
 import { themeService } from '../theme/theme-service';
 
-export type SettingsGuideSectionId =
-    | 'plugin'
-    | 'provider'
-    | 'prompts'
-    | 'materials'
-    | 'gallery'
-    | 'tools';
+export type SettingsGuideSectionId = UiGuideSectionId;
 
 export interface SettingsHealthErrorDetails {
     readonly providerType: ProviderType;
@@ -66,18 +65,19 @@ function getProviderDisplayName(providerType: ProviderType): string {
 export function buildSettingsThemeSelectorState(): SettingsThemeSelectorState {
     const availableThemes = themeService.getAvailableThemes();
     const activeThemeId = ((settingsStore.get('activeThemePresetId') as string) || '').trim();
+    const shellCopy = uiCatalog.settingsShell;
     const isDangling = Boolean(
         activeThemeId && !availableThemes.some((item) => item.id === activeThemeId)
     );
     const title = isDangling
-        ? `当前主题预设不存在或已失效 (ID: ${activeThemeId})`
-        : '快捷切换界面主题';
+        ? formatUiText(shellCopy.themeInvalidTitleTemplate, { id: activeThemeId })
+        : shellCopy.themeDefaultTitle;
 
     if (availableThemes.length === 0) {
         return {
             options: isDangling
                 ? [{ id: activeThemeId, name: activeThemeId }]
-                : [{ id: '', name: '暂无可用主题' }],
+                : [{ id: '', name: shellCopy.themeEmptyOption }],
             value: isDangling ? activeThemeId : '',
             isDangling,
             activeThemeId,
@@ -113,25 +113,7 @@ export function resolveGuideContextForTab(
     if (KNOWN_PROVIDER_IDS.has(tabId)) {
         return { section: 'provider', provider: tabId as ProviderType };
     }
-    if (tabId === 'prompts' || tabId === 'lexicon') {
-        return { section: 'prompts', provider: activeProvider };
-    }
-    if (tabId === 'materials') {
-        return { section: 'materials', provider: activeProvider };
-    }
-    if (tabId === 'gallery') {
-        return { section: 'gallery', provider: activeProvider };
-    }
-    if (
-        tabId === 'presets' ||
-        tabId === 'fab' ||
-        tabId === 'theme' ||
-        tabId === 'logs' ||
-        tabId === 'about'
-    ) {
-        return { section: 'tools', provider: activeProvider };
-    }
-    return { section: 'plugin', provider: activeProvider };
+    return resolveTabGuideContext(tabId, activeProvider);
 }
 
 /**

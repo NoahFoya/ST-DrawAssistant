@@ -5,6 +5,7 @@
  */
 
 import type { VNode } from 'preact';
+import { uiCatalog } from '../../config/ui-catalog';
 
 export interface TauriRelayNoticeProps {
     /** 紧凑模式（用于悬浮球快捷面板） */
@@ -22,19 +23,20 @@ export function TauriRelayNotice(props: TauriRelayNoticeProps): VNode {
     const className = props.compact
         ? 'da-transport-notice da-transport-notice--compact'
         : 'da-transport-notice';
+    const noticeCopy = uiCatalog.general.notices.tauriRelay;
 
     return (
         <div className={className} role="alert">
             <span className="da-transport-notice__text">
                 {props.compact ? (
                     <>
-                        <strong>TauriTavern 不支持「酒馆代理」：</strong>
-                        请切回「浏览器直连」。
+                        <strong>{noticeCopy.compactStrong}</strong>
+                        {noticeCopy.compactBody}
                     </>
                 ) : (
                     <>
-                        <strong>当前宿主（TauriTavern）不支持「酒馆代理」：</strong>
-                        宿主机壳未提供 `/proxy/` 转发接口，继续使用将直接报错拦截，请切换为「浏览器直连」。
+                        <strong>{noticeCopy.fullStrong}</strong>
+                        {noticeCopy.fullBody}
                     </>
                 )}
             </span>
@@ -44,7 +46,7 @@ export function TauriRelayNotice(props: TauriRelayNoticeProps): VNode {
                 disabled={props.disabled}
                 onClick={props.onSwitchToDirect}
             >
-                {props.compact ? '切为直连' : '切换为浏览器直连'}
+                {props.compact ? noticeCopy.compactAction : noticeCopy.fullAction}
             </button>
         </div>
     );

@@ -24,6 +24,8 @@ import {
     createComfyWorkflowFields,
 } from '../composite';
 import { COMFY_DEFAULT_SAMPLERS, COMFY_DEFAULT_SCHEDULERS } from '../../domain';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabState } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 
@@ -46,16 +48,19 @@ export function ComfyUITab(props: {
         dirtyFields.has('cfgScale') ||
         dirtyFields.has('seed');
 
+    const tabCopy = uiCatalog.providers.tabs.comfyui;
+
     return (
         <ProviderTabLayout
             vm={vm}
-            connectionTitle="服务连接"
-            urlPlaceholder="http://127.0.0.1:8188"
+            connectionTitle={tabCopy.connectionTitle}
+            connectionSubtitle={tabCopy.connectionSubtitle}
+            urlPlaceholder={tabCopy.urlPlaceholder}
             showApiKey={false}
             showWorkflowManager={true}
             showLoraInPromptManager={true}
         >
-            <CardView title="生图配置">
+            <CardView title={tabCopy.configCardTitle} subtitle={tabCopy.configCardSubtitle}>
                 <PresetToolbar
                     presets={presetController.toolbarItems.value}
                     activePresetId={presetController.activePresetId.value}
@@ -65,7 +70,7 @@ export function ComfyUITab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">工作流模板</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.workflow}</span>
                 </div>
 
                 <SchemaFieldsView
@@ -79,7 +84,7 @@ export function ComfyUITab(props: {
                 <PromptPollingPanelView vm={vm} />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">模型配置</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.model}</span>
                 </div>
 
                 <SchemaFieldsView
@@ -91,7 +96,7 @@ export function ComfyUITab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">分辨率与画幅</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.dimensions}</span>
                 </div>
 
                 <DimensionPicker
@@ -108,7 +113,7 @@ export function ComfyUITab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">采样与步数</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.sampler}</span>
                 </div>
 
                 <SamplerCard
@@ -178,25 +183,26 @@ export function createComfyUITabView() {
         },
     });
 
+    const tabCopy = uiCatalog.providers.tabs.comfyui;
+
     const workflowFields = createComfyWorkflowFields({
         getTxt2ImgOptions: () => vm.txt2imgWorkflowOptions.value,
         getInpaintOptions: () => vm.inpaintPresetOptions.value,
         getPromptPresetOptions: () => vm.promptPresetOptions.value,
-        txt2imgPlaceholder: '选择文生图工作流',
-        promptPresetTooltip:
-            '出图时自动拼接在画面描述前后的正负向画风/质量词预设（也支持切换随机轮询，轮流套用不同画风）。如果想完全由剧情 AI 或手写指令决定画风，选「未选择提示词预设」留空即可。',
+        txt2imgPlaceholder: tabCopy.txt2imgPlaceholder,
+        promptPresetTooltip: tabCopy.promptPresetTooltip,
     });
 
     const modelFields = createComfyModelFields({
         getModelOptions: () => vm.effectiveModelOptions.value,
         getClipOptions: () => vm.effectiveClipOptions.value,
         getVaeOptions: () => vm.effectiveVaeOptions.value,
-        modelPlaceholder: '选择主模型文件',
+        modelPlaceholder: tabCopy.modelPlaceholder,
     });
 
     return createProviderTabView({
         id: 'comfyui',
-        title: 'ComfyUI',
+        title: getTabDisplayTitle('comfyui'),
         className: 'da-tab-pane da-view-comfyui',
         vm,
         render: () => <ComfyUITab vm={vm} workflowFields={workflowFields} modelFields={modelFields} />,

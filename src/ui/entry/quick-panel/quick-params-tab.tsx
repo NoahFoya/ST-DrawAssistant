@@ -11,6 +11,8 @@ import type {
     WorkflowPresetData,
 } from '@types';
 import { PROMPT_POLLING_PRESET_ID } from '../../../config/constants';
+import { getTabDisplayTitle } from '../../../config/tab-descriptors';
+import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
 import { settingsStore } from '../../../store/settings-store';
 import {
     COMFY_DEFAULT_SAMPLERS,
@@ -20,7 +22,6 @@ import {
     GROK_MODEL_OPTIONS,
     OFFICIAL_NOVELAI_MODELS,
     OPENAI_MODEL_OPTIONS,
-    PROVIDER_SELECT_OPTIONS,
     SDWEBUI_DEFAULT_SAMPLERS,
     SDWEBUI_DEFAULT_SCHEDULERS,
     buildSelectOptionsWithCurrent,
@@ -58,9 +59,9 @@ import { QuickFormRow, QuickSection, type QuickPanelSubViewProps } from './quick
 
 export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
     const { state, settings: s } = props;
+    const quickCopy = uiCatalog.providers.quickParams;
     const provider = (s.activeProvider || 'comfyui') as ProviderType;
-    const providerLabel =
-        PROVIDER_SELECT_OPTIONS.find((p) => p.value === provider)?.label || provider;
+    const providerLabel = getTabDisplayTitle(provider);
     const providerCfg = settingsStore.getProviderConfig<ProviderStoredConfig>(provider) || {};
     const assetCache = providerCfg.assetCache;
 
@@ -92,8 +93,8 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
     };
 
     const promptSelectOptions: SelectOption[] = [
-        { label: '-- 未选择 --', value: '' },
-        { label: '使用轮询', value: PROMPT_POLLING_PRESET_ID },
+        { label: quickCopy.unselectedOption, value: '' },
+        { label: quickCopy.pollingOption, value: PROMPT_POLLING_PRESET_ID },
         ...promptPresets.map((pp) => ({ label: pp.name, value: pp.id })),
     ];
     const promptPresetField = createPromptPresetField(() =>
@@ -128,7 +129,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
     const renderServiceProfileRow = (): VNode | null => {
         if (serviceProfiles.length === 0) return null;
         return (
-            <QuickFormRow label="服务商">
+            <QuickFormRow label={quickCopy.serviceProfileLabel}>
                 <SelectControl
                     value={providerCfg.serviceId || defaultServiceId}
                     options={serviceProfiles.map((p) => ({ label: p.label, value: p.id }))}
@@ -146,13 +147,13 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                     buildSelectOptionsWithCurrent(
                         workflowOptions,
                         drawingData.txt2imgWorkflowId,
-                        '-- 未选择 --'
+                        quickCopy.unselectedOption
                     ),
                 getInpaintOptions: () =>
                     buildSelectOptionsWithCurrent(
                         workflowOptions,
                         drawingData.inpaintPresetId,
-                        '-- 未选择 --'
+                        quickCopy.unselectedOption
                     ),
             }),
             ...createComfyModelFields({
@@ -160,19 +161,19 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                     buildSelectOptionsWithCurrent(
                         cachedModels,
                         drawingData.baseModel,
-                        '-- 未选择 --'
+                        quickCopy.unselectedOption
                     ),
                 getClipOptions: () =>
                     buildSelectOptionsWithCurrent(
                         cachedClips,
                         drawingData.clipName,
-                        '-- 使用模型内置 --'
+                        quickCopy.builtinOption
                     ),
                 getVaeOptions: () =>
                     buildSelectOptionsWithCurrent(
                         cachedVaes,
                         drawingData.vaeName,
-                        '-- 使用模型内置 --'
+                        quickCopy.builtinOption
                     ),
             }),
         ];
@@ -180,12 +181,16 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
         topModelFields = createSDWebUIModelFields({
             includeClipSkip: false,
             getModelOptions: () =>
-                buildSelectOptionsWithCurrent(cachedModels, drawingData.baseModel, '-- 未选择 --'),
+                buildSelectOptionsWithCurrent(
+                    cachedModels,
+                    drawingData.baseModel,
+                    quickCopy.unselectedOption
+                ),
             getVaeOptions: () =>
                 buildSelectOptionsWithCurrent(
                     [
-                        { label: '自动匹配 (automatic)', value: 'automatic' },
-                        { label: '不使用外置 VAE (None)', value: 'None' },
+                        { label: quickCopy.vaeAutomaticOption, value: 'automatic' },
+                        { label: quickCopy.vaeNoneOption, value: 'None' },
                         ...cachedVaes,
                     ],
                     drawingData.vaeName || 'automatic'
@@ -312,14 +317,17 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
 
     return (
         <div className="da-fqp-tab-content" data-tab="provider">
-            <QuickSection title="预设与模型" hint={`当前服务: ${providerLabel}`}>
-                <QuickFormRow label="生图参数预设">
+            <QuickSection
+                title={quickCopy.presetSectionTitle}
+                hint={formatUiText(quickCopy.currentServiceHintTemplate, { label: providerLabel })}
+            >
+                <QuickFormRow label={quickCopy.drawingPresetLabel}>
                     <SelectControl
                         value={activeDrawingId}
                         disabled={drawingPresets.length === 0}
                         options={
                             drawingPresets.length === 0
-                                ? [{ label: '暂无可用预设', value: '' }]
+                                ? [{ label: quickCopy.noDrawingPresetOption, value: '' }]
                                 : drawingPresets.map((dp) => ({ label: dp.name, value: dp.id }))
                         }
                         onChange={(val) =>
@@ -353,8 +361,8 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
 
             {activeDrawingPreset && classicRatioState && samplerFields && (
                 <>
-                    <QuickSection title="分辨率与画幅">
-                        <QuickFormRow label="画幅比例">
+                    <QuickSection title={quickCopy.dimensionsSectionTitle}>
+                        <QuickFormRow label={quickCopy.aspectRatioLabel}>
                             <SelectControl
                                 value={classicRatioState.matchedId}
                                 options={classicRatioState.options}
@@ -368,7 +376,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                             />
                         </QuickFormRow>
                     </QuickSection>
-                    <QuickSection title="采样与步数">
+                    <QuickSection title={quickCopy.samplerSectionTitle}>
                         <SchemaFieldsView
                             density="compact"
                             fields={samplerFields}
@@ -380,7 +388,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
             )}
 
             {activeDrawingPreset && provider === 'sdwebui' && (
-                <QuickSection title="高清修复 (Hires. fix)">
+                <QuickSection title={quickCopy.sdwebuiHiresSectionTitle}>
                     <SchemaFieldsView
                         density="compact"
                         fields={SDWEBUI_HIRES_FIELDS}
@@ -391,7 +399,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
             )}
 
             {activeDrawingPreset && provider === 'novelai' && (
-                <QuickSection title="模型与画质">
+                <QuickSection title={quickCopy.novelaiQualitySectionTitle}>
                     <SchemaFieldsView
                         density="compact"
                         fields={NOVELAI_QUALITY_FIELDS}
@@ -402,8 +410,8 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
             )}
 
             {activeDrawingPreset && provider === 'openai' && openaiCaps && openaiRatioState && (
-                <QuickSection title="画面参数">
-                    <QuickFormRow label="画幅比例">
+                <QuickSection title={quickCopy.cloudParamsSectionTitle}>
+                    <QuickFormRow label={quickCopy.aspectRatioLabel}>
                         <SelectControl
                             value={openaiRatioState.matchedId}
                             options={openaiRatioState.options}
@@ -437,7 +445,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
             )}
 
             {activeDrawingPreset && provider === 'gemini' && (
-                <QuickSection title="画面参数">
+                <QuickSection title={quickCopy.cloudParamsSectionTitle}>
                     <SchemaFieldsView
                         density="compact"
                         fields={GEMINI_IMAGE_CONFIG_FIELDS}
@@ -451,7 +459,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                 provider === 'grok' &&
                 grokCaps &&
                 (grokCaps.supportsAspectRatio || grokCaps.supportsResolution) && (
-                    <QuickSection title="画面参数">
+                    <QuickSection title={quickCopy.cloudParamsSectionTitle}>
                         <SchemaFieldsView
                             density="compact"
                             fields={GROK_IMAGE_CONFIG_FIELDS}

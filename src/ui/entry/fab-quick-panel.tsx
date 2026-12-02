@@ -9,6 +9,7 @@
 
 import { render, type VNode } from 'preact';
 import { EXTENSION_VERSION } from '../../config/constants';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { renderIcon } from '../components/icons';
 import { overlayStack } from '../framework/overlay-stack';
 import { computeAnchoredPosition, getViewportRect, viewportService } from '../layout/viewport';
@@ -30,12 +31,11 @@ export interface FabQuickPanelOptions {
     readonly onOpenMainSettings?: () => void;
 }
 
-const QUICK_PANEL_TABS: ReadonlyArray<{ id: QuickPanelTabId; label: string }> = [
-    { id: 'general', label: '插件设置' },
-    { id: 'provider', label: '服务设置' },
-    { id: 'prompts', label: '提示词' },
-    { id: 'materials', label: '素材管理' },
-];
+const QUICK_PANEL_TABS: ReadonlyArray<{ id: QuickPanelTabId; label: string }> =
+    uiCatalog.quickPanel.tabs.map((item) => ({
+        id: item.id as QuickPanelTabId,
+        label: item.label,
+    }));
 
 interface QuickPanelShellProps {
     readonly state: QuickPanelState;
@@ -48,33 +48,36 @@ function QuickPanelShell(props: QuickPanelShellProps): VNode {
     const { state, onClose, onOpenMainSettings, onPositionChange } = props;
     const settings = state.settingsSignal.value;
     const tab = state.activeTab.value;
+    const quickCopy = uiCatalog.quickPanel;
 
     return (
         <div className="da-fqp-shell">
             {/* 1. 顶栏 Header */}
             <div className="da-fqp-header">
                 <div className="da-fqp-header__left">
-                    <span className="da-fqp-title">ST-DrawAssistant</span>
-                    <span className="da-fqp-version">v{EXTENSION_VERSION}</span>
+                    <span className="da-fqp-title">{quickCopy.title}</span>
+                    <span className="da-fqp-version">
+                        {formatUiText(quickCopy.versionTemplate, { version: EXTENSION_VERSION })}
+                    </span>
                 </div>
                 <div className="da-fqp-header__right">
                     <button
                         type="button"
                         className="da-fqp-header-btn"
-                        title="打开主设置窗口 (或双击悬浮球)"
+                        title={quickCopy.mainSettingsTitle}
                         onClick={(e) => {
                             e.stopPropagation();
                             onClose();
                             onOpenMainSettings?.();
                         }}
                     >
-                        主设置
+                        {quickCopy.mainSettingsBtn}
                     </button>
                     <button
                         type="button"
                         className="da-fqp-close-btn"
-                        title="关闭快捷面板 (Esc)"
-                        aria-label="关闭快捷面板"
+                        title={quickCopy.closeTitle}
+                        aria-label={quickCopy.closeAriaLabel}
                         onClick={(e) => {
                             e.stopPropagation();
                             onClose();
@@ -148,7 +151,7 @@ export class FabQuickPanel implements Disposable {
         if (this.element.classList) {
             this.element.className = 'da-fab-quick-panel st-da-root da-hidden';
             this.element.setAttribute('role', 'dialog');
-            this.element.setAttribute('aria-label', 'ST-DrawAssistant 快捷设置面板');
+            this.element.setAttribute('aria-label', uiCatalog.quickPanel.ariaLabel);
         }
 
         this.state = new QuickPanelState({

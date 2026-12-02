@@ -19,6 +19,8 @@ import {
     resolveEffectiveCloudModel,
 } from '../composite';
 import { ProviderTabState, CustomBodyJsonController } from '../state';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
@@ -47,19 +49,23 @@ export function GeminiTab(props: {
     const dirtyFields = presetController.dirtyFields.value;
     const invalidFields = presetController.invalidFields.value;
 
+    const tabCopy = uiCatalog.providers.tabs.gemini;
+
     return (
         <ProviderTabLayout
             vm={vm}
+            connectionTitle={tabCopy.connectionTitle}
+            connectionSubtitle={tabCopy.connectionSubtitle}
             showApiKey={true}
-            apiKeyPlaceholder="输入 Google AI Studio API Key"
-            apiKeyTooltip="Gemini 原生接口使用 x-goog-api-key 请求头进行鉴权。"
-            urlPlaceholder="https://generativelanguage.googleapis.com/v1beta"
+            apiKeyPlaceholder={tabCopy.apiKeyPlaceholder}
+            apiKeyTooltip={tabCopy.apiKeyTooltip}
+            urlPlaceholder={tabCopy.urlPlaceholder}
             providerPresets={GEMINI_PROVIDER_PRESETS}
             showWorkflowManager={false}
             showLoraInPromptManager={false}
             showNegativeInPromptManager={false}
         >
-            <CardView title="生图配置">
+            <CardView title={tabCopy.configCardTitle} subtitle={tabCopy.configCardSubtitle}>
                 <PresetToolbar
                     presets={presetController.toolbarItems.value}
                     activePresetId={presetController.activePresetId.value}
@@ -69,7 +75,7 @@ export function GeminiTab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">生图模型</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.model}</span>
                 </div>
 
                 <SchemaFieldsView
@@ -87,7 +93,7 @@ export function GeminiTab(props: {
                 <PromptPollingPanelView vm={vm} />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">原生图像参数 (imageConfig)</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.imageConfig}</span>
                 </div>
 
                 <SchemaFieldsView
@@ -103,7 +109,7 @@ export function GeminiTab(props: {
                 controller={customBodyJson}
                 dirtyFields={dirtyFields}
                 invalidFields={invalidFields}
-                placeholder={'{\n  "safetySettings": []\n}'}
+                placeholder={tabCopy.customBodyPlaceholder}
             />
         </ProviderTabLayout>
     );
@@ -151,11 +157,13 @@ export function createGeminiTabView() {
 
     customBodyJson = new CustomBodyJsonController(vm.presetController);
 
+    const tabCopy = uiCatalog.providers.tabs.gemini;
+
     const modelFields = createCloudModelFields({
         defaultBaseModel: 'gemini-2.5-flash-image',
         getModelOptions: () => vm.effectiveModelOptions.value,
-        customModelPlaceholder: '可选填写模型 ID（如 gemini-3.1-flash-image-preview）',
-        customModelTooltip: '若填写，将覆盖上方下拉选择并直接使用该模型名称发起请求。',
+        customModelPlaceholder: tabCopy.customModelPlaceholder,
+        customModelTooltip: tabCopy.customModelTooltip,
         getPromptPresetOptions: () => vm.promptPresetOptions.value,
     });
 
@@ -163,7 +171,7 @@ export function createGeminiTabView() {
 
     return createProviderTabView({
         id: 'gemini',
-        title: 'Google Gemini',
+        title: getTabDisplayTitle('gemini'),
         className: 'da-tab-pane da-view-gemini',
         vm,
         customBodyJson,

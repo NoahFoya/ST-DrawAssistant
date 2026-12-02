@@ -30,6 +30,9 @@ import {
 } from '../framework';
 import { overlayStack } from '../framework/overlay-stack';
 import { downloadJsonFile } from '../../util/browser-io';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+
+const WORLDBOOK_UI = uiCatalog.modals.worldbookImport;
 
 /** 原生世界书导入模式 */
 export type WorldbookImportApplyMode = 'create_preset' | 'append_current';
@@ -104,7 +107,7 @@ function WorldbookImportModalView(props: {
 
     const [mode, setMode] = useState<WorldbookImportApplyMode>('create_preset');
     const [presetName, setPresetName] = useState(
-        () => options.parsed.name || '导入的世界书预设'
+        () => options.parsed.name || WORLDBOOK_UI.importModal.defaultPresetName
     );
     const [checkedStates, setCheckedStates] = useState<boolean[]>(() =>
         items.map(() => true)
@@ -112,14 +115,16 @@ function WorldbookImportModalView(props: {
 
     const modeOptions = useMemo<SelectOption[]>(() => {
         const list: SelectOption[] = [
-            { value: 'create_preset', label: '新建为独立预设' },
+            { value: 'create_preset', label: WORLDBOOK_UI.importModal.createModeLabel },
         ];
         if (canAppend) {
             list.push({
                 value: 'append_current',
                 label: options.activePresetName
-                    ? `追加至当前预设（${options.activePresetName}）`
-                    : '追加至当前预设',
+                    ? formatUiText(WORLDBOOK_UI.importModal.appendModeNamedTemplate, {
+                          name: options.activePresetName,
+                      })
+                    : WORLDBOOK_UI.importModal.appendModeUnnamed,
             });
         }
         return list;
@@ -141,7 +146,10 @@ function WorldbookImportModalView(props: {
         }
         options.onConfirm({
             mode,
-            presetName: trimmedPresetName || options.parsed.name || '导入的世界书预设',
+            presetName:
+                trimmedPresetName ||
+                options.parsed.name ||
+                WORLDBOOK_UI.importModal.defaultPresetName,
             selectedEntries,
         });
         shellControllerRef.current?.forceClose();
@@ -151,17 +159,24 @@ function WorldbookImportModalView(props: {
         <ModalShell
             id="worldbook-import-modal"
             size="md"
-            title={`导入酒馆原生世界书：${options.parsed.name}`}
-            subtitle={`共解析 ${items.length} 条世界书条目（完整保留原书分隔线与注释项），请勾选需要导入的条目`}
+            title={formatUiText(WORLDBOOK_UI.importModal.titleTemplate, {
+                name: options.parsed.name,
+            })}
+            subtitle={formatUiText(WORLDBOOK_UI.importModal.subtitleTemplate, {
+                count: items.length,
+            })}
             backdropClassName="da-prompt-import-backdrop"
             panelClassName="da-prompt-import-panel"
             bodyClassName="da-prompt-import-body"
-            closeButtonAriaLabel="关闭弹窗"
+            closeButtonAriaLabel={WORLDBOOK_UI.importModal.closeAriaLabel}
             controllerRef={shellControllerRef}
             onClose={onDisposeModal}
             footerLeft={
                 <span className="da-prompt-import-count">
-                    {`已勾选 ${selectedCount} / ${items.length} 条`}
+                    {formatUiText(WORLDBOOK_UI.importModal.selectedCountTemplate, {
+                        selected: selectedCount,
+                        total: items.length,
+                    })}
                 </span>
             }
             footerRight={
@@ -169,7 +184,7 @@ function WorldbookImportModalView(props: {
                     <ButtonControl
                         variant="secondary"
                         size="sm"
-                        label="取消"
+                        label={WORLDBOOK_UI.importModal.cancelBtn}
                         onClick={() => {
                             void shellControllerRef.current?.requestClose();
                         }}
@@ -177,7 +192,7 @@ function WorldbookImportModalView(props: {
                     <ButtonControl
                         variant="primary"
                         size="sm"
-                        label="确认导入"
+                        label={WORLDBOOK_UI.importModal.confirmBtn}
                         className="da-prompt-import-submit"
                         disabled={selectedCount === 0 || !isNameValid}
                         onClick={handleConfirm}
@@ -196,7 +211,7 @@ function WorldbookImportModalView(props: {
                     {mode === 'create_preset' && (
                         <TextInputControl
                             value={presetName}
-                            placeholder="输入新预设名称"
+                            placeholder={WORLDBOOK_UI.importModal.namePlaceholder}
                             inputClassName="da-prompt-import-name-input"
                             onChange={setPresetName}
                         />
@@ -207,21 +222,21 @@ function WorldbookImportModalView(props: {
                     <ButtonControl
                         variant="secondary"
                         size="sm"
-                        label="全选"
+                        label={WORLDBOOK_UI.importModal.selectAllBtn}
                         className="da-prompt-select-all"
                         onClick={() => setCheckedStates(items.map(() => true))}
                     />
                     <ButtonControl
                         variant="secondary"
                         size="sm"
-                        label="全不选"
+                        label={WORLDBOOK_UI.importModal.selectNoneBtn}
                         className="da-prompt-select-none"
                         onClick={() => setCheckedStates(items.map(() => false))}
                     />
                     <ButtonControl
                         variant="secondary"
                         size="sm"
-                        label="仅选原启用项"
+                        label={WORLDBOOK_UI.importModal.selectEnabledBtn}
                         className="da-prompt-select-enabled"
                         onClick={() =>
                             setCheckedStates(items.map((item) => Boolean(item.entry.enabled)))
@@ -252,14 +267,21 @@ function WorldbookImportModalView(props: {
                             <span className="da-prompt-import-row__name">{entry.name}</span>
                             <div className="da-prompt-import-row__meta">
                                 <BadgeView
-                                    text={entry.enabled ? '原启用' : '原禁用'}
+                                    text={
+                                        entry.enabled
+                                            ? WORLDBOOK_UI.importModal.badgeOriginalEnabled
+                                            : WORLDBOOK_UI.importModal.badgeOriginalDisabled
+                                    }
                                     variant={entry.enabled ? 'success' : 'neutral'}
                                 />
                                 <BadgeView
                                     text={
                                         entry.triggerMode === 'always'
-                                            ? '常驻'
-                                            : `关键词 (${kwCount})`
+                                            ? WORLDBOOK_UI.importModal.badgeAlways
+                                            : formatUiText(
+                                                  WORLDBOOK_UI.importModal.badgeKeywordTemplate,
+                                                  { count: kwCount }
+                                              )
                                     }
                                     variant={
                                         entry.triggerMode === 'always' ? 'primary' : 'warning'
@@ -284,7 +306,10 @@ function PromptExportFormatModalView(props: {
 }): VNode {
     const { options, onDisposeModal } = props;
     const shellControllerRef = useRef<ModalShellController | null>(null);
-    const presetName = options.preset.name || options.preset.id || '提示词预设';
+    const presetName =
+        options.preset.name ||
+        options.preset.id ||
+        WORLDBOOK_UI.exportFormatModal.fallbackPresetName;
     const entries = options.entries ?? options.preset.data?.entries ?? [];
     const safeName = presetName.replace(/\s+/g, '_');
     const prefix = options.filenamePrefix ?? 'st-draw-prompt-';
@@ -313,18 +338,20 @@ function PromptExportFormatModalView(props: {
         <ModalShell
             id="prompt-export-format-modal"
             size="sm"
-            title={`导出提示词预设：${presetName}`}
-            subtitle={`当前预设共包含 ${entries.length} 条提示词条目，请选择需要导出的 JSON 文件格式：`}
+            title={formatUiText(WORLDBOOK_UI.exportFormatModal.titleTemplate, { name: presetName })}
+            subtitle={formatUiText(WORLDBOOK_UI.exportFormatModal.subtitleTemplate, {
+                count: entries.length,
+            })}
             backdropClassName="da-prompt-export-backdrop"
             panelClassName="da-prompt-export-panel"
-            closeButtonAriaLabel="关闭弹窗"
+            closeButtonAriaLabel={WORLDBOOK_UI.exportFormatModal.closeAriaLabel}
             controllerRef={shellControllerRef}
             onClose={onDisposeModal}
             footerRight={
                 <ButtonControl
                     variant="secondary"
                     size="sm"
-                    label="取消"
+                    label={WORLDBOOK_UI.exportFormatModal.cancelBtn}
                     className="da-prompt-export-cancel-btn"
                     onClick={() => {
                         void shellControllerRef.current?.requestClose();
@@ -336,14 +363,14 @@ function PromptExportFormatModalView(props: {
                 <ButtonControl
                     variant="primary"
                     size="sm"
-                    label="导出为酒馆原生世界书 JSON"
+                    label={WORLDBOOK_UI.exportFormatModal.exportStWorldbookBtn}
                     className="da-prompt-export-st-btn"
                     onClick={handleExportStWorldbook}
                 />
                 <ButtonControl
                     variant="secondary"
                     size="sm"
-                    label="导出为插件预设 JSON"
+                    label={WORLDBOOK_UI.exportFormatModal.exportPluginPresetBtn}
                     className="da-prompt-export-plugin-btn"
                     onClick={handleExportPluginPreset}
                 />

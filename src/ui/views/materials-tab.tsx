@@ -26,6 +26,10 @@ import { OutfitPanel } from './materials/outfit-panel';
 import { ActivationPanel } from './materials/activation-panel';
 import { ExtractionPanel } from './materials/extraction-panel';
 import { FormatPanel } from './materials/format-panel';
+import { uiCatalog } from '../../config/ui-catalog';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+
+const MATERIALS_UI = uiCatalog.promptsAndMaterials.materialsTab;
 
 export function MaterialsTab(props: { state: MaterialsState }): VNode {
     const { state } = props;
@@ -38,11 +42,11 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                     size="lg"
                     value={currentTab}
                     options={[
-                        { label: '角色管理', value: 'characters' },
-                        { label: '服装管理', value: 'outfits' },
-                        { label: '解析设置', value: 'extraction' },
-                        { label: '变量与宏管理', value: 'format' },
-                        { label: '启用设置', value: 'activation' },
+                        { label: MATERIALS_UI.subTabs.characters, value: 'characters' },
+                        { label: MATERIALS_UI.subTabs.outfits, value: 'outfits' },
+                        { label: MATERIALS_UI.subTabs.extraction, value: 'extraction' },
+                        { label: MATERIALS_UI.subTabs.format, value: 'format' },
+                        { label: MATERIALS_UI.subTabs.activation, value: 'activation' },
                     ]}
                     onChange={(val) => {
                         state.subTab.value = val as MaterialsSubTab;
@@ -175,7 +179,7 @@ export function createMaterialsTabView(): StatefulSettingsView<MaterialsState> {
     const state = new MaterialsState();
     return createPreactSettingsView<MaterialsState>({
         id: 'materials',
-        title: '素材管理',
+        title: getTabDisplayTitle('materials'),
         className: 'da-tab-pane da-view-materials',
         state,
         render: () => <MaterialsTab state={state} />,

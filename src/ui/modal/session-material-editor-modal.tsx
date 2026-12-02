@@ -43,6 +43,9 @@ import {
 } from '../state/material-avatar-service';
 import { evaluateMaterialDirtyFields } from '../state/materials-state';
 import type { Disposable } from '../types';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+
+const SESSION_EDITOR_UI = uiCatalog.modals.sessionMaterialEditor;
 import {
     BoundOutfitsSelectorCard,
     MaterialProfileEditor,
@@ -376,17 +379,20 @@ function SessionMaterialEditorView(props: {
     const titleText =
         mode === 'create'
             ? isChar
-                ? '新建会话角色档案'
-                : '新建会话服装档案'
-            : isChar
-              ? `编辑会话角色 · ${initialItem?.name || draft.name || '未命名'}`
-              : `编辑会话服装 · ${initialItem?.name || draft.name || '未命名'}`;
+                ? SESSION_EDITOR_UI.createCharacterTitle
+                : SESSION_EDITOR_UI.createOutfitTitle
+            : formatUiText(
+                  isChar
+                      ? SESSION_EDITOR_UI.editCharacterTitleTemplate
+                      : SESSION_EDITOR_UI.editOutfitTitleTemplate,
+                  { name: initialItem?.name || draft.name || SESSION_EDITOR_UI.unnamedFallback }
+              );
 
     return (
         <ModalShell
             id="session-material-editor-modal"
             title={titleText}
-            subtitle="仅修改当前聊天会话内的独立档案副本；如需同步全局预设，可通过下方导入/导出条操作。"
+            subtitle={SESSION_EDITOR_UI.subtitle}
             size="xl"
             backdropClassName="da-archive-confirm-backdrop"
             panelClassName="da-session-editor-panel"
@@ -397,7 +403,7 @@ function SessionMaterialEditorView(props: {
             onClose={onClose}
             footerLeft={
                 <span className="da-archive-summary-text">
-                    {isDirty ? '存在尚未保存的会话修改' : '当前内容已同步'}
+                    {isDirty ? SESSION_EDITOR_UI.dirtyStatusText : SESSION_EDITOR_UI.syncedStatusText}
                 </span>
             }
             footerRight={
@@ -405,13 +411,13 @@ function SessionMaterialEditorView(props: {
                     <ButtonControl
                         size="sm"
                         variant="secondary"
-                        label="取消"
+                        label={SESSION_EDITOR_UI.cancelBtn}
                         onClick={() => void modalCtrlRef.current?.requestClose()}
                     />
                     <ButtonControl
                         size="sm"
                         variant="primary"
-                        label="保存至会话"
+                        label={SESSION_EDITOR_UI.saveBtn}
                         disabled={isSaving}
                         onClick={() => void performSave(true)}
                     />
@@ -421,14 +427,16 @@ function SessionMaterialEditorView(props: {
             {/* 预设同步辅助条：载入全局预设覆盖 / 导出写回全局预设 */}
             <div className="da-session-editor-sync-bar">
                 <div className="da-session-editor-sync-group">
-                    <span className="da-session-editor-sync-label">从全局预设载入：</span>
+                    <span className="da-session-editor-sync-label">
+                        {SESSION_EDITOR_UI.loadGlobalLabel}
+                    </span>
                     <SelectControl
                         className="da-session-editor-sync-select"
                         disabled={globalPresets.length === 0}
                         value={selectedGlobalImportId}
                         options={
                             globalPresets.length === 0
-                                ? [{ value: '', label: '暂无全局预设' }]
+                                ? [{ value: '', label: SESSION_EDITOR_UI.emptyGlobalOption }]
                                 : globalPresets.map((p) => ({
                                       value: p.id,
                                       label: p.name,
@@ -439,7 +447,7 @@ function SessionMaterialEditorView(props: {
                     <ButtonControl
                         size="sm"
                         variant="secondary"
-                        label="载入覆盖"
+                        label={SESSION_EDITOR_UI.loadOverwriteBtn}
                         disabled={!selectedGlobalImportId}
                         onClick={() => void handleLoadFromGlobalPreset()}
                     />
@@ -447,15 +455,19 @@ function SessionMaterialEditorView(props: {
 
                 {onExportToGlobal && (
                     <div className="da-session-editor-sync-group">
-                        <span className="da-session-editor-sync-label">导出至全局库：</span>
+                        <span className="da-session-editor-sync-label">
+                            {SESSION_EDITOR_UI.exportGlobalLabel}
+                        </span>
                         <SelectControl
                             className="da-session-editor-sync-select"
                             value={selectedGlobalExportTarget}
                             options={[
-                                { value: '__new__', label: '另存为新全局预设' },
+                                { value: '__new__', label: SESSION_EDITOR_UI.saveNewGlobalOption },
                                 ...globalPresets.map((p) => ({
                                     value: p.id,
-                                    label: `覆盖: ${p.name}`,
+                                    label: formatUiText(SESSION_EDITOR_UI.overwriteGlobalTemplate, {
+                                        name: p.name,
+                                    }),
                                 })),
                             ]}
                             onChange={(val) => setSelectedGlobalExportTarget(val)}
@@ -463,7 +475,7 @@ function SessionMaterialEditorView(props: {
                         <ButtonControl
                             size="sm"
                             variant="secondary"
-                            label="导出预设"
+                            label={SESSION_EDITOR_UI.exportBtn}
                             disabled={isSaving}
                             onClick={() => void handleExportGlobal()}
                         />
@@ -517,13 +529,15 @@ function SessionMaterialEditorView(props: {
                 boundOutfitsCard={
                     isChar && charDraft ? (
                         <BoundOutfitsSelectorCard
-                            title={`角色绑定服装 (${boundIds.length} 套)`}
-                            subtitle="从当前会话选择服装；所绑服装随本角色一并注入。"
-                            selectLabel="会话服装："
-                            emptySelectLabel="当前会话暂无服装"
-                            allBoundSelectLabel="已添加当前会话全部服装"
-                            emptyListHint="暂未绑定服装"
-                            invalidBadgeText="当前会话无此服装"
+                            title={formatUiText(SESSION_EDITOR_UI.boundOutfitsCard.titleTemplate, {
+                                count: boundIds.length,
+                            })}
+                            subtitle={SESSION_EDITOR_UI.boundOutfitsCard.subtitle}
+                            selectLabel={SESSION_EDITOR_UI.boundOutfitsCard.selectLabel}
+                            emptySelectLabel={SESSION_EDITOR_UI.boundOutfitsCard.emptySelectLabel}
+                            allBoundSelectLabel={SESSION_EDITOR_UI.boundOutfitsCard.allBoundSelectLabel}
+                            emptyListHint={SESSION_EDITOR_UI.boundOutfitsCard.emptyListHint}
+                            invalidBadgeText={SESSION_EDITOR_UI.boundOutfitsCard.invalidBadgeText}
                             boundIds={boundIds}
                             availableOutfits={sessionOutfits}
                             selectedOutfitId={selectedOutfitToBind}

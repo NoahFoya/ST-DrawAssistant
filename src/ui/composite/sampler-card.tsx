@@ -11,6 +11,7 @@
 import type { VNode } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { logger } from '../../util/logger';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import {
     BadgeView,
     ButtonControl,
@@ -231,18 +232,19 @@ export function SamplerCard(props: SamplerCardProps): VNode {
         }
     };
 
+    const samplerCopy = uiCatalog.providers.shared.samplerCard;
     const showScheduler = props.showScheduler ?? true;
-    const seedBadgeText = localData.seed === -1 ? '动态随机' : `固定: ${localData.seed}`;
+    const seedBadgeText =
+        localData.seed === -1
+            ? samplerCopy.seedRandomBadge
+            : formatUiText(samplerCopy.seedFixedBadgeTemplate, { seed: localData.seed });
     const seedBadgeVariant = localData.seed === -1 ? 'info' : 'neutral';
 
     const content = (
         <>
             <FormFieldView
-                label="采样算法"
-                tooltip={
-                    props.samplerTooltip ??
-                    '决定去噪迭代算法与成图质感。二次元风格推荐 Euler a、DPM++ 2S a 或 DDIM；写实风格推荐 DPM++ 2M 或 UniPC；Flux 等模型首选 Euler。'
-                }
+                label={samplerCopy.fields.samplerName.label}
+                tooltip={props.samplerTooltip ?? samplerCopy.fields.samplerName.tooltip}
             >
                 <SelectControl
                     value={displaySamplerName}
@@ -254,11 +256,8 @@ export function SamplerCard(props: SamplerCardProps): VNode {
 
             {showScheduler && (
                 <FormFieldView
-                    label="调度器"
-                    tooltip={
-                        props.schedulerTooltip ??
-                        '控制去噪过程中的步进时间曲线。Karras 适合细化中后期质感与细节；Normal 与 Simple 过程平稳均衡；SGM Uniform 适配特定扩散模型。通常首选推荐 Karras 或 Normal。'
-                    }
+                    label={samplerCopy.fields.scheduler.label}
+                    tooltip={props.schedulerTooltip ?? samplerCopy.fields.scheduler.tooltip}
                 >
                     <SelectControl
                         value={localData.scheduler ?? 'normal'}
@@ -270,11 +269,8 @@ export function SamplerCard(props: SamplerCardProps): VNode {
             )}
 
             <FormFieldView
-                label="采样步数"
-                tooltip={
-                    props.stepsTooltip ??
-                    '画面生成的迭代轮次。步数过低会导致画面模糊且细节未成型，过高则生成耗时倍增且可能引入杂质伪影。推荐区间：SD 1.5 为 20~28 步，SDXL 为 25~35 步，Flux Schnell 仅需 4 步，Flux Dev 为 20~28 步。'
-                }
+                label={samplerCopy.fields.steps.label}
+                tooltip={props.stepsTooltip ?? samplerCopy.fields.steps.tooltip}
             >
                 <NumberInputControl
                     value={displaySteps}
@@ -288,8 +284,8 @@ export function SamplerCard(props: SamplerCardProps): VNode {
             </FormFieldView>
 
             <FormFieldView
-                label="引导系数 (CFG)"
-                tooltip="控制画面贴合提示词的约束程度（CFG Scale）。数值越高越严格遵循提示词，但过高（>9.0）易产生色彩过饱和与肢体崩坏；数值过低画面自由度更高。动漫通常推荐 6.0~7.5，写实推荐 4.5~6.0，Flux / Pony 等专属模型推荐 1.0~3.5。"
+                label={samplerCopy.fields.cfgScale.label}
+                tooltip={samplerCopy.fields.cfgScale.tooltip}
             >
                 <NumberInputControl
                     value={localData.cfgScale}
@@ -302,14 +298,14 @@ export function SamplerCard(props: SamplerCardProps): VNode {
             </FormFieldView>
 
             <FormFieldView
-                label="随机种子"
-                tooltip="控制生成随机性的种子数。设为 -1 时每次出图自动随机生成；若需微调提示词、测试权重或保持同一角色的构图与容貌一致性，可固定为具体数值。"
+                label={samplerCopy.fields.seed.label}
+                tooltip={samplerCopy.fields.seed.tooltip}
             >
                 <div className="da-sampler-card__seed-control">
                     <div className="da-sampler-card__seed-input-wrapper">
                         <TextInputControl
                             value={String(localData.seed)}
-                            placeholder="-1"
+                            placeholder={samplerCopy.fields.seed.placeholder}
                             onChange={(val) => {
                                 const parsed = parseInt(val.trim(), 10);
                                 const nextSeed = Number.isNaN(parsed) || parsed < 0 ? -1 : parsed;
@@ -319,20 +315,20 @@ export function SamplerCard(props: SamplerCardProps): VNode {
                     </div>
                     <div className="da-sampler-card__seed-actions">
                         <ButtonControl
-                            label="随机新值"
+                            label={samplerCopy.seedRandomButtonLabel}
                             variant="secondary"
                             size="sm"
-                            tooltip="随机生成一个具体的种子正整数"
+                            tooltip={samplerCopy.seedRandomButtonTooltip}
                             onClick={() => {
                                 const generated = Math.floor(Math.random() * 2147483647) + 1;
                                 updateData({ seed: generated });
                             }}
                         />
                         <ButtonControl
-                            label="重置 (-1)"
+                            label={samplerCopy.seedResetButtonLabel}
                             variant="secondary"
                             size="sm"
-                            tooltip="重置为 -1，每次出图由后端自动随机生成"
+                            tooltip={samplerCopy.seedResetButtonTooltip}
                             onClick={() => updateData({ seed: -1 })}
                         />
                     </div>
@@ -342,7 +338,7 @@ export function SamplerCard(props: SamplerCardProps): VNode {
             {props.onFetchCapabilities && (
                 <div className="da-sampler-card__actions-row">
                     <ButtonControl
-                        label="刷新可用参数"
+                        label={samplerCopy.refreshButtonLabel}
                         variant="secondary"
                         size="sm"
                         loading={isRefreshing}
@@ -367,8 +363,8 @@ export function SamplerCard(props: SamplerCardProps): VNode {
 
     return (
         <CardView
-            title={props.title ?? '采样参数'}
-            subtitle={props.subtitle}
+            title={props.title ?? samplerCopy.defaultTitle}
+            subtitle={props.subtitle ?? samplerCopy.defaultSubtitle}
             dirty={props.dirty}
             className={props.className}
             badges={<BadgeView text={seedBadgeText} variant={seedBadgeVariant} />}

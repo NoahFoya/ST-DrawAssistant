@@ -21,6 +21,7 @@ import type { LoraEntryItem } from './lora-manager';
 import { openLoraModal } from '../modal/lora-modal';
 import { attachTagAutocomplete, type TagAutocomplete } from './tag-autocomplete';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
+import { uiCatalog } from '../../config/ui-catalog';
 import { DEFAULT_LORA_WEIGHTS } from '../../domain/lora/lora-syntax';
 
 /** 提示词卡片表单数据模型 */
@@ -352,8 +353,10 @@ export function PromptPresetCard(props: PromptPresetCardProps): VNode {
         .filter(Boolean)
         .join(' ');
 
+    const ppCopy = uiCatalog.providers.shared.promptPresetCard;
+
     return (
-        <CardView title="提示词预设" className={cardClasses}>
+        <CardView title={ppCopy.title} subtitle={ppCopy.subtitle} className={cardClasses}>
             <PresetToolbar
                 presets={toolbarItems}
                 activePresetId={resolvedActiveId}
@@ -364,10 +367,8 @@ export function PromptPresetCard(props: PromptPresetCardProps): VNode {
 
             <div className="da-textarea-row">
                 <div className="da-textarea-header">
-                    <label className="da-field-label">正向提示词前缀</label>
-                    <span className="da-field-help">
-                        常驻在主体描述词之前的画质、风格与通用修饰词
-                    </span>
+                    <label className="da-field-label">{ppCopy.positivePrefixLabel}</label>
+                    <span className="da-field-help">{ppCopy.positivePrefixHelp}</span>
                 </div>
                 <textarea
                     ref={prefixRef}
@@ -386,10 +387,8 @@ export function PromptPresetCard(props: PromptPresetCardProps): VNode {
 
             <div className="da-textarea-row">
                 <div className="da-textarea-header">
-                    <label className="da-field-label">正向提示词后缀</label>
-                    <span className="da-field-help">
-                        常驻在主体描述词之后的通用细节强化与附加描述词
-                    </span>
+                    <label className="da-field-label">{ppCopy.positiveSuffixLabel}</label>
+                    <span className="da-field-help">{ppCopy.positiveSuffixHelp}</span>
                 </div>
                 <textarea
                     ref={suffixRef}
@@ -411,10 +410,8 @@ export function PromptPresetCard(props: PromptPresetCardProps): VNode {
                 style={showNegativePrompt ? undefined : { display: 'none' }}
             >
                 <div className="da-textarea-header">
-                    <label className="da-field-label">负向提示词</label>
-                    <span className="da-field-help">
-                        生成时自动注入的基础过滤词，抑制畸变、水印及低画质特征
-                    </span>
+                    <label className="da-field-label">{ppCopy.negativePromptLabel}</label>
+                    <span className="da-field-help">{ppCopy.negativePromptHelp}</span>
                 </div>
                 <textarea
                     ref={negRef}
@@ -435,12 +432,12 @@ export function PromptPresetCard(props: PromptPresetCardProps): VNode {
                 <div className="da-textarea-row da-prompt-lora-summary-row">
                     <div className="da-textarea-header da-prompt-lora-header">
                         <div className="da-prompt-lora-title-group">
-                            <label className="da-field-label">LoRA 模型</label>
+                            <label className="da-field-label">{ppCopy.loraLabel}</label>
                         </div>
                         <button
                             type="button"
                             className="da-btn da-btn--secondary da-btn--sm"
-                            title="打开独立模态弹窗管理 LoRA 模型与权重"
+                            title={ppCopy.manageLoraTitle}
                             onClick={() => {
                                 openLoraModal({
                                     availableModels,
@@ -454,15 +451,13 @@ export function PromptPresetCard(props: PromptPresetCardProps): VNode {
                                 });
                             }}
                         >
-                            管理 LoRA
+                            {ppCopy.manageLoraBtn}
                         </button>
                     </div>
 
                     <div className="da-prompt-lora-badges">
                         {displayData.loras.length === 0 ? (
-                            <span className="da-prompt-lora-empty">
-                                暂未挂载任何 LoRA（点击右上角“管理 LoRA”从服务端列表检索选择添加）
-                            </span>
+                            <span className="da-prompt-lora-empty">{ppCopy.loraEmptyHint}</span>
                         ) : (
                             displayData.loras.map((lora) => {
                                 const isEnabled = lora.enabled !== false;

@@ -28,6 +28,8 @@ import {
     resolveDrawingDraftPatch,
 } from '../composite';
 import { ProviderTabState, CustomBodyJsonController } from '../state';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
@@ -90,16 +92,20 @@ export function OpenAITab(props: {
         }
     }, [supportsAutoSize]);
 
+    const tabCopy = uiCatalog.providers.tabs.openai;
+
     return (
         <ProviderTabLayout
             vm={vm}
+            connectionTitle={tabCopy.connectionTitle}
+            connectionSubtitle={tabCopy.connectionSubtitle}
             showApiKey={true}
             providerPresets={OPENAI_PROVIDER_PRESETS}
             showWorkflowManager={false}
             showLoraInPromptManager={false}
             showNegativeInPromptManager={false}
         >
-            <CardView title="生图配置">
+            <CardView title={tabCopy.configCardTitle} subtitle={tabCopy.configCardSubtitle}>
                 <PresetToolbar
                     presets={presetController.toolbarItems.value}
                     activePresetId={presetController.activePresetId.value}
@@ -109,7 +115,7 @@ export function OpenAITab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">生图模型</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.model}</span>
                 </div>
 
                 <SchemaFieldsView
@@ -130,7 +136,7 @@ export function OpenAITab(props: {
                 <PromptPollingPanelView vm={vm} />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">分辨率与画幅</span>
+                    <span className="da-section-banner__title">{tabCopy.sections.dimensions}</span>
                 </div>
 
                 <DimensionPicker
@@ -157,7 +163,9 @@ export function OpenAITab(props: {
                 {isDallE3 && (
                     <>
                         <div className="da-section-banner">
-                            <span className="da-section-banner__title">画质与风格 (DALL-E 3)</span>
+                            <span className="da-section-banner__title">
+                                {tabCopy.sections.dalle3}
+                            </span>
                         </div>
 
                         <SchemaFieldsView
@@ -173,7 +181,9 @@ export function OpenAITab(props: {
                 {isGptImage && (
                     <>
                         <div className="da-section-banner">
-                            <span className="da-section-banner__title">GPT Image 专属参数</span>
+                            <span className="da-section-banner__title">
+                                {tabCopy.sections.gptImage}
+                            </span>
                         </div>
 
                         <SchemaFieldsView
@@ -191,7 +201,7 @@ export function OpenAITab(props: {
                 controller={customBodyJson}
                 dirtyFields={dirtyFields}
                 invalidFields={invalidFields}
-                placeholder={'{\n  "response_format": "b64_json"\n}'}
+                placeholder={tabCopy.customBodyPlaceholder}
             />
         </ProviderTabLayout>
     );
@@ -261,18 +271,19 @@ export function createOpenAITabView() {
 
     customBodyJson = new CustomBodyJsonController(vm.presetController);
 
+    const tabCopy = uiCatalog.providers.tabs.openai;
+
     const modelFields = createCloudModelFields({
         defaultBaseModel: 'gpt-image-1',
         getModelOptions: () => vm.effectiveModelOptions.value,
-        customModelPlaceholder: '可选填写非标或中转模型标识（若填写将覆盖上述下拉选项）',
-        customModelTooltip:
-            '第三方中转代理、聚合 API 或特殊微调模型的服务标识名（如硅基流动 FLUX、Kolors 等）。若填写，将覆盖默认下拉选择并直接使用该模型名称发起请求。',
+        customModelPlaceholder: tabCopy.customModelPlaceholder,
+        customModelTooltip: tabCopy.customModelTooltip,
         getPromptPresetOptions: () => vm.promptPresetOptions.value,
     });
 
     return createProviderTabView({
         id: 'openai',
-        title: 'OpenAI 兼容',
+        title: getTabDisplayTitle('openai'),
         className: 'da-tab-pane da-view-openai',
         vm,
         customBodyJson,

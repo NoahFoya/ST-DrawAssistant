@@ -11,6 +11,7 @@
 import type { VNode } from 'preact';
 import { useState } from 'preact/hooks';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { ButtonControl, CardView } from '../framework/controls';
 
 /** 存储统计概览数据模型 */
@@ -126,15 +127,18 @@ export function StorageBar(props: StorageBarProps): VNode {
         .filter(Boolean)
         .join(' ');
 
+    const barCopy = uiCatalog.workspaceTools.storageBar;
+    const logsCopy = uiCatalog.workspaceTools.logsStatsTab;
+
     return (
         <CardView
-            title={props.title ?? '本机存储空间'}
-            subtitle={props.subtitle ?? '浏览器本机配额、图库分布与按需清理'}
+            title={props.title ?? logsCopy.storageCardTitle}
+            subtitle={props.subtitle ?? logsCopy.storageCardDefaultSubtitle}
             className={rootClass}
             actions={
                 props.onRefresh ? (
                     <ButtonControl
-                        label="刷新"
+                        label={barCopy.refreshBtn}
                         variant="ghost"
                         size="sm"
                         loading={loadingAction === 'refresh'}
@@ -146,7 +150,10 @@ export function StorageBar(props: StorageBarProps): VNode {
             <div className="da-storage-progress-wrapper">
                 <div className="da-storage-label-row">
                     <span className="da-storage-label">
-                        {`已用容量: ${usedFormatted} / ${totalFormatted}`}
+                        {formatUiText(barCopy.usedCapacityTemplate, {
+                            used: usedFormatted,
+                            total: totalFormatted,
+                        })}
                     </span>
                     <span className={`da-storage-pct-badge${variantClass ? ` ${variantClass}` : ''}`}>
                         {`${pct.toFixed(1)}%`}
@@ -162,19 +169,19 @@ export function StorageBar(props: StorageBarProps): VNode {
 
             <div className="da-stat-grid">
                 <div className="da-stat-card">
-                    <div className="da-stat-card__label">全部图片</div>
+                    <div className="da-stat-card__label">{barCopy.metrics.total}</div>
                     <div className="da-stat-card__val">{`${data.totalImages} 张`}</div>
                 </div>
                 <div className="da-stat-card">
-                    <div className="da-stat-card__label">已收藏</div>
+                    <div className="da-stat-card__label">{barCopy.metrics.favorited}</div>
                     <div className="da-stat-card__val">{`${data.favoritedImages} 张`}</div>
                 </div>
                 <div className="da-stat-card">
-                    <div className="da-stat-card__label">未收藏草稿</div>
+                    <div className="da-stat-card__label">{barCopy.metrics.unfavorited}</div>
                     <div className="da-stat-card__val">{`${data.unfavoritedImages} 张`}</div>
                 </div>
                 <div className="da-stat-card">
-                    <div className="da-stat-card__label">失败记录</div>
+                    <div className="da-stat-card__label">{barCopy.metrics.failed}</div>
                     <div className="da-stat-card__val">{`${data.failedCount} 项`}</div>
                 </div>
             </div>
@@ -183,44 +190,44 @@ export function StorageBar(props: StorageBarProps): VNode {
                 <div className="da-storage-actions-toolbar">
                     {props.onCleanFailed && (
                         <ButtonControl
-                            label="清理失败记录"
+                            label={barCopy.cleanFailedBtn}
                             variant="secondary"
                             size="sm"
                             disabled={data.failedCount === 0}
                             loading={loadingAction === 'failed'}
-                            tooltip="清除生成失败或超时中断的任务记录，不影响已生成的图片"
+                            tooltip={barCopy.cleanFailedTooltip}
                             onClick={() => void runAction('failed', props.onCleanFailed)}
                         />
                     )}
                     {props.onCleanUnfavorited && (
                         <ButtonControl
-                            label="清理未收藏图片"
+                            label={barCopy.cleanUnfavoritedBtn}
                             variant="secondary"
                             size="sm"
                             disabled={data.unfavoritedImages === 0}
                             loading={loadingAction === 'unfavorited'}
-                            tooltip="仅删除未收藏的图片，已收藏图片将保留"
+                            tooltip={barCopy.cleanUnfavoritedTooltip}
                             onClick={() =>
                                 void runAction(
                                     'unfavorited',
                                     props.onCleanUnfavorited,
-                                    '确定要清理全部未收藏的图片吗？已收藏的图片将保留。'
+                                    barCopy.cleanUnfavoritedConfirm
                                 )
                             }
                         />
                     )}
                     {props.onClearAll && (
                         <ButtonControl
-                            label="清空全部存储"
+                            label={barCopy.clearAllBtn}
                             variant="danger"
                             size="sm"
                             loading={loadingAction === 'clearAll'}
-                            tooltip="危险操作：清空浏览器本机保存的全部图库图片与参数记录（含已收藏图片），不可恢复"
+                            tooltip={barCopy.clearAllTooltip}
                             onClick={() =>
                                 void runAction(
                                     'clearAll',
                                     props.onClearAll,
-                                    '警告：此操作将清空包含收藏在内的全部本地缓存图片，不可恢复！是否确认清空？'
+                                    barCopy.clearAllConfirm
                                 )
                             }
                         />

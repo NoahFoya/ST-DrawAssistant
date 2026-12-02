@@ -1,0 +1,276 @@
+{
+  "$schema": "st-drawassistant-ui-catalog-v1",
+  "galleryTab": {
+    "filterAll": "全部记录",
+    "filterFavorited": "已收藏",
+    "filterUnfavorited": "未收藏",
+    "filterAriaLabel": "收藏状态快筛",
+    "refreshBtn": "刷新",
+    "enterBatchBtn": "批量管理",
+    "exitBatchBtn": "退出批量管理",
+    "searchPlaceholder": "搜索提示词、模型或种子...",
+    "allEnginesOption": "全部服务",
+    "sortDescOption": "时间倒序 (最新)",
+    "sortAscOption": "时间正序 (最早)",
+    "batchSelectedTemplate": "已选中 {count} 项",
+    "selectAllPageBtn": "全选当前页",
+    "clearSelectionBtn": "取消全选",
+    "exportBackupBtn": "导出元数据 (JSON)",
+    "batchDeleteBtn": "批量删除",
+    "emptyTitle": "暂无匹配的图像记录",
+    "emptySubtitle": "生成的图片将自动保存在本地图库中，支持按提示词、生图服务或收藏状态检索",
+    "loadFailedText": "图像资源无法载入",
+    "paginationInfoTemplate": "第 {page} / {totalPages} 页 · 共 {totalItems} 项",
+    "prevPageBtn": "上一页",
+    "nextPageBtn": "下一页"
+  },
+  "themeTab": {
+    "cards": {
+      "presets": {
+        "title": "主题预设",
+        "subtitle": "切换、保存或导入导出主题配色预设"
+      },
+      "accent": {
+        "title": "重点颜色",
+        "subtitle": "调整高亮按钮、激活状态与渐变效果的界面主色",
+        "fields": {
+          "accent": {
+            "label": "主强调色",
+            "placeholder": "#cba6f7",
+            "tooltip": "用于主按钮、激活页签与选中状态的视觉重点色彩。"
+          },
+          "accentSecondary": {
+            "label": "辅助渐变色",
+            "placeholder": "#89b4fa",
+            "tooltip": "与主强调色配合构成渐变描边、高亮徽标或趋势图线条颜色。"
+          },
+          "textOnAccent": {
+            "label": "主按钮文字颜色",
+            "placeholder": "#11111b",
+            "tooltip": "主要按钮上的前景文字颜色（强调色偏深时建议白色，偏亮时建议深色）。"
+          }
+        }
+      },
+      "background": {
+        "title": "背景颜色",
+        "subtitle": "设置主弹窗底色、侧边栏、卡片及输入框分层背景",
+        "fields": {
+          "bgPrimary": { "label": "窗口背景", "placeholder": "#1e1e2e" },
+          "bgSecondary": { "label": "侧边栏背景", "placeholder": "#181825" },
+          "bgCard": { "label": "卡片背景", "placeholder": "#28293d" },
+          "bgCardHover": { "label": "卡片悬停背景", "placeholder": "#313244" },
+          "bgInput": { "label": "输入框背景", "placeholder": "#161622" }
+        }
+      },
+      "borderAndText": {
+        "title": "边框与文字颜色",
+        "subtitle": "控制边框线条与各层级文本的明暗对比度",
+        "fields": {
+          "borderColor": { "label": "边框颜色", "placeholder": "rgba(205, 214, 244, 0.10)" },
+          "borderHighlight": {
+            "label": "高亮边框颜色",
+            "placeholder": "rgba(203, 166, 247, 0.34)",
+            "tooltip": "控件聚焦及可交互元素悬停时的边框高亮颜色。"
+          },
+          "textPrimary": { "label": "正文文字颜色", "placeholder": "#cdd6f4" },
+          "textSecondary": { "label": "次要文字颜色", "placeholder": "#a6adc8" },
+          "textMuted": { "label": "提示文字颜色", "placeholder": "#6c7086" }
+        }
+      }
+    },
+    "swatchTitle": "点击打开拾色面板"
+  },
+  "fabTab": {
+    "cards": {
+      "basic": {
+        "title": "基础配置",
+        "subtitle": "设置悬浮球显示状态、不透明度、停靠位置与快捷面板开关",
+        "fields": {
+          "visible": {
+            "label": "启用悬浮球",
+            "tooltip": "关闭后隐藏右下角悬浮球，仍可通过酒馆扩展抽屉或魔法棒菜单打开设置。"
+          },
+          "opacity": {
+            "label": "悬浮球不透明度",
+            "unit": "%",
+            "tooltip": "调节悬浮球待机状态下的显示透明度（20%–100%）。"
+          },
+          "position": {
+            "label": "悬浮球位置",
+            "buttonLabel": "重置默认位置",
+            "tooltip": "将悬浮球坐标恢复到屏幕右下角默认停靠位置。"
+          },
+          "quickPanelEnabled": {
+            "label": "启用快捷面板",
+            "tooltip": "开启后单击悬浮球展开快捷面板，快速切换服务与预设；双击悬浮球或点面板「主设置」进入完整设置。"
+          }
+        }
+      },
+      "appearance": {
+        "title": "图标与外观",
+        "subtitle": "切换内置矢量图标、上传自定义头像或调整生图等待动效",
+        "fields": {
+          "builtinIcon": {
+            "label": "预设图标",
+            "tooltip": "选择扩展内置矢量图标作为悬浮球默认图案。"
+          },
+          "customIcon": {
+            "label": "自定义图标",
+            "uploadLabel": "上传本地图片",
+            "replaceLabel": "更换图片",
+            "removeLabel": "移除",
+            "altText": "自定义头像预览",
+            "tooltip": "支持上传本地图片（PNG / JPG / WebP）作为悬浮球头像，图片保存在本机并自动居中裁切。"
+          },
+          "animationType": {
+            "label": "绘图动效",
+            "tooltip": "选择任务执行期间悬浮球外圈展示的动画效果。"
+          }
+        }
+      }
+    },
+    "iconLabels": {
+      "palette": "调色盘",
+      "sparkles": "星星",
+      "image": "画作",
+      "brush": "画笔"
+    },
+    "animationLabels": {
+      "starlight": "星光环绕",
+      "orbit-ring": "流光环绕",
+      "aurora-pulse": "呼吸脉冲",
+      "ripple": "波纹扩散",
+      "none": "禁用"
+    }
+  },
+  "logsStatsTab": {
+    "statCardTitle": "运行数据统计",
+    "statCardDefaultSubtitle": "出图统计概览、近 7 天趋势与最近任务执行记录",
+    "storageCardTitle": "本地存储空间",
+    "storageCardDefaultSubtitle": "浏览器本机配额、图库分布与按需清理",
+    "terminalCardTitle": "实时运行与排障日志",
+    "terminalCardSubtitle": "捕获生图任务状态流转、后端网络请求与异常诊断详情"
+  },
+  "statCard": {
+    "refreshBtn": "刷新",
+    "resetBtn": "重置",
+    "metrics": {
+      "total": "累计生成",
+      "today": "今日出图",
+      "sevenDays": "近 7 日出图",
+      "successRate": "成功率"
+    },
+    "failedSubTemplate": "失败 {count} 次",
+    "trendTitle": "近 7 天出图走势",
+    "legendCount": "出图数量",
+    "legendDuration": "平均耗时",
+    "trendEmpty": "暂无近 7 天出图记录",
+    "barTooltipTemplate": "{date}：出图 {count} 张，平均耗时 {sec} 秒",
+    "dotTooltipTemplate": "{date} 平均耗时: {sec} 秒",
+    "recentTitle": "最近生成记录",
+    "recentEmpty": "暂无历史生图记录",
+    "columns": {
+      "time": "时间",
+      "backend": "服务后端",
+      "model": "模型 / 工作流",
+      "dimension": "分辨率",
+      "duration": "耗时",
+      "status": "状态"
+    },
+    "statusSuccess": "成功",
+    "statusFailed": "失败",
+    "statusFailedFallbackTitle": "任务异常失败"
+  },
+  "storageBar": {
+    "refreshBtn": "刷新",
+    "usedCapacityTemplate": "已用容量: {used} / {total}",
+    "metrics": {
+      "total": "全部图片",
+      "favorited": "已收藏",
+      "unfavorited": "未收藏草稿",
+      "failed": "失败记录"
+    },
+    "cleanFailedBtn": "清理失败记录",
+    "cleanFailedTooltip": "清除生成失败或超时中断的任务记录，不影响已生成的图片",
+    "cleanUnfavoritedBtn": "清理未收藏图片",
+    "cleanUnfavoritedTooltip": "仅删除未收藏的图片，已收藏图片将保留",
+    "cleanUnfavoritedConfirm": "确定要清理全部未收藏的图片吗？已收藏的图片将保留。",
+    "clearAllBtn": "清空全部存储",
+    "clearAllTooltip": "危险操作：清空浏览器本机保存的全部图库图片与参数记录（含已收藏图片），不可恢复",
+    "clearAllConfirm": "警告：此操作将清空包含收藏在内的全部本地缓存图片，不可恢复！是否确认清空？"
+  },
+  "logTerminal": {
+    "filterOptions": {
+      "all": "全部日志",
+      "error_warn": "仅看错误与警告",
+      "debug": "仅看调试信息"
+    },
+    "searchPlaceholder": "搜索日志...",
+    "copyAllBtn": "复制全部",
+    "clearBtn": "清空",
+    "copyItemTitle": "复制此条日志",
+    "toggleDetailsTitle": "展开/收起详情",
+    "emptyText": "暂无匹配的日志记录"
+  },
+  "aboutTab": {
+    "headerDesc": "适用于 SillyTavern 的多后端 AI 生图扩展插件 · 作者: NoahFoya · 开源协议: GPL-3.0 License",
+    "actions": {
+      "checkUpdate": "检查更新",
+      "checking": "正在检查...",
+      "updating": "正在更新...",
+      "changelog": "更新说明",
+      "github": "GitHub ↗",
+      "issue": "Issue ↗"
+    },
+    "sections": {
+      "statusTitle": "状态与诊断",
+      "stConnTitle": "酒馆连接状态",
+      "stConnDesc": "扩展与当前酒馆页面的连接与运行状态",
+      "stConnected": "已连接 (就绪)",
+      "stDisconnected": "未连接酒馆",
+      "providerTitle": "当前默认出图服务",
+      "providerDesc": "当前选中的出图服务与网络连接方式",
+      "transportDirect": "浏览器直连",
+      "transportRelay": "酒馆代理",
+      "storageTitle": "本机图库占用",
+      "storageDesc": "浏览器本机存储配额与图库图片占用空间",
+      "diagnosticsTitle": "问题诊断报告",
+      "diagnosticsDesc": "复制扩展版本、运行环境与当前配置信息到剪贴板，方便反馈或排查问题",
+      "refreshEnvBtn": "刷新状态",
+      "friendLinksTitle": "友情链接与常用工具",
+      "openLinkFormBtn": "+ 添加链接",
+      "closeLinkFormBtn": "收起表单",
+      "resetLinksBtn": "恢复默认",
+      "addLinkTitle": "添加友情链接",
+      "editLinkTitle": "编辑友情链接",
+      "linkTitleLabel": "站点名称 *",
+      "linkTitlePlaceholder": "例如: 魔法咒语解析",
+      "linkCategoryLabel": "分类标签（可选）",
+      "linkCategoryPlaceholder": "例如: 标签超市 / 解析工具",
+      "linkUrlLabel": "网址 *",
+      "linkUrlPlaceholder": "https://looyun.github.io/spell/",
+      "linkDescLabel": "简短说明（可选）",
+      "linkDescPlaceholder": "一句话说明该网站或工具的用途",
+      "cancelBtn": "取消",
+      "saveLinkBtn": "保存链接",
+      "emptyLinksText": "暂无友情链接，可点击「+ 添加链接」自建收藏或点击「恢复默认」载入推荐工具站。",
+      "editBtn": "编辑",
+      "removeBtn": "移除",
+      "backupSectionTitle": "配置备份与恢复",
+      "backupRowTitle": "配置备份与导入",
+      "backupRowDesc": "导出全部设置与各类预设为 JSON 备份文件，或从本地备份文件恢复",
+      "exportFullBtn": "导出完整配置 (JSON)",
+      "importFullBtn": "导入配置备份 (JSON)",
+      "resetFactoryTitle": "恢复出厂设置",
+      "resetFactoryDesc": "清空自定义配置与预设并恢复出厂默认值，操作前建议先导出备份",
+      "resetFactoryBtn": "恢复出厂设置"
+    }
+  },
+  "floorAction": {
+    "ready": "点击生图",
+    "pending": "排队中... (点击取消)",
+    "generating": "正在生成... (点击取消)",
+    "done": "重新生成",
+    "error": "生成失败，点击重试"
+  }
+}

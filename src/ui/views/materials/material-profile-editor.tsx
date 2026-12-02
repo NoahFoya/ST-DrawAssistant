@@ -20,16 +20,15 @@ import type {
     PresetItem,
 } from '@types';
 import {
-    CHARACTER_PAINT_TAGS_TOOLTIP,
     CHARACTER_PART_DEFS,
-    CHARACTER_TRIGGER_TOOLTIP,
-    OUTFIT_PAINT_TAGS_TOOLTIP,
     OUTFIT_PART_DEFS,
-    OUTFIT_TRIGGER_TOOLTIP,
     computeCharacterTokenStats,
     computeOutfitTokenStats,
     matchesOutfitId,
 } from '../../../pipeline/material-definitions';
+import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
+
+const PROFILE_EDITOR_UI = uiCatalog.promptsAndMaterials.materialsTab.profileEditor;
 import { ICONS } from '../../components/icons';
 import { bindDelegatedTagAutocomplete } from '../../composite/tag-autocomplete';
 import {
@@ -180,7 +179,15 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
     return (
         <div ref={editorRef} className={rootClasses}>
             {/* 1. 基本属性卡片 */}
-            <CardView title="基本属性" dirty={resolvedBasicDirty}>
+            <CardView
+                title={PROFILE_EDITOR_UI.basicCard.title}
+                subtitle={
+                    isChar
+                        ? PROFILE_EDITOR_UI.basicCard.characterSubtitle
+                        : PROFILE_EDITOR_UI.basicCard.outfitSubtitle
+                }
+                dirty={resolvedBasicDirty}
+            >
                 <div className={identityLayoutClasses}>
                     {avatar && (
                         <div className="da-material-avatar-center-wrap">
@@ -199,7 +206,7 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
                     <div className="da-material-identity-row-2">
                         <div className="da-material-single-field">
                             <label className="da-material-compact-label">
-                                名称 <span className="da-required-mark">*</span>
+                                {PROFILE_EDITOR_UI.basicCard.nameLabel} <span className="da-required-mark">*</span>
                             </label>
                             <TextInputControl
                                 value={draft.name}
@@ -212,13 +219,19 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
                                 ]
                                     .filter(Boolean)
                                     .join(' ')}
-                                placeholder={isChar ? '例如: 爱丽丝' : '例如: 学院制服'}
+                                placeholder={
+                                    isChar
+                                        ? PROFILE_EDITOR_UI.basicCard.characterNamePlaceholder
+                                        : PROFILE_EDITOR_UI.basicCard.outfitNamePlaceholder
+                                }
                                 onChange={(val) => onChangeField('name', val)}
                             />
                         </div>
 
                         <div className="da-material-single-field">
-                            <label className="da-material-compact-label">别名（以 | 分隔）</label>
+                            <label className="da-material-compact-label">
+                                {PROFILE_EDITOR_UI.basicCard.aliasesLabel}
+                            </label>
                             <TextInputControl
                                 value={draft.aliases}
                                 dirty={Boolean(dirtySet?.has('aliases'))}
@@ -230,8 +243,8 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
                                     .join(' ')}
                                 placeholder={
                                     isChar
-                                        ? '以 | 分隔，例如: alice|爱丽丝'
-                                        : '以 | 分隔，例如: school_uniform|制服'
+                                        ? PROFILE_EDITOR_UI.basicCard.characterAliasesPlaceholder
+                                        : PROFILE_EDITOR_UI.basicCard.outfitAliasesPlaceholder
                                 }
                                 onChange={(val) => onChangeField('aliases', val)}
                             />
@@ -240,7 +253,9 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
 
                     <div className="da-material-single-field">
                         <label className="da-material-compact-label">
-                            {isChar ? '角色描述' : '服装描述'}
+                            {isChar
+                                ? PROFILE_EDITOR_UI.basicCard.characterDescLabel
+                                : PROFILE_EDITOR_UI.basicCard.outfitDescLabel}
                         </label>
                         <TextareaControl
                             value={draft.description}
@@ -249,8 +264,8 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
                             rows={3}
                             placeholder={
                                 isChar
-                                    ? '填写角色性格背景、外貌气质与剧情定位，会随素材通道发给 AI 参考...'
-                                    : '填写服装风格、面料剪裁与整体款式说明，会随素材通道发给 AI 参考...'
+                                    ? PROFILE_EDITOR_UI.basicCard.characterDescPlaceholder
+                                    : PROFILE_EDITOR_UI.basicCard.outfitDescPlaceholder
                             }
                             onChange={(val) => onChangeField('description', val)}
                         />
@@ -260,10 +275,13 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
 
             {/* 2. 绘画标签卡片 */}
             <CardView
-                title="绘画标签"
+                title={PROFILE_EDITOR_UI.tagsCard.title}
+                subtitle={PROFILE_EDITOR_UI.tagsCard.subtitle}
                 dirty={resolvedTagsDirty}
                 tooltip={
-                    isChar ? CHARACTER_PAINT_TAGS_TOOLTIP : OUTFIT_PAINT_TAGS_TOOLTIP
+                    isChar
+                        ? PROFILE_EDITOR_UI.tagsCard.characterTooltip
+                        : PROFILE_EDITOR_UI.tagsCard.outfitTooltip
                 }
                 actions={
                     <div className="da-card-header-stats">
@@ -280,19 +298,23 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
                     <div className="da-material-single-field">
                         <div className="da-material-compact-label-row">
                             <label className="da-material-compact-label">
-                                {isChar ? '角色触发词' : '服装触发词'}
+                                {isChar
+                                    ? PROFILE_EDITOR_UI.tagsCard.characterTriggerLabel
+                                    : PROFILE_EDITOR_UI.tagsCard.outfitTriggerLabel}
                             </label>
                             <span
                                 className="da-help-icon"
                                 data-tooltip={
-                                    isChar ? CHARACTER_TRIGGER_TOOLTIP : OUTFIT_TRIGGER_TOOLTIP
+                                    isChar
+                                        ? PROFILE_EDITOR_UI.tagsCard.characterTriggerTooltip
+                                        : PROFILE_EDITOR_UI.tagsCard.outfitTriggerTooltip
                                 }
                                 role="button"
                                 tabIndex={0}
                                 aria-label={
                                     isChar
-                                        ? '查看角色触发词填写规范'
-                                        : '查看服装触发词填写规范'
+                                        ? PROFILE_EDITOR_UI.tagsCard.characterTriggerAriaLabel
+                                        : PROFILE_EDITOR_UI.tagsCard.outfitTriggerAriaLabel
                                 }
                             >
                                 ?
@@ -310,8 +332,8 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
                                 .join(' ')}
                             placeholder={
                                 isChar
-                                    ? '例如: hatsune_miku, vocaloid（原创角色无需专属标签，留空即可）'
-                                    : '例如: school_uniform, serafuku（通用或自设服饰无需专属标识，留空即可）'
+                                    ? PROFILE_EDITOR_UI.tagsCard.characterTriggerPlaceholder
+                                    : PROFILE_EDITOR_UI.tagsCard.outfitTriggerPlaceholder
                             }
                             onChange={(val) => onChangeField('trigger', val)}
                         />
@@ -435,7 +457,7 @@ export function BoundOutfitsSelectorCard(props: BoundOutfitsSelectorCardProps): 
                     </div>
                     <div className="da-char-outfit-toolbar__actions">
                         <ButtonControl
-                            label="添加服装"
+                            label={PROFILE_EDITOR_UI.boundOutfitsCard.addButtonLabel}
                             variant="secondary"
                             size="sm"
                             disabled={!effectiveOutfitToAdd}
@@ -447,7 +469,10 @@ export function BoundOutfitsSelectorCard(props: BoundOutfitsSelectorCardProps): 
                         />
                         {onCleanInvalidOutfits && invalidBoundCount > 0 && (
                             <ButtonControl
-                                label={`清理失效服装 (${invalidBoundCount})`}
+                                label={formatUiText(
+                                    PROFILE_EDITOR_UI.boundOutfitsCard.cleanupButtonTemplate,
+                                    { count: invalidBoundCount }
+                                )}
                                 variant="danger"
                                 size="sm"
                                 onClick={onCleanInvalidOutfits}
@@ -500,8 +525,8 @@ export function BoundOutfitsSelectorCard(props: BoundOutfitsSelectorCardProps): 
                                         size="sm"
                                         className="da-btn--icon"
                                         icon={ICONS.trash}
-                                        tooltip="移除此服装"
-                                        ariaLabel="移除此服装"
+                                        tooltip={PROFILE_EDITOR_UI.boundOutfitsCard.removeTooltip}
+                                        ariaLabel={PROFILE_EDITOR_UI.boundOutfitsCard.removeTooltip}
                                         onClick={() => onRemoveOutfit(refId)}
                                     />
                                 </div>

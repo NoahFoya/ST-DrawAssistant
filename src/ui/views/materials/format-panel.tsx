@@ -33,6 +33,9 @@ import {
 } from '../../../pipeline/prompt-injector';
 import { Toast } from '../../feedback/toast';
 import { ICONS } from '../../components/icons';
+import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
+
+const FORMAT_UI = uiCatalog.promptsAndMaterials.materialsTab.formatPanel;
 
 export interface FormatPanelProps {
     formatController: PresetController<MaterialFormatPresetData>;
@@ -235,9 +238,9 @@ export function FormatPanel(props: FormatPanelProps): VNode {
 
         return (
             <CardView
-                title="生图宏规则配置"
-                subtitle="生图宏指令与展开部位维护"
-                tooltip={`定义生图宏（固定写法为 $名称-宏-状态$，例如 $角色名-full-covered$、$服装名-full-intact$）：\n1. 组合展开：按选中部位顺序读取各部位通用标签与对应状态标签，自动去重拼成完整提示词；\n2. 固定状态后缀：角色支持 covered（穿衣遮蔽态）/ exposed（局部露出）/ nude（全裸），服装支持 intact（完整）/ disheveled（凌乱）；\n3. 发给 AI 选用：配置好的宏会自动填入 {{角色可用宏列表}} 与 {{服装可用宏列表}}，方便 AI 按剧情调用。`}
+                title={FORMAT_UI.cards.macroRules.title}
+                subtitle={FORMAT_UI.cards.macroRules.subtitle}
+                tooltip={FORMAT_UI.cards.macroRules.tooltip}
                 className="da-card--padded"
             >
                 <div className="da-macro-unified-toolbar">
@@ -245,8 +248,18 @@ export function FormatPanel(props: FormatPanelProps): VNode {
                         size="sm"
                         value={activeMacroRuleKind.value}
                         options={[
-                            { label: `角色宏规则 (${sampleCharRules.length})`, value: 'character' },
-                            { label: `服装宏规则 (${sampleOutfitRules.length})`, value: 'outfit' },
+                            {
+                                label: formatUiText(FORMAT_UI.cards.macroRules.characterTabTemplate, {
+                                    count: sampleCharRules.length,
+                                }),
+                                value: 'character',
+                            },
+                            {
+                                label: formatUiText(FORMAT_UI.cards.macroRules.outfitTabTemplate, {
+                                    count: sampleOutfitRules.length,
+                                }),
+                                value: 'outfit',
+                            },
                         ]}
                         onChange={(val) => {
                             activeMacroRuleKind.value = val as 'character' | 'outfit';
@@ -255,13 +268,17 @@ export function FormatPanel(props: FormatPanelProps): VNode {
 
                     <div className="da-macro-unified-toolbar__actions">
                         <ButtonControl
-                            label="恢复默认规则"
+                            label={FORMAT_UI.cards.macroRules.resetBtn}
                             variant="secondary"
                             size="sm"
                             onClick={resetToDefaults}
                         />
                         <ButtonControl
-                            label={`+ 新增${isChar ? '角色' : '服装'}宏`}
+                            label={
+                                isChar
+                                    ? FORMAT_UI.cards.macroRules.addCharacterBtn
+                                    : FORMAT_UI.cards.macroRules.addOutfitBtn
+                            }
                             variant="secondary"
                             size="sm"
                             onClick={addRule}
@@ -294,7 +311,11 @@ export function FormatPanel(props: FormatPanelProps): VNode {
                                         type="button"
                                         className={`da-macro-expand-btn ${isExpanded ? 'is-expanded' : ''}`}
                                         onClick={() => toggleExpand(ruleId)}
-                                        title={isExpanded ? '收起部位抽屉' : '展开部位抽屉'}
+                                        title={
+                                            isExpanded
+                                                ? FORMAT_UI.cards.macroRules.collapsePartsTitle
+                                                : FORMAT_UI.cards.macroRules.expandPartsTitle
+                                        }
                                         aria-expanded={isExpanded}
                                     >
                                         <svg
@@ -320,8 +341,12 @@ export function FormatPanel(props: FormatPanelProps): VNode {
                                             type="text"
                                             className="da-macro-key-input"
                                             value={rule.name}
-                                            placeholder="closeup"
-                                            title={hasError ? validation.error : '输入英文调用名 (a-z0-9_)'}
+                                            placeholder={FORMAT_UI.cards.macroRules.keyPlaceholder}
+                                            title={
+                                                hasError
+                                                    ? validation.error
+                                                    : FORMAT_UI.cards.macroRules.validKeyTitle
+                                            }
                                             onInput={(e) => {
                                                 const val = (e.currentTarget as HTMLInputElement).value.trim();
                                                 updateRule(idx, { ...rule, name: val });
@@ -357,8 +382,16 @@ export function FormatPanel(props: FormatPanelProps): VNode {
                                         variant="ghost"
                                         size="sm"
                                         icon={ICONS.trash}
-                                        tooltip={`删除此${isChar ? '角色' : '服装'}宏`}
-                                        ariaLabel={`删除此${isChar ? '角色' : '服装'}宏`}
+                                        tooltip={
+                                            isChar
+                                                ? FORMAT_UI.cards.macroRules.deleteCharacterTooltip
+                                                : FORMAT_UI.cards.macroRules.deleteOutfitTooltip
+                                        }
+                                        ariaLabel={
+                                            isChar
+                                                ? FORMAT_UI.cards.macroRules.deleteCharacterTooltip
+                                                : FORMAT_UI.cards.macroRules.deleteOutfitTooltip
+                                        }
                                         className="da-btn--icon da-btn--danger da-macro-delete-btn"
                                         onClick={() => deleteRule(idx)}
                                     />
@@ -415,9 +448,9 @@ export function FormatPanel(props: FormatPanelProps): VNode {
 
             {/* 卡片 1: 独立实时渲染效果预览 (优先预览) */}
             <CardView
-                title="实时渲染效果预览"
-                subtitle="模板注入效果实时预览"
-                tooltip={`模拟提示词最终生成时的实际单行与列表展开效果。\n各列分别对应 {{角色启用列表}}、{{服装启用列表}}、{{角色可用宏列表}} 与 {{服装可用宏列表}}。`}
+                title={FORMAT_UI.cards.preview.title}
+                subtitle={FORMAT_UI.cards.preview.subtitle}
+                tooltip={FORMAT_UI.cards.preview.tooltip}
                 className="da-card--padded"
             >
                 <div className="da-format-preview-grid">
@@ -465,9 +498,9 @@ export function FormatPanel(props: FormatPanelProps): VNode {
 
             {/* 卡片 2: 行模板变量管理 */}
             <CardView
-                title="行模板变量管理"
-                subtitle="素材单行格式与宏说明模板配置"
-                tooltip={`定制角色与服装资料发给 AI 时的文本格式与占位变量：\n- 角色行模板：生成 {{角色启用列表}}，可用 {{name}}、{{aliases}}、{{description}} 与 {{outfits}}；\n- 服装行模板：生成 {{服装启用列表}}，支持区分专属服装与通用服装；\n- 宏说明模板：生成 {{角色可用宏列表}} 与 {{服装可用宏列表}}，告诉 AI 每个宏什么时候用。\n点击下方「展开可用变量」可在光标处快速插入占位符。`}
+                title={FORMAT_UI.cards.templates.title}
+                subtitle={FORMAT_UI.cards.templates.subtitle}
+                tooltip={FORMAT_UI.cards.templates.tooltip}
                 className="da-card--padded"
             >
                 <div className="da-macro-unified-toolbar">
@@ -475,9 +508,9 @@ export function FormatPanel(props: FormatPanelProps): VNode {
                         size="sm"
                         value={activeTemplateKind.value}
                         options={[
-                            { label: '角色展现模板', value: 'character' },
-                            { label: '服装展现模板', value: 'outfit' },
-                            { label: '宏说明模板', value: 'macro' },
+                            { label: FORMAT_UI.cards.templates.characterTabLabel, value: 'character' },
+                            { label: FORMAT_UI.cards.templates.outfitTabLabel, value: 'outfit' },
+                            { label: FORMAT_UI.cards.templates.macroTabLabel, value: 'macro' },
                         ]}
                         onChange={(val) => {
                             activeTemplateKind.value = val as 'character' | 'outfit' | 'macro';
@@ -486,7 +519,7 @@ export function FormatPanel(props: FormatPanelProps): VNode {
 
                     <div className="da-macro-unified-toolbar__actions">
                         <ButtonControl
-                            label="恢复默认模板"
+                            label={FORMAT_UI.cards.templates.resetBtn}
                             variant="secondary"
                             size="sm"
                             onClick={() => {
@@ -583,7 +616,10 @@ export function FormatPanel(props: FormatPanelProps): VNode {
                                                             key={item.key}
                                                             type="button"
                                                             className={`da-format-pill-btn${grp.isPart ? ' da-format-pill-btn--part' : ''}`}
-                                                            title={`点击在光标处插入 {{${item.key}}}`}
+                                                            title={formatUiText(
+                                                                FORMAT_UI.cards.templates.insertVarTitleTemplate,
+                                                                { varName: item.key }
+                                                            )}
                                                             onClick={() =>
                                                                 insertVar(cfg.textareaId, item.key, cfg.updateValue)
                                                             }
@@ -603,10 +639,16 @@ export function FormatPanel(props: FormatPanelProps): VNode {
                                             onClick={() => {
                                                 isVariablesDrawerOpen.value = !isVariablesDrawerOpen.value;
                                             }}
-                                            title={isVariablesDrawerOpen.value ? '收起变量库' : '展开可用变量库'}
+                                            title={
+                                                isVariablesDrawerOpen.value
+                                                    ? FORMAT_UI.cards.templates.collapseVarsTitle
+                                                    : FORMAT_UI.cards.templates.expandVarsTitle
+                                            }
                                         >
                                             <span className="da-format-var-toggle-btn__text">
-                                                {isVariablesDrawerOpen.value ? '收起可用变量 ▴' : '展开可用变量 ▾'}
+                                                {isVariablesDrawerOpen.value
+                                                    ? `${FORMAT_UI.cards.templates.collapseVarsLabel} ▴`
+                                                    : `${FORMAT_UI.cards.templates.expandVarsLabel} ▾`}
                                             </span>
                                             <span className="da-format-var-toggle-btn__count">
                                                 ({cfg.totalVars})

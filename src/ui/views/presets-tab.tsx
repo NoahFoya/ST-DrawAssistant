@@ -33,6 +33,11 @@ import {
     type PresetsManagerSubTab,
     type UnifiedPresetEntry,
 } from '../state/presets-manager-state';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+
+const PRESETS_UI = uiCatalog.promptsAndMaterials.presetsTab;
+const OVERVIEW_UI = PRESETS_UI.overviewCard;
 
 export type { PresetsManagerSubTab };
 
@@ -62,7 +67,7 @@ function PresetOverviewRow(props: {
         <div
             className={`da-presets-row${entry.isActive ? ' is-active' : ''}${checked ? ' is-selected' : ''}`}
         >
-            <div className="da-presets-row__check" title="勾选以批量导出或删除">
+            <div className="da-presets-row__check" title={OVERVIEW_UI.row.checkTitle}>
                 <CheckboxControl
                     checked={checked}
                     disabled={disabled}
@@ -79,7 +84,7 @@ function PresetOverviewRow(props: {
                     )}
                     {entry.isActive && (
                         <BadgeView
-                            text={entry.activeHint || '当前生效'}
+                            text={entry.activeHint || OVERVIEW_UI.row.activeBadgeFallback}
                             variant="success"
                         />
                     )}
@@ -100,20 +105,20 @@ function PresetOverviewRow(props: {
             <div className="da-presets-row__actions">
                 {!entry.isActive && (
                     <ButtonControl
-                        label="设为生效"
+                        label={OVERVIEW_UI.row.activateLabel}
                         variant="secondary"
                         size="sm"
                         disabled={disabled || !entry.canActivate}
                         tooltip={
                             !entry.canActivate
-                                ? '请先为对应生图服务选定一套生图参数预设后再绑定'
-                                : '将该预设设为当前生效项'
+                                ? OVERVIEW_UI.row.activateDisabledTooltip
+                                : OVERVIEW_UI.row.activateTooltip
                         }
                         onClick={props.onActivate}
                     />
                 )}
                 <ButtonControl
-                    label="前往编辑"
+                    label={OVERVIEW_UI.row.gotoEditLabel}
                     variant="ghost"
                     size="sm"
                     disabled={disabled}
@@ -123,7 +128,7 @@ function PresetOverviewRow(props: {
                     variant="ghost"
                     size="sm"
                     icon={ICONS.more}
-                    tooltip="更多操作（重命名 / 复制 / 导出 / 删除）"
+                    tooltip={OVERVIEW_UI.row.moreActionsTooltip}
                     ariaLabel={`更多操作: ${entry.name}`}
                     ariaHaspopup="menu"
                     ariaExpanded={menuOpen}
@@ -188,7 +193,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
             entries: [
                 {
                     id: 'rename',
-                    label: '重命名',
+                    label: OVERVIEW_UI.row.menu.rename,
                     iconHtml: ICONS.edit,
                     onSelect: () => {
                         void state.renamePreset(entry);
@@ -196,7 +201,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                 },
                 {
                     id: 'duplicate',
-                    label: '复制预设',
+                    label: OVERVIEW_UI.row.menu.duplicate,
                     iconHtml: ICONS.copy,
                     onSelect: () => {
                         void state.duplicatePreset(entry);
@@ -204,7 +209,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                 },
                 {
                     id: 'export',
-                    label: '导出 JSON',
+                    label: OVERVIEW_UI.row.menu.export,
                     iconHtml: ICONS.fileExport,
                     onSelect: () => {
                         void state.exportSinglePreset(entry);
@@ -213,7 +218,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                 { type: 'divider' },
                 {
                     id: 'delete',
-                    label: '删除预设',
+                    label: OVERVIEW_UI.row.menu.delete,
                     iconHtml: ICONS.trash,
                     danger: true,
                     onSelect: () => {
@@ -238,8 +243,8 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                     size="lg"
                     value={currentSubTab}
                     options={[
-                        { label: '本地预设总览', value: 'overview' },
-                        { label: '内置预设库', value: 'static' },
+                        { label: PRESETS_UI.subTabs.overview, value: 'overview' },
+                        { label: PRESETS_UI.subTabs.static, value: 'static' },
                     ]}
                     onChange={(val) => {
                         closeRowMenu();
@@ -255,12 +260,22 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
             ) : (
                 <CardView
                     className="da-card--padded"
-                    title="本地预设总览"
-                    subtitle="集中查看、搜索、切换、复制、删除与批量导入导出插件全部 12 类预设"
+                    title={OVERVIEW_UI.title}
+                    subtitle={OVERVIEW_UI.subtitle}
                     actions={
                         <div className="da-presets-summary-badges">
-                            <BadgeView text={`总计: ${totalCount} 项`} variant="neutral" />
-                            <BadgeView text={`当前筛选: ${filtered.length} 项`} variant="primary" />
+                            <BadgeView
+                                text={formatUiText(OVERVIEW_UI.totalBadgeTemplate, {
+                                    count: totalCount,
+                                })}
+                                variant="neutral"
+                            />
+                            <BadgeView
+                                text={formatUiText(OVERVIEW_UI.filteredBadgeTemplate, {
+                                    count: filtered.length,
+                                })}
+                                variant="primary"
+                            />
                         </div>
                     }
                 >
@@ -311,7 +326,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                                 value={state.searchQuery.value}
                                 clearable={true}
                                 debounceMs={80}
-                                placeholder="搜索预设名称、ID 或说明..."
+                                placeholder={OVERVIEW_UI.searchPlaceholder}
                                 onChange={(val) => state.setSearchQuery(val)}
                             />
                         </div>
@@ -321,7 +336,11 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                     <div className="da-presets-action-bar">
                         <div className="da-presets-action-bar__left">
                             <ButtonControl
-                                label={allFilteredChecked ? '取消全选' : '全选当前'}
+                                label={
+                                    allFilteredChecked
+                                        ? OVERVIEW_UI.deselectAllLabel
+                                        : OVERVIEW_UI.selectAllLabel
+                                }
                                 variant="secondary"
                                 size="sm"
                                 disabled={isBusy || filtered.length === 0}
@@ -329,7 +348,9 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                             />
                             {selectedCount > 0 && (
                                 <ButtonControl
-                                    label={`清空已选 (${selectedCount})`}
+                                    label={formatUiText(OVERVIEW_UI.clearSelectedTemplate, {
+                                        count: selectedCount,
+                                    })}
                                     variant="ghost"
                                     size="sm"
                                     disabled={isBusy}
@@ -339,18 +360,20 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                         </div>
                         <div className="da-presets-action-bar__right">
                             <ButtonControl
-                                label="批量导入 (.json)"
+                                label={OVERVIEW_UI.batchImportLabel}
                                 variant="secondary"
                                 size="sm"
                                 disabled={isBusy}
-                                tooltip="支持多选单个预设、数组、单类预设合集或跨分类全套合集 JSON；导入无分类标记文件时请先在上方选定目标分类"
+                                tooltip={OVERVIEW_UI.batchImportTooltip}
                                 onClick={() => fileInputRef.current?.click()}
                             />
                             <ButtonControl
                                 label={
                                     selectedCount > 0
-                                        ? `导出选中合集 (${selectedCount})`
-                                        : '导出筛选合集'
+                                        ? formatUiText(OVERVIEW_UI.exportSelectedTemplate, {
+                                              count: selectedCount,
+                                          })
+                                        : OVERVIEW_UI.exportFilteredLabel
                                 }
                                 variant="secondary"
                                 size="sm"
@@ -363,8 +386,10 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                             <ButtonControl
                                 label={
                                     selectedCount > 0
-                                        ? `删除选中 (${selectedCount})`
-                                        : '批量删除'
+                                        ? formatUiText(OVERVIEW_UI.deleteSelectedTemplate, {
+                                              count: selectedCount,
+                                          })
+                                        : OVERVIEW_UI.batchDeleteLabel
                                 }
                                 variant="danger"
                                 size="sm"
@@ -380,8 +405,8 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                             <div className="da-presets-empty">
                                 <span>
                                     {totalCount === 0
-                                        ? '当前暂无预设，可切换至「内置预设库」载入官方预设或点击「批量导入 (.json)」'
-                                        : '未找到符合当前筛选条件或搜索关键词的预设'}
+                                        ? OVERVIEW_UI.emptyCatalogHint
+                                        : OVERVIEW_UI.emptyFilterHint}
                                 </span>
                             </div>
                         ) : (
@@ -417,7 +442,7 @@ export function createPresetsTabView(
     const state = new PresetsManagerState(options);
     return createPreactSettingsView<PresetsManagerState>({
         id: 'presets',
-        title: '预设管理',
+        title: getTabDisplayTitle('presets'),
         className: 'da-tab-pane da-view-presets',
         state,
         render: () => <PresetsTab state={state} />,

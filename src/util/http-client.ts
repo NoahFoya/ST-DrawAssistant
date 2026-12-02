@@ -199,18 +199,6 @@ function getTauriRelayUnsupportedMessage(targetUrl?: string): string {
 }
 
 /**
- * 获取连接方式说明提示（根据当前宿主环境自动补充兼容约束）。
- */
-export function getTransportModeTooltip(hostRuntime: HostRuntimeInfo = detectHostRuntime()): string {
-    const baseTip =
-        '默认由浏览器直连生图服务；遇到跨域 (CORS) 拦截或远程 HTTPS 酒馆访问本地 HTTP 服务时，可切换为「酒馆代理」（需在 SillyTavern config.yaml 开启 enableCorsProxy: true；若同时启用 privateAddressWhitelist 且访问本机/内网服务，须将该地址加入 allowedRanges；注意 ComfyUI 局部重绘因须提交图片表单，不支持酒馆代理）。';
-    if (hostRuntime.isTauriTavern) {
-        return `${baseTip} 当前为 TauriTavern 环境，不支持「酒馆代理」，请保持「浏览器直连」。`;
-    }
-    return baseTip;
-}
-
-/**
  * 关联已返回 Response 与当次请求 AbortSignal 的解绑回调。
  * 当调用方仅读取状态码（如 ping）而不读取响应体时，可在释放环节触发清理。
  */

@@ -39,6 +39,9 @@ import {
     downloadImageAsset,
     revokeBlobObjectUrl,
 } from '../../util/browser-io';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+
+const ACTION_PANEL_UI = uiCatalog.modals.imageActionPanel;
 
 /** 重新生成提交决策负载 */
 export interface ImageActionSubmitDecision {
@@ -282,19 +285,21 @@ function PromptHighlightField(props: PromptHighlightFieldProps): VNode {
                         className="da-action-panel__copy-btn da-action-panel__expand-btn"
                         title={
                             undoSnapshot !== null
-                                ? '还原为展开前的 $素材宏$ 原文'
-                                : '将文本中的 $素材宏$ 展开替换为具体标签'
+                                ? ACTION_PANEL_UI.undoExpandMacroTooltip
+                                : ACTION_PANEL_UI.expandMacroTooltip
                         }
                         onClick={handleExpandToggle}
                     >
-                        {undoSnapshot !== null ? '撤销展开' : '展开宏'}
+                        {undoSnapshot !== null
+                            ? ACTION_PANEL_UI.undoExpandMacroBtn
+                            : ACTION_PANEL_UI.expandMacroBtn}
                     </button>
                     <button
                         type="button"
                         className="da-action-panel__copy-btn"
                         onClick={handleCopy}
                     >
-                        复制
+                        {ACTION_PANEL_UI.copyBtn}
                     </button>
                 </div>
             </div>
@@ -419,7 +424,7 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                 <button
                     type="button"
                     className="da-modal-close-btn da-action-panel__close"
-                    aria-label="关闭图像编辑面板"
+                    aria-label={ACTION_PANEL_UI.closeAriaLabel}
                     onClick={(e) => {
                         e.stopPropagation();
                         onClose();
@@ -431,8 +436,8 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
             <div className={`da-action-panel__body${!hasSideContent ? ' is-single-col' : ''}`}>
                 <div className="da-action-panel__col-editor">
                     <PromptHighlightField
-                        label="正向提示词"
-                        placeholder="输入正向描述提示词..."
+                        label={ACTION_PANEL_UI.positiveLabel}
+                        placeholder={ACTION_PANEL_UI.positivePlaceholder}
                         rows={5}
                         value={posPrompt}
                         undoSnapshot={posUndoSnapshot}
@@ -442,8 +447,8 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                         onRegisterAutocomplete={onRegisterPosAc}
                     />
                     <PromptHighlightField
-                        label="负向提示词"
-                        placeholder="输入负向过滤提示词..."
+                        label={ACTION_PANEL_UI.negativeLabel}
+                        placeholder={ACTION_PANEL_UI.negativePlaceholder}
                         rows={3}
                         value={negPrompt}
                         undoSnapshot={negUndoSnapshot}
@@ -474,7 +479,7 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                                     }
                                 }}
                                 className="da-action-panel__preview-img"
-                                alt="当前编辑图像"
+                                alt={ACTION_PANEL_UI.previewAlt}
                                 draggable={true}
                                 src={previewSrc}
                                 onError={onPreviewError}
@@ -494,7 +499,9 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                     >
                         <div className="da-action-panel__control-block">
                             <div className="da-action-panel__control-header">
-                                <span className="da-action-panel__replay-label">参数模式</span>
+                                <span className="da-action-panel__replay-label">
+                                    {ACTION_PANEL_UI.paramModeLabel}
+                                </span>
                             </div>
                             <div className="da-action-panel__seg-group">
                                 <button
@@ -505,7 +512,7 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                                     disabled={!inspection?.hasReplaySnapshot}
                                     onClick={() => onSwitchReplayMode('original')}
                                 >
-                                    复现原参数
+                                    {ACTION_PANEL_UI.replayOriginalLabel}
                                 </button>
                                 <button
                                     type="button"
@@ -514,7 +521,7 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                                     }`}
                                     onClick={() => onSwitchReplayMode('current')}
                                 >
-                                    按当前配置
+                                    {ACTION_PANEL_UI.replayCurrentLabel}
                                 </button>
                             </div>
                         </div>
@@ -524,11 +531,13 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                             style={{ display: supportsSeed ? '' : 'none' }}
                         >
                             <div className="da-action-panel__control-header">
-                                <span className="da-action-panel__replay-label">随机种子</span>
+                                <span className="da-action-panel__replay-label">
+                                    {ACTION_PANEL_UI.seedLabel}
+                                </span>
                                 <button
                                     type="button"
                                     className="da-action-panel__seed-chip"
-                                    title="点击复制原图种子"
+                                    title={ACTION_PANEL_UI.copySeedTooltip}
                                     style={{
                                         display:
                                             inspection?.hasFixedSeed &&
@@ -556,7 +565,7 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                                     }`}
                                     onClick={() => onSwitchSeedMode('random')}
                                 >
-                                    随机新种子
+                                    {ACTION_PANEL_UI.seedRandomLabel}
                                 </button>
                                 <button
                                     type="button"
@@ -568,7 +577,7 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                                     disabled={!inspection?.hasFixedSeed}
                                     onClick={() => onSwitchSeedMode('fixed')}
                                 >
-                                    锁定原种子
+                                    {ACTION_PANEL_UI.seedFixedLabel}
                                 </button>
                             </div>
                         </div>
@@ -588,35 +597,35 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                     <button
                         type="button"
                         className="da-btn da-btn--secondary da-btn--sm"
-                        title="查看完整生成参数"
+                        title={ACTION_PANEL_UI.metadataTooltip}
                         onClick={(e) => {
                             e.stopPropagation();
                             onViewMetadata();
                         }}
                     >
-                        元信息
+                        {ACTION_PANEL_UI.metadataBtn}
                     </button>
                     <button
                         type="button"
                         className="da-btn da-btn--secondary da-btn--sm"
-                        title="复制图片到剪贴板（支持直接粘贴到 QQ / 微信）"
+                        title={ACTION_PANEL_UI.copyImageTooltip}
                         onClick={(e) => {
                             e.stopPropagation();
                             onCopyImage();
                         }}
                     >
-                        复制图片
+                        {ACTION_PANEL_UI.copyImageBtn}
                     </button>
                     <button
                         type="button"
                         className="da-btn da-btn--secondary da-btn--sm"
-                        title="下载图片到本地"
+                        title={ACTION_PANEL_UI.downloadTooltip}
                         onClick={(e) => {
                             e.stopPropagation();
                             onDownload();
                         }}
                     >
-                        下载
+                        {ACTION_PANEL_UI.downloadBtn}
                     </button>
                 </div>
 
@@ -629,7 +638,7 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                             onClose();
                         }}
                     >
-                        取消
+                        {ACTION_PANEL_UI.cancelBtn}
                     </button>
                     <button
                         type="button"
@@ -641,18 +650,18 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                             onInpaint();
                         }}
                     >
-                        局部重绘
+                        {ACTION_PANEL_UI.inpaintBtn}
                     </button>
                     <button
                         type="button"
                         className="da-btn da-btn--primary da-btn--sm"
-                        title="重新生成 (Ctrl+Enter)"
+                        title={ACTION_PANEL_UI.regenerateTooltip}
                         onClick={(e) => {
                             e.stopPropagation();
                             onRegenerate();
                         }}
                     >
-                        重新生成
+                        {ACTION_PANEL_UI.regenerateBtn}
                     </button>
                 </div>
             </div>
@@ -798,18 +807,18 @@ export class ImageActionPanel implements Disposable {
         const isGallery = !ctx || ctx.source === 'gallery' || ctx.messageId === undefined;
         const title = ctx
             ? isGallery
-                ? '图像编辑 · 本地图库'
-                : `图像编辑 · 楼层 #${ctx.messageId}`
-            : '图像编辑';
+                ? ACTION_PANEL_UI.galleryTitle
+                : formatUiText(ACTION_PANEL_UI.floorTitleTemplate, { messageId: ctx.messageId })
+            : ACTION_PANEL_UI.defaultTitle;
 
         const { supportsNegative, supportsInpaint, supportsSeed } = resolveRegenCapabilities(
             ctx?.record,
             replayMode
         );
 
-        let inpaintTitle = '打开局部重绘画板涂抹修改细节';
+        let inpaintTitle = ACTION_PANEL_UI.inpaintEnabledTooltip;
         if (!supportsInpaint) {
-            inpaintTitle = '当前生图服务不支持局部重绘（仅 ComfyUI / SD-WebUI 支持）';
+            inpaintTitle = ACTION_PANEL_UI.inpaintUnsupportedTooltip;
         } else if (replayMode === 'original' && inspection?.originalInpaintBlockingReason) {
             inpaintTitle = inspection.originalInpaintBlockingReason;
         }
@@ -825,7 +834,9 @@ export class ImageActionPanel implements Disposable {
             specText =
                 replayMode === 'original'
                     ? inspection.originalSummary
-                    : `当前服务：${inspection.activeEngineLabel}`;
+                    : formatUiText(ACTION_PANEL_UI.activeEnginePrefixTemplate, {
+                          engineLabel: inspection.activeEngineLabel,
+                      });
         } else if (hasPreview && ctx?.record?.width && ctx?.record?.height) {
             specText = `${ctx.record.width}×${ctx.record.height}`;
         }

@@ -21,6 +21,9 @@ import { Toast } from '../feedback/toast';
 import {
     PROMPT_CHANNELS,
 } from '../state/prompts-state';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+
+const PREVIEW_UI = uiCatalog.promptsAndMaterials.promptsTab.preview;
 
 const CHANNEL_LABEL_MAP: Record<PromptChannelId, string> = Object.fromEntries(
     PROMPT_CHANNELS.map((c) => [c.id, c.label])
@@ -163,15 +166,20 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
         <div className="da-prompts-preview-panel">
             {/* 最上方卡片：4 通道统一启用设置 */}
             <CardView
-                title="提示词开关与预设"
+                title={PREVIEW_UI.cards.channels.title}
+                subtitle={PREVIEW_UI.cards.channels.subtitle}
                 actions={
                     <div className="da-preview-summary-badges">
                         <BadgeView
-                            text={`注入: ${computed.buckets.length} 段落`}
+                            text={formatUiText(PREVIEW_UI.cards.channels.bucketsBadgeTemplate, {
+                                count: computed.buckets.length,
+                            })}
                             variant="primary"
                         />
                         <BadgeView
-                            text={`命中: ${computed.matchedEntries.length} 条词条`}
+                            text={formatUiText(PREVIEW_UI.cards.channels.matchedBadgeTemplate, {
+                                count: computed.matchedEntries.length,
+                            })}
                             variant="success"
                         />
                     </div>
@@ -199,7 +207,9 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                             presets.length === 0
                                 ? [
                                       {
-                                          label: rawActiveId || '暂无可用预设',
+                                          label:
+                                              rawActiveId ||
+                                              PREVIEW_UI.cards.channels.unselectedPresetFallback,
                                           value: rawActiveId,
                                       },
                                   ]
@@ -259,7 +269,11 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                                 invalid={isDanglingId}
                                                 tooltip={
                                                     isDanglingId
-                                                        ? `关联的通道预设不存在或已失效 (ID: ${rawActiveId})，请重新选择预设`
+                                                        ? formatUiText(
+                                                              PREVIEW_UI.cards.channels
+                                                                  .danglingPresetTooltipTemplate,
+                                                              { id: rawActiveId }
+                                                          )
                                                         : undefined
                                                 }
                                                 options={selectOptions}
@@ -287,14 +301,18 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                     <div className="da-channel-suboption-row">
                                         <div className="da-channel-suboption-info">
                                             <span className="da-channel-suboption-text">
-                                                无有效素材时，跳过素材注入
+                                                {PREVIEW_UI.cards.channels.hideWhenEmptyLabel}
                                             </span>
                                             <span
                                                 className="da-help-icon"
-                                                data-tooltip="开启后，若当前没有启用或命中任何有效角色或服装，就跳过发送「素材注入」内容，避免把空白列表发给 AI。"
+                                                data-tooltip={
+                                                    PREVIEW_UI.cards.channels.hideWhenEmptyTooltip
+                                                }
                                                 role="button"
                                                 tabIndex={0}
-                                                aria-label="无有效素材时，跳过素材注入说明"
+                                                aria-label={
+                                                    PREVIEW_UI.cards.channels.hideWhenEmptyAriaLabel
+                                                }
                                             >
                                                 ?
                                             </span>
@@ -318,15 +336,18 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
             {/* 核心卡片：发送给 AI 的注入段落 */}
             <CardView
                 className="da-card--padded"
-                title={`实际发送内容预览 (${computed.buckets.length})`}
+                title={formatUiText(PREVIEW_UI.cards.buckets.titleTemplate, {
+                    count: computed.buckets.length,
+                })}
+                subtitle={PREVIEW_UI.cards.buckets.subtitle}
                 actions={
                     <div className="da-preview-actions-group">
                         {computed.buckets.length > 0 && (
                             <ButtonControl
                                 label={
                                     computed.buckets.every((b) => Boolean(collapsedBuckets[b.key]))
-                                        ? '展开全部段落'
-                                        : '折叠全部段落'
+                                        ? PREVIEW_UI.cards.buckets.expandAll
+                                        : PREVIEW_UI.cards.buckets.collapseAll
                                 }
                                 variant="secondary"
                                 size="sm"
@@ -345,7 +366,11 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                             />
                         )}
                         <ButtonControl
-                            label={copiedKey === 'all' ? '已复制全部' : '复制全部段落'}
+                            label={
+                                copiedKey === 'all'
+                                    ? PREVIEW_UI.cards.buckets.copiedAll
+                                    : PREVIEW_UI.cards.buckets.copyAll
+                            }
                             variant="secondary"
                             size="sm"
                             disabled={computed.buckets.length === 0}
@@ -356,7 +381,7 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
             >
                 {computed.buckets.length === 0 ? (
                     <div className="da-empty-hint">
-                        当前暂无有效注入段落（预设已停用或未命中关键词）。
+                        {PREVIEW_UI.cards.buckets.emptyHint}
                     </div>
                 ) : (
                     <div className="da-injection-paragraphs-list">
@@ -441,8 +466,12 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                             <ButtonControl
                                                 size="sm"
                                                 variant="secondary"
-                                                label={copiedKey === bucket.key ? '已复制' : '复制'}
-                                                tooltip="复制此段落"
+                                                label={
+                                                    copiedKey === bucket.key
+                                                        ? PREVIEW_UI.cards.buckets.copiedBucket
+                                                        : PREVIEW_UI.cards.buckets.copyBucket
+                                                }
+                                                tooltip={PREVIEW_UI.cards.buckets.copyBucketTooltip}
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     void handleCopyText(bucket.key, bucket.content);
@@ -464,7 +493,7 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                                             entry.matchedKeywords &&
                                                             entry.matchedKeywords.length > 0
                                                                 ? entry.matchedKeywords.join('、')
-                                                                : '关键词命中';
+                                                                : PREVIEW_UI.cards.buckets.keywordFallback;
                                                         const toggleEntry = () =>
                                                             setExpandedEntryKeys((prev) => ({
                                                                 ...prev,
@@ -511,12 +540,12 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                                                         title={
                                                                             isKeywordMode
                                                                                 ? `命中关键词: ${kwText}`
-                                                                                : '常驻条目（每轮必注入）'
+                                                                                : PREVIEW_UI.cards.buckets.alwaysTriggerTitle
                                                                         }
                                                                     >
                                                                         {isKeywordMode
                                                                             ? `关键词: ${kwText}`
-                                                                            : '常驻'}
+                                                                            : PREVIEW_UI.cards.buckets.alwaysTriggerBadge}
                                                                     </span>
                                                                     <span className="da-triggered-entry-order">
                                                                         #{entry.order}
@@ -560,9 +589,13 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                 >
                     <div className="da-material-inspect-accordion__title">
                         <span>{isMaterialInspectOpen ? '▾' : '▸'}</span>
-                        <strong>角色与服装内容详情</strong>
+                        <strong>{PREVIEW_UI.cards.materialInspect.title}</strong>
                         <span className="da-material-inspect-accordion__hint">
-                            (点击{isMaterialInspectOpen ? '收起' : '展开'}查看实际发送给 AI 的角色与服装文本)
+                            (点击
+                            {isMaterialInspectOpen
+                                ? PREVIEW_UI.cards.materialInspect.collapseHint
+                                : PREVIEW_UI.cards.materialInspect.expandHint}
+                            查看实际发送给 AI 的角色与服装文本)
                         </span>
                     </div>
                 </div>
@@ -583,7 +616,7 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                 </div>
                                 <pre className="da-material-inspect-pre">
                                     {computed.materialLists.charactersText ||
-                                        '(当前未命中任何角色素材)'}
+                                        PREVIEW_UI.cards.materialInspect.charactersEmpty}
                                 </pre>
                             </div>
 
@@ -591,7 +624,7 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                 <div className="da-subsection-header">
                                     <span
                                         className="da-subsection-title"
-                                        title="服装启用列表：展示当前会话中已启用且命中触发条件的服装档案（角色关联的专属服装会随对应角色自动一并注入）"
+                                        title={PREVIEW_UI.cards.materialInspect.outfitsListTitle}
                                     >
                                         服装启用列表 (命中{' '}
                                         {
@@ -603,7 +636,7 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                 </div>
                                 <pre className="da-material-inspect-pre">
                                     {computed.materialLists.outfitsText ||
-                                        '(当前未命中任何服装素材)'}
+                                        PREVIEW_UI.cards.materialInspect.outfitsEmpty}
                                 </pre>
                             </div>
                         </div>

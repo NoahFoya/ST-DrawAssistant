@@ -16,6 +16,9 @@ import {
     BoundOutfitsSelectorCard,
     MaterialProfileEditor,
 } from './material-profile-editor';
+import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
+
+const BOUND_OUTFITS_UI = uiCatalog.promptsAndMaterials.materialsTab.profileEditor.boundOutfitsCard;
 
 export interface CharacterPanelProps {
     charController: PresetController<CharacterPresetData>;
@@ -113,13 +116,14 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                 onPartsValidationChange={onPartsValidationChange}
                 boundOutfitsCard={
                     <BoundOutfitsSelectorCard
-                        title={`专属服装 (${boundIds.length} 套)`}
-                        selectLabel="可用服装："
-                        emptySelectLabel="服装库暂无可用服装"
-                        allBoundSelectLabel="已添加全部可用服装"
-                        emptyListHint="暂未添加专属服装"
-                        invalidBadgeText="失效"
-                        invalidBadgeTitle="引用的服装在服装库中不存在"
+                        title={formatUiText(BOUND_OUTFITS_UI.titleTemplate, { count: boundIds.length })}
+                        subtitle={BOUND_OUTFITS_UI.subtitle}
+                        selectLabel={BOUND_OUTFITS_UI.selectLabel}
+                        emptySelectLabel={BOUND_OUTFITS_UI.emptySelectLabel}
+                        allBoundSelectLabel={BOUND_OUTFITS_UI.allBoundSelectLabel}
+                        emptyListHint={BOUND_OUTFITS_UI.emptyListHint}
+                        invalidBadgeText={BOUND_OUTFITS_UI.invalidBadgeText}
+                        invalidBadgeTitle={BOUND_OUTFITS_UI.invalidBadgeTitle}
                         boundIds={boundIds}
                         availableOutfits={allOutfits}
                         selectedOutfitId={selectedOutfitToBind.value}

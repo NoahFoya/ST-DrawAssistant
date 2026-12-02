@@ -21,6 +21,9 @@ import {
     SelectControl,
     SwitchControl,
 } from '../framework';
+import { uiCatalog } from '../../config/ui-catalog';
+
+const ROW_ACTIONS_UI = uiCatalog.promptsAndMaterials.materialsTab.activationPanel.rowActions;
 
 export interface SessionImportBarProps<T extends CharacterPresetData | OutfitPresetData> {
     readonly globalPresets: ReadonlyArray<PresetItem<T>>;
@@ -158,8 +161,8 @@ export function SessionRuleRow(props: SessionRuleRowProps): VNode {
                     size="sm"
                     value={triggerMode}
                     options={[
-                        { value: 'keyword', label: '关键词' },
-                        { value: 'always', label: '常驻' },
+                        { value: 'keyword', label: ROW_ACTIONS_UI.triggerModeOptions.keyword },
+                        { value: 'always', label: ROW_ACTIONS_UI.triggerModeOptions.always },
                     ]}
                     onChange={(val) =>
                         onChangeTriggerMode(val === 'always' ? 'always' : 'keyword')

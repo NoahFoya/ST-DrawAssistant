@@ -22,6 +22,9 @@ import { settingsStore } from '../../store/settings-store';
 import { imageStorage } from '../../store/image-storage';
 import { logger } from '../../util/logger';
 import { browserStorage } from '../../util/storage-port';
+import { uiCatalog } from '../../config/ui-catalog';
+
+const INPAINT_UI = uiCatalog.modals.inpaint;
 
 /** 局部重绘偏好配置缓存键名 */
 const INPAINT_PREFS_KEY = 'st_da_inpaint_prefs';
@@ -185,11 +188,11 @@ export class InpaintModal implements Disposable {
 
         const title = document.createElement('div');
         title.className = 'da-inpaint-title';
-        title.innerHTML = `${renderIcon('brush', 16)}<span>局部重绘画板</span>`;
+        title.innerHTML = `${renderIcon('brush', 16)}<span>${INPAINT_UI.title}</span>`;
 
         const badge = document.createElement('span');
         badge.className = 'da-inpaint-badge';
-        badge.textContent = '加载中...';
+        badge.textContent = INPAINT_UI.loadingBadge;
         this.badgeEl = badge;
         title.appendChild(badge);
         header.appendChild(title);
@@ -198,8 +201,8 @@ export class InpaintModal implements Disposable {
         closeBtn.type = 'button';
         closeBtn.className = 'da-modal-close-btn';
         closeBtn.innerHTML = renderIcon('close', 16);
-        closeBtn.setAttribute('aria-label', '关闭');
-        closeBtn.title = '关闭 (Esc)';
+        closeBtn.setAttribute('aria-label', INPAINT_UI.closeAriaLabel);
+        closeBtn.title = INPAINT_UI.closeTooltip;
         closeBtn.onclick = () => this.handleCancel();
         header.appendChild(closeBtn);
         panel.appendChild(header);
@@ -224,9 +227,9 @@ export class InpaintModal implements Disposable {
             h(SegmentedControlView, {
                 value: this.toolMode,
                 options: [
-                    { value: 'brush', label: '画笔' },
-                    { value: 'eraser', label: '橡皮擦' },
-                    { value: 'pan', label: '平移' },
+                    { value: 'brush', label: INPAINT_UI.tools.brush },
+                    { value: 'eraser', label: INPAINT_UI.tools.eraser },
+                    { value: 'pan', label: INPAINT_UI.tools.pan },
                 ],
                 onChange: (val) => {
                     this.toolMode = val as 'brush' | 'eraser' | 'pan';
@@ -248,7 +251,7 @@ export class InpaintModal implements Disposable {
         brushControl.className = 'da-inpaint-brush-control da-inpaint-tool-label';
         const brushLabel = document.createElement('span');
         brushLabel.className = 'da-inpaint-brush-label';
-        brushLabel.textContent = '大小';
+        brushLabel.textContent = INPAINT_UI.brushSizeLabel;
         brushControl.appendChild(brushLabel);
 
         const brushSlot = mountPreactControlSlot(() =>
@@ -279,10 +282,10 @@ export class InpaintModal implements Disposable {
         const undoBtn = document.createElement('button');
         undoBtn.type = 'button';
         undoBtn.className = 'da-btn da-btn--ghost da-btn--sm';
-        undoBtn.title = '撤销 (Ctrl+Z)';
-        undoBtn.setAttribute('aria-label', '撤销');
+        undoBtn.title = INPAINT_UI.undoTooltip;
+        undoBtn.setAttribute('aria-label', INPAINT_UI.undoBtn);
         undoBtn.disabled = true;
-        undoBtn.innerHTML = `${renderIcon('undo', 13)}<span>撤销</span>`;
+        undoBtn.innerHTML = `${renderIcon('undo', 13)}<span>${INPAINT_UI.undoBtn}</span>`;
         undoBtn.onclick = () => this.undo();
         this.undoBtnEl = undoBtn;
         toolGroupRight.appendChild(undoBtn);
@@ -290,10 +293,10 @@ export class InpaintModal implements Disposable {
         const redoBtn = document.createElement('button');
         redoBtn.type = 'button';
         redoBtn.className = 'da-btn da-btn--ghost da-btn--sm';
-        redoBtn.title = '重做 (Ctrl+Y / Ctrl+Shift+Z)';
-        redoBtn.setAttribute('aria-label', '重做');
+        redoBtn.title = INPAINT_UI.redoTooltip;
+        redoBtn.setAttribute('aria-label', INPAINT_UI.redoBtn);
         redoBtn.disabled = true;
-        redoBtn.innerHTML = `${renderIcon('redo', 13)}<span>重做</span>`;
+        redoBtn.innerHTML = `${renderIcon('redo', 13)}<span>${INPAINT_UI.redoBtn}</span>`;
         redoBtn.onclick = () => this.redo();
         this.redoBtnEl = redoBtn;
         toolGroupRight.appendChild(redoBtn);
@@ -301,7 +304,7 @@ export class InpaintModal implements Disposable {
         const clearBtn = document.createElement('button');
         clearBtn.type = 'button';
         clearBtn.className = 'da-btn da-btn--ghost da-btn--sm';
-        clearBtn.innerHTML = `${renderIcon('trash', 13)}<span>清空蒙版</span>`;
+        clearBtn.innerHTML = `${renderIcon('trash', 13)}<span>${INPAINT_UI.clearMaskBtn}</span>`;
         clearBtn.onclick = () => this.clearMask();
         toolGroupRight.appendChild(clearBtn);
 
@@ -342,8 +345,8 @@ export class InpaintModal implements Disposable {
         const zoomOutBtn = document.createElement('button');
         zoomOutBtn.type = 'button';
         zoomOutBtn.className = 'da-inpaint-zoom-btn';
-        zoomOutBtn.title = '缩小视图';
-        zoomOutBtn.setAttribute('aria-label', '缩小视图');
+        zoomOutBtn.title = INPAINT_UI.zoomOutAriaLabel;
+        zoomOutBtn.setAttribute('aria-label', INPAINT_UI.zoomOutAriaLabel);
         zoomOutBtn.innerHTML = renderIcon('zoomOut', 12);
         zoomOutBtn.onclick = (e) => {
             e.stopPropagation();
@@ -354,8 +357,8 @@ export class InpaintModal implements Disposable {
         const zoomResetBtn = document.createElement('button');
         zoomResetBtn.type = 'button';
         zoomResetBtn.className = 'da-inpaint-zoom-btn da-inpaint-zoom-btn--reset';
-        zoomResetBtn.title = '重置 100% 视图';
-        zoomResetBtn.setAttribute('aria-label', '重置视图');
+        zoomResetBtn.title = INPAINT_UI.zoomResetTooltip;
+        zoomResetBtn.setAttribute('aria-label', INPAINT_UI.zoomResetAriaLabel);
         zoomResetBtn.textContent = '100%';
         zoomResetBtn.onclick = (e) => {
             e.stopPropagation();
@@ -367,8 +370,8 @@ export class InpaintModal implements Disposable {
         const zoomInBtn = document.createElement('button');
         zoomInBtn.type = 'button';
         zoomInBtn.className = 'da-inpaint-zoom-btn';
-        zoomInBtn.title = '放大视图';
-        zoomInBtn.setAttribute('aria-label', '放大视图');
+        zoomInBtn.title = INPAINT_UI.zoomInAriaLabel;
+        zoomInBtn.setAttribute('aria-label', INPAINT_UI.zoomInAriaLabel);
         zoomInBtn.innerHTML = renderIcon('zoomIn', 12);
         zoomInBtn.onclick = (e) => {
             e.stopPropagation();
@@ -382,8 +385,7 @@ export class InpaintModal implements Disposable {
         // 4.1.3 底部快捷键指示
         const hint = document.createElement('div');
         hint.className = 'da-inpaint-stage-hint';
-        hint.textContent =
-            '左键涂抹 · 滚轮缩放画布 · Alt/Shift+滚轮调画笔 · 空格拖拽/中右键平移 · Ctrl+Z/Y 撤销重做 · Ctrl+Enter 提交';
+        hint.textContent = INPAINT_UI.stageHint;
         workbench.appendChild(hint);
 
         body.appendChild(workbench);
@@ -401,7 +403,7 @@ export class InpaintModal implements Disposable {
 
         const paramsTitle = document.createElement('div');
         paramsTitle.className = 'da-inpaint-section-title';
-        paramsTitle.innerHTML = `${renderIcon('sliders', 12)}<span>重绘参数</span>`;
+        paramsTitle.innerHTML = `${renderIcon('sliders', 12)}<span>${INPAINT_UI.paramsSectionTitle}</span>`;
         paramsSection.appendChild(paramsTitle);
 
         // 重绘幅度
@@ -411,10 +413,10 @@ export class InpaintModal implements Disposable {
         denoiseHeader.className = 'da-inpaint-field-header';
         const denoiseLabel = document.createElement('span');
         denoiseLabel.className = 'da-inpaint-field-label';
-        denoiseLabel.textContent = '重绘幅度';
+        denoiseLabel.textContent = INPAINT_UI.denoiseLabel;
         const denoiseNote = document.createElement('span');
         denoiseNote.className = 'da-inpaint-field-note';
-        denoiseNote.textContent = '0.05~1.00';
+        denoiseNote.textContent = INPAINT_UI.denoiseNote;
         denoiseHeader.appendChild(denoiseLabel);
         denoiseHeader.appendChild(denoiseNote);
         denoiseGroup.appendChild(denoiseHeader);
@@ -443,10 +445,10 @@ export class InpaintModal implements Disposable {
         blurHeader.className = 'da-inpaint-field-header';
         const blurLabel = document.createElement('span');
         blurLabel.className = 'da-inpaint-field-label';
-        blurLabel.textContent = '蒙版羽化';
+        blurLabel.textContent = INPAINT_UI.maskBlurLabel;
         const blurNote = document.createElement('span');
         blurNote.className = 'da-inpaint-field-note';
-        blurNote.textContent = '边缘柔化';
+        blurNote.textContent = INPAINT_UI.maskBlurNote;
         blurHeader.appendChild(blurLabel);
         blurHeader.appendChild(blurNote);
         blurGroup.appendChild(blurHeader);
@@ -477,7 +479,7 @@ export class InpaintModal implements Disposable {
 
         const promptTitle = document.createElement('div');
         promptTitle.className = 'da-inpaint-section-title';
-        promptTitle.innerHTML = `${renderIcon('edit', 12)}<span>重绘提示词</span>`;
+        promptTitle.innerHTML = `${renderIcon('edit', 12)}<span>${INPAINT_UI.promptSectionTitle}</span>`;
         promptSection.appendChild(promptTitle);
 
         // 正向提示词
@@ -485,14 +487,14 @@ export class InpaintModal implements Disposable {
         promptGroup.className = 'da-inpaint-field-group';
         const promptLabel = document.createElement('span');
         promptLabel.className = 'da-inpaint-field-label';
-        promptLabel.textContent = '正向描述';
+        promptLabel.textContent = INPAINT_UI.positiveLabel;
         promptGroup.appendChild(promptLabel);
 
         const promptInput = document.createElement('textarea');
         promptInput.className = 'da-inpaint-textarea';
         promptInput.rows = 4;
         promptInput.value = this.options.initialPrompt || '';
-        promptInput.placeholder = '输入针对涂抹选区的局部重绘描述...';
+        promptInput.placeholder = INPAINT_UI.positivePlaceholder;
         this.promptInput = promptInput;
         promptGroup.appendChild(promptInput);
         promptSection.appendChild(promptGroup);
@@ -509,14 +511,14 @@ export class InpaintModal implements Disposable {
         }
         const negLabel = document.createElement('span');
         negLabel.className = 'da-inpaint-field-label';
-        negLabel.textContent = '负向过滤 (可选)';
+        negLabel.textContent = INPAINT_UI.negativeLabel;
         negGroup.appendChild(negLabel);
 
         const negPromptInput = document.createElement('textarea');
         negPromptInput.className = 'da-inpaint-textarea';
         negPromptInput.rows = 2;
         negPromptInput.value = supportsNegative ? this.options.initialNegativePrompt || '' : '';
-        negPromptInput.placeholder = '过滤不需要的内容...';
+        negPromptInput.placeholder = INPAINT_UI.negativePlaceholder;
         this.negPromptInput = negPromptInput;
         negGroup.appendChild(negPromptInput);
         promptSection.appendChild(negGroup);
@@ -531,14 +533,14 @@ export class InpaintModal implements Disposable {
         const cancelBtn = document.createElement('button');
         cancelBtn.type = 'button';
         cancelBtn.className = 'da-btn da-btn--secondary da-btn--sm';
-        cancelBtn.textContent = '取消';
+        cancelBtn.textContent = INPAINT_UI.cancelBtn;
         cancelBtn.onclick = () => this.handleCancel();
         footer.appendChild(cancelBtn);
 
         const confirmBtn = document.createElement('button');
         confirmBtn.type = 'button';
         confirmBtn.className = 'da-btn da-btn--primary da-btn--sm';
-        confirmBtn.innerHTML = `${renderIcon('sparkles', 13)}<span>确认重绘</span>`;
+        confirmBtn.innerHTML = `${renderIcon('sparkles', 13)}<span>${INPAINT_UI.confirmBtn}</span>`;
         confirmBtn.onclick = () => void this.handleConfirm();
         this.confirmBtnEl = confirmBtn;
         footer.appendChild(confirmBtn);

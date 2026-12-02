@@ -10,6 +10,7 @@
 
 import type { VNode } from 'preact';
 import { useState } from 'preact/hooks';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { ButtonControl, CardView } from '../framework/controls';
 
 /** 近 7 天每日趋势条目 */
@@ -142,6 +143,8 @@ export function StatCard(props: StatCardProps): VNode {
         };
     });
 
+    const statCopy = uiCatalog.workspaceTools.statCard;
+    const logsCopy = uiCatalog.workspaceTools.logsStatsTab;
     const polylinePoints = trendPoints.map((p) => `${p.centerX},${p.durY}`).join(' ');
 
     const headerActions =
@@ -149,7 +152,7 @@ export function StatCard(props: StatCardProps): VNode {
             <>
                 {props.onRefresh && (
                     <ButtonControl
-                        label="刷新"
+                        label={statCopy.refreshBtn}
                         variant="ghost"
                         size="sm"
                         loading={Boolean(props.loading || isRefreshing)}
@@ -165,7 +168,7 @@ export function StatCard(props: StatCardProps): VNode {
                 )}
                 {props.onReset && (
                     <ButtonControl
-                        label="重置"
+                        label={statCopy.resetBtn}
                         variant="ghost"
                         size="sm"
                         onClick={() => void props.onReset?.()}
@@ -180,48 +183,50 @@ export function StatCard(props: StatCardProps): VNode {
 
     return (
         <CardView
-            title={props.title ?? '运行数据统计'}
-            subtitle={props.subtitle ?? '生图任务吞吐量、近 7 天走势与执行流水监控'}
+            title={props.title ?? logsCopy.statCardTitle}
+            subtitle={props.subtitle ?? logsCopy.statCardDefaultSubtitle}
             className={rootClass}
             actions={headerActions}
         >
             <div className="da-stat-grid">
                 <div className="da-stat-card">
-                    <div className="da-stat-card__label">累计生成</div>
+                    <div className="da-stat-card__label">{statCopy.metrics.total}</div>
                     <div className="da-stat-card__val">{`${data.totalCount.toLocaleString()} 张`}</div>
                 </div>
                 <div className="da-stat-card">
-                    <div className="da-stat-card__label">今日出图</div>
+                    <div className="da-stat-card__label">{statCopy.metrics.today}</div>
                     <div className="da-stat-card__val">{`${data.todayCount.toLocaleString()} 张`}</div>
                 </div>
                 <div className="da-stat-card">
-                    <div className="da-stat-card__label">近 7 日出图</div>
+                    <div className="da-stat-card__label">{statCopy.metrics.sevenDays}</div>
                     <div className="da-stat-card__val">{`${data.sevenDaysTotalCount.toLocaleString()} 张`}</div>
                 </div>
                 <div className={`da-stat-card ${rateVariantClass}`}>
-                    <div className="da-stat-card__label">成功率</div>
+                    <div className="da-stat-card__label">{statCopy.metrics.successRate}</div>
                     <div className="da-stat-card__val">{`${rate.toFixed(1)}%`}</div>
-                    <div className="da-stat-card__sub">{`失败 ${data.failedCount} 次`}</div>
+                    <div className="da-stat-card__sub">
+                        {formatUiText(statCopy.failedSubTemplate, { count: data.failedCount })}
+                    </div>
                 </div>
             </div>
 
             <div className="da-stat-chart-container">
                 <div className="da-stat-section-header">
-                    <div className="da-stat-section-title">近 7 天出图走势</div>
+                    <div className="da-stat-section-title">{statCopy.trendTitle}</div>
                     <div className="da-stat-legend">
                         <span className="da-stat-legend-item">
                             <i className="da-stat-legend-dot da-stat-legend-dot--bar" />
-                            出图数量
+                            {statCopy.legendCount}
                         </span>
                         <span className="da-stat-legend-item">
                             <i className="da-stat-legend-dot da-stat-legend-dot--line" />
-                            平均耗时
+                            {statCopy.legendDuration}
                         </span>
                     </div>
                 </div>
 
                 {trends.length === 0 ? (
-                    <div className="da-stat-empty">暂无近 7 天出图记录</div>
+                    <div className="da-stat-empty">{statCopy.trendEmpty}</div>
                 ) : (
                     <svg viewBox={`0 0 ${width} ${height}`} className="da-stat-chart-svg">
                         <g className="da-stat-grid-lines">
@@ -316,22 +321,22 @@ export function StatCard(props: StatCardProps): VNode {
 
             <div className="da-stat-tasks-container">
                 <div className="da-stat-section-header">
-                    <div className="da-stat-section-title">最近生成记录</div>
+                    <div className="da-stat-section-title">{statCopy.recentTitle}</div>
                 </div>
 
                 {recentTasks.length === 0 ? (
-                    <div className="da-stat-empty">暂无历史生图记录</div>
+                    <div className="da-stat-empty">{statCopy.recentEmpty}</div>
                 ) : (
                     <div className="da-stat-table-wrapper">
                         <table className="da-stat-table">
                             <thead>
                                 <tr>
-                                    <th>时间</th>
-                                    <th>服务后端</th>
-                                    <th>模型 / 工作流</th>
-                                    <th>分辨率</th>
-                                    <th>耗时</th>
-                                    <th>状态</th>
+                                    <th>{statCopy.columns.time}</th>
+                                    <th>{statCopy.columns.backend}</th>
+                                    <th>{statCopy.columns.model}</th>
+                                    <th>{statCopy.columns.dimension}</th>
+                                    <th>{statCopy.columns.duration}</th>
+                                    <th>{statCopy.columns.status}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -364,10 +369,13 @@ export function StatCard(props: StatCardProps): VNode {
                                                     title={
                                                         isSuccess
                                                             ? undefined
-                                                            : item.errorMsg || '任务异常失败'
+                                                            : item.errorMsg ||
+                                                              statCopy.statusFailedFallbackTitle
                                                     }
                                                 >
-                                                    {isSuccess ? '成功' : '失败'}
+                                                    {isSuccess
+                                                        ? statCopy.statusSuccess
+                                                        : statCopy.statusFailed}
                                                 </span>
                                             </td>
                                         </tr>

@@ -44,6 +44,9 @@ import {
 } from '../state/material-avatar-service';
 import type { Disposable } from '../types';
 import { MaterialProfileEditor } from '../views/materials/material-profile-editor';
+import { uiCatalog } from '../../config/ui-catalog';
+
+const ARCHIVE_CONFIRM_UI = uiCatalog.modals.archiveConfirm;
 
 export interface ArchiveConfirmModalOptions {
     /** 提取出的角色与服装档案列表 */
@@ -63,13 +66,13 @@ function getStrategyOptions(
 ): Array<{ value: ArchiveImportStrategy; label: string }> {
     return hasConflict
         ? [
-              { value: 'overwrite', label: '覆盖更新同名档案' },
-              { value: 'fill_empty', label: '仅填补空字段' },
-              { value: 'skip', label: '跳过不处理' },
+              { value: 'overwrite', label: ARCHIVE_CONFIRM_UI.strategies.overwrite },
+              { value: 'fill_empty', label: ARCHIVE_CONFIRM_UI.strategies.fillEmpty },
+              { value: 'skip', label: ARCHIVE_CONFIRM_UI.strategies.skipConflict },
           ]
         : [
-              { value: 'import_new', label: '导入为新档案' },
-              { value: 'skip', label: '跳过不导入' },
+              { value: 'import_new', label: ARCHIVE_CONFIRM_UI.strategies.importNew },
+              { value: 'skip', label: ARCHIVE_CONFIRM_UI.strategies.skipNew },
           ];
 }
 
@@ -510,17 +513,17 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
     return (
         <ModalShell
             id="archive-confirm-modal"
-            title="检测到角色 / 服装档案"
+            title={ARCHIVE_CONFIRM_UI.title}
             subtitle={
                 hasSessionTarget
-                    ? '核对并编辑提取出的基本属性、绘画标签与服装关联，确认后导入当前聊天会话。'
-                    : '当前未打开聊天会话：核对并编辑提取档案后，将直接保存至全局预设库。'
+                    ? ARCHIVE_CONFIRM_UI.subtitleSession
+                    : ARCHIVE_CONFIRM_UI.subtitleGlobal
             }
             size="lg"
             backdropClassName="da-archive-confirm-backdrop"
             panelClassName="da-archive-confirm-panel"
             bodyClassName="da-material-subpanel"
-            ariaLabel="核对并导入档案"
+            ariaLabel={ARCHIVE_CONFIRM_UI.ariaLabel}
             bodyRef={bodyRef}
             controllerRef={modalCtrlRef}
             headerExtra={tabsBar}
@@ -533,13 +536,13 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                             <CheckboxControl
                                 checked={autoActivate}
                                 inputClassName="da-archive-auto-activate-checkbox"
-                                label="导入后允许注入上下文（关键词触发）"
+                                label={ARCHIVE_CONFIRM_UI.autoActivateLabel}
                                 onChange={(checked) => setAutoActivate(checked)}
                             />
                             <CheckboxControl
                                 checked={alsoExportGlobal}
                                 inputClassName="da-archive-export-global-checkbox"
-                                label="同时导出/覆盖至全局预设库"
+                                label={ARCHIVE_CONFIRM_UI.alsoExportGlobalLabel}
                                 onChange={(checked) => setAlsoExportGlobal(checked)}
                             />
                         </div>
@@ -551,14 +554,14 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                     <ButtonControl
                         size="sm"
                         variant="secondary"
-                        label="暂不导入"
+                        label={ARCHIVE_CONFIRM_UI.cancelBtn}
                         onClick={() => void modalCtrlRef.current?.requestClose()}
                     />
                     <ButtonControl
                         size="sm"
                         variant="primary"
                         className="da-archive-confirm-submit"
-                        label="确认应用"
+                        label={ARCHIVE_CONFIRM_UI.confirmBtn}
                         disabled={isSubmitting}
                         onClick={handleConfirmSubmit}
                     />
@@ -716,18 +719,21 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                             boundOutfitsCard={
                                 isChar ? (
                                     <CardView
-                                        title="绑定服装"
-                                        subtitle="填写需随本角色一并注入的服装名称（以 , 或 | 分隔）；同批提取或库内已有同名服装将自动关联。"
+                                        title={ARCHIVE_CONFIRM_UI.boundOutfitsCard.title}
+                                        subtitle={ARCHIVE_CONFIRM_UI.boundOutfitsCard.subtitle}
                                     >
                                         <div className="da-archive-meta-card-body">
                                             <div className="da-material-single-field">
                                                 <label className="da-material-compact-label">
-                                                    绑定服装列表（以 , 或 | 分隔）
+                                                    {ARCHIVE_CONFIRM_UI.boundOutfitsCard.fieldLabel}
                                                 </label>
                                                 <TextInputControl
                                                     value={outfitRefInputs[idx] ?? ''}
                                                     inputClassName="da-material-title-input da-archive-outfits-input"
-                                                    placeholder="例如: 学院制服, 居家常服"
+                                                    placeholder={
+                                                        ARCHIVE_CONFIRM_UI.boundOutfitsCard
+                                                            .placeholder
+                                                    }
                                                     onChange={(rawVal) => {
                                                         setOutfitRefInputs((prev) =>
                                                             prev.map((v, i) =>

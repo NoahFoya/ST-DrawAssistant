@@ -43,6 +43,8 @@ import {
     resolveNovelAIViewModelState,
 } from '../../domain';
 import type { ProviderPreset } from '../composite/connection-card';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabState } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 
@@ -53,7 +55,8 @@ interface NovelAIQuotaViewState {
     readonly text: string;
 }
 
-const DEFAULT_QUOTA_TEXT = '尚未查询（点击右侧按钮校验密钥并读取 Anlas 与订阅等级）';
+const novelaiTabCopy = uiCatalog.providers.tabs.novelai;
+const DEFAULT_QUOTA_TEXT = novelaiTabCopy.quotaDefaultText;
 
 interface NovelAIQuotaController {
     readonly quotaState: Signal<NovelAIQuotaViewState>;
@@ -94,7 +97,7 @@ function createNovelAIQuotaController(vm: ProviderTabState): NovelAIQuotaControl
         if (isDisposed) return;
         const conn = vm.connectionData.value;
         if (!conn.apiKey?.trim()) {
-            quotaState.value = { tone: 'warn', text: '请先填写 API Key' };
+            quotaState.value = { tone: 'warn', text: novelaiTabCopy.quotaEmptyKeyWarn };
             return;
         }
 
@@ -118,7 +121,7 @@ function createNovelAIQuotaController(vm: ProviderTabState): NovelAIQuotaControl
             if (controller.signal.aborted || isDisposed) return;
             quotaState.value = {
                 tone: 'error',
-                text: err instanceof Error ? err.message : '订阅额度查询失败',
+                text: err instanceof Error ? err.message : novelaiTabCopy.quotaErrorFallback,
             };
         } finally {
             if (!isDisposed && abortController === controller) {
@@ -185,16 +188,13 @@ export function NovelAITab(props: {
             : draft;
 
     const quotaRowNode = showQuotaRow ? (
-        <FormFieldView
-            label="账户额度"
-            tooltip="向官方 https://api.novelai.net/user/subscription 或 NovelAI 反代 /user/subscription 查询当前订阅等级、Anlas 与能量余额。官网直连受浏览端跨域限制时可切换「酒馆代理」或使用支持跨域的反代。"
-        >
+        <FormFieldView label={novelaiTabCopy.quotaLabel} tooltip={novelaiTabCopy.quotaTooltip}>
             <div className="da-nai-quota-row">
                 <span className={`da-nai-quota-row__text is-${quotaView.tone}`}>
                     {quotaView.text}
                 </span>
                 <ButtonControl
-                    label="查询额度"
+                    label={novelaiTabCopy.quotaButtonLabel}
                     variant="secondary"
                     size="sm"
                     loading={quotaBusy}
@@ -208,17 +208,21 @@ export function NovelAITab(props: {
     return (
         <ProviderTabLayout
             vm={vm}
-            connectionTitle="服务连接"
+            connectionTitle={novelaiTabCopy.connectionTitle}
+            connectionSubtitle={novelaiTabCopy.connectionSubtitle}
             showApiKey={true}
             providerPresets={NOVELAI_PROVIDER_PRESETS}
-            presetLabel="服务商"
-            presetTooltip="选择 NovelAI 官方服务、仅走标准请求头的 NovelAI 反代，或需在请求体附带 token 的第三方中转服务"
-            urlPlaceholder="例如 https://example.com/novelai"
+            presetLabel={novelaiTabCopy.presetLabel}
+            presetTooltip={novelaiTabCopy.presetTooltip}
+            urlPlaceholder={novelaiTabCopy.urlPlaceholder}
             showWorkflowManager={false}
             showLoraInPromptManager={false}
             connectionExtra={quotaRowNode}
         >
-            <CardView title="生图配置">
+            <CardView
+                title={novelaiTabCopy.configCardTitle}
+                subtitle={novelaiTabCopy.configCardSubtitle}
+            >
                 <PresetToolbar
                     presets={presetController.toolbarItems.value}
                     activePresetId={presetController.activePresetId.value}
@@ -228,7 +232,7 @@ export function NovelAITab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">模型与画质</span>
+                    <span className="da-section-banner__title">{novelaiTabCopy.sections.model}</span>
                 </div>
 
                 <SchemaFieldsView
@@ -246,7 +250,9 @@ export function NovelAITab(props: {
                 <PromptPollingPanelView vm={vm} />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">分辨率与画幅</span>
+                    <span className="da-section-banner__title">
+                        {novelaiTabCopy.sections.dimensions}
+                    </span>
                 </div>
 
                 <DimensionPicker
@@ -263,7 +269,7 @@ export function NovelAITab(props: {
                 />
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">采样与步数</span>
+                    <span className="da-section-banner__title">{novelaiTabCopy.sections.sampler}</span>
                 </div>
 
                 <SamplerCard
@@ -279,19 +285,19 @@ export function NovelAITab(props: {
                     lockedSteps={capabilities.locksStepsTo}
                     samplerTooltip={
                         capabilities.locksSamplerTo
-                            ? '当前 V5 Medium 快速档位在服务端固定使用 k_euler_ancestral（切换回 High 档位可恢复自由选择）'
+                            ? novelaiTabCopy.lockedSamplerTooltip
                             : undefined
                     }
                     schedulerTooltip={
                         isV3Ddim
-                            ? 'V3 DDIM 采样器不使用独立调度器'
+                            ? novelaiTabCopy.v3DdimSchedulerTooltip
                             : capabilities.family === 'v5'
-                              ? 'V5 噪点调度表：默认建议选「不指定」，由模型使用原生调度策略'
+                              ? novelaiTabCopy.v5SchedulerTooltip
                               : undefined
                     }
                     stepsTooltip={
                         capabilities.locksStepsTo !== undefined
-                            ? '当前 V5 Medium 快速档位固定为 14 步推理，原步数已保留（切回 High 档位自动恢复）'
+                            ? novelaiTabCopy.lockedStepsTooltip
                             : undefined
                     }
                     dirty={isSamplerDirty}
@@ -388,7 +394,7 @@ export function createNovelAITabView() {
 
     return createProviderTabView({
         id: 'novelai',
-        title: 'NovelAI',
+        title: getTabDisplayTitle('novelai'),
         className: 'da-tab-pane da-view-novelai',
         vm,
         onDispose: () => quotaController.dispose(),

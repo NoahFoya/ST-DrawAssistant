@@ -20,6 +20,8 @@ import {
     LogTerminal,
 } from '../composite';
 import { LogsStatsState } from '../state';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 
 export function LogsStatsTab(props: { vm: LogsStatsState }): VNode {
@@ -27,19 +29,22 @@ export function LogsStatsTab(props: { vm: LogsStatsState }): VNode {
     const statsData = vm.statsData.value;
     const storageData = vm.storageSummary.value;
     const isLoading = vm.isLoading.value;
+    const logsCopy = uiCatalog.workspaceTools.logsStatsTab;
 
     return (
         <>
             <div className="da-logs-stats-grid">
                 <StatCard
-                    title="运行数据统计"
+                    title={logsCopy.statCardTitle}
+                    subtitle={logsCopy.statCardDefaultSubtitle}
                     data={statsData}
                     loading={isLoading}
                     onRefresh={() => vm.refreshMetrics()}
                 />
 
                 <StorageBar
-                    title="本地存储空间"
+                    title={logsCopy.storageCardTitle}
+                    subtitle={logsCopy.storageCardDefaultSubtitle}
                     className="da-storage-bar"
                     data={storageData}
                     confirmHandler={(msg) => ConfirmDialog.confirm(msg)}
@@ -51,8 +56,8 @@ export function LogsStatsTab(props: { vm: LogsStatsState }): VNode {
             </div>
 
             <CardView
-                title="实时运行与排障日志"
-                subtitle="捕获生图任务状态流转、后端网络请求与异常诊断详情"
+                title={logsCopy.terminalCardTitle}
+                subtitle={logsCopy.terminalCardSubtitle}
                 className="da-card--padded da-terminal-card"
             >
                 <LogTerminal
@@ -69,7 +74,7 @@ export function createLogsStatsTabView(): StatefulSettingsView<LogsStatsState> {
     const vm = new LogsStatsState();
     return createPreactSettingsView<LogsStatsState>({
         id: 'logs',
-        title: '日志与统计',
+        title: getTabDisplayTitle('logs'),
         className: 'da-tab-pane da-view-logs-stats',
         state: vm,
         render: () => <LogsStatsTab vm={vm} />,

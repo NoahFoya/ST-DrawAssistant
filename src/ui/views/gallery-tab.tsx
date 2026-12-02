@@ -12,6 +12,8 @@
 
 import type { VNode } from 'preact';
 import { PROVIDER_SELECT_OPTIONS } from '../../domain';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import {
     createPreactSettingsView,
     TextInputControl,
@@ -24,14 +26,16 @@ import { GalleryState } from '../state';
 import { imageActionPanel, imageInfoModal, lightboxModal } from '../media';
 import { renderIcon } from '../components/icons';
 
+const galleryCopy = uiCatalog.workspaceTools.galleryTab;
+
 const ENGINE_FILTER_OPTIONS = [
-    { label: '全部服务', value: 'all' },
+    { label: galleryCopy.allEnginesOption, value: 'all' },
     ...PROVIDER_SELECT_OPTIONS,
 ];
 
 const SORT_MODE_OPTIONS = [
-    { label: '时间倒序 (最新)', value: 'time-desc' },
-    { label: '时间正序 (最早)', value: 'time-asc' },
+    { label: galleryCopy.sortDescOption, value: 'time-desc' },
+    { label: galleryCopy.sortAscOption, value: 'time-asc' },
 ];
 
 export function GalleryTab(props: { vm: GalleryState }): VNode {
@@ -50,16 +54,24 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
     const urlMap = vm.pageUrlMap.value;
 
         const filterTabs = [
-            { value: 'all', label: '全部记录', count: summary.totalImages },
-            { value: 'favorited', label: '已收藏', count: summary.favoritedImages },
-            { value: 'unfavorited', label: '未收藏', count: summary.unfavoritedImages },
+            { value: 'all', label: galleryCopy.filterAll, count: summary.totalImages },
+            { value: 'favorited', label: galleryCopy.filterFavorited, count: summary.favoritedImages },
+            {
+                value: 'unfavorited',
+                label: galleryCopy.filterUnfavorited,
+                count: summary.unfavoritedImages,
+            },
         ];
 
         return (
             <>
                 <div className="da-gallery-toolbar-card">
                     <div className="da-gallery-toolbar-top">
-                        <div className="da-gallery-filter-pills" role="tablist" aria-label="收藏状态快筛">
+                        <div
+                            className="da-gallery-filter-pills"
+                            role="tablist"
+                            aria-label={galleryCopy.filterAriaLabel}
+                        >
                             {filterTabs.map((tab) => {
                                 const isActive = favFilter === tab.value;
                                 return (
@@ -80,12 +92,16 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
 
                         <div className="da-gallery-toolbar-actions">
                             <ButtonControl
-                                label="刷新"
+                                label={galleryCopy.refreshBtn}
                                 variant="secondary"
                                 onClick={() => vm.refresh()}
                             />
                             <ButtonControl
-                                label={isBatchMode ? '退出批量管理' : '批量管理'}
+                                label={
+                                    isBatchMode
+                                        ? galleryCopy.exitBatchBtn
+                                        : galleryCopy.enterBatchBtn
+                                }
                                 variant={isBatchMode ? 'primary' : 'secondary'}
                                 onClick={() => vm.toggleBatchMode()}
                             />
@@ -95,7 +111,7 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
                     <div className="da-gallery-toolbar">
                         <TextInputControl
                             value={vm.keyword.value}
-                            placeholder="搜索提示词、模型或种子..."
+                            placeholder={galleryCopy.searchPlaceholder}
                             clearable={true}
                             onChange={(val) => vm.setKeyword(val)}
                         />
@@ -119,16 +135,18 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
                     <div className="da-gallery-batch-toolbar">
                         <div className="da-gallery-batch-toolbar__left">
                             <span className="da-gallery-batch-count">
-                                {`已选中 ${selectedIds.size} 项`}
+                                {formatUiText(galleryCopy.batchSelectedTemplate, {
+                                    count: selectedIds.size,
+                                })}
                             </span>
                             <ButtonControl
-                                label="全选当前页"
+                                label={galleryCopy.selectAllPageBtn}
                                 variant="secondary"
                                 size="sm"
                                 onClick={() => vm.selectAllCurrentPage()}
                             />
                             <ButtonControl
-                                label="取消全选"
+                                label={galleryCopy.clearSelectionBtn}
                                 variant="secondary"
                                 size="sm"
                                 onClick={() => vm.clearSelection()}
@@ -137,13 +155,13 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
 
                         <div className="da-gallery-batch-toolbar__right">
                             <ButtonControl
-                                label="导出元数据 (JSON)"
+                                label={galleryCopy.exportBackupBtn}
                                 variant="secondary"
                                 size="sm"
                                 onClick={() => vm.exportSelectedBackup()}
                             />
                             <ButtonControl
-                                label="批量删除"
+                                label={galleryCopy.batchDeleteBtn}
                                 variant="danger"
                                 size="sm"
                                 onClick={() => void vm.deleteSelectedItems()}
@@ -194,10 +212,8 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
                                     className="da-gallery-empty__icon"
                                     dangerouslySetInnerHTML={{ __html: renderIcon('image', 32) }}
                                 />
-                                <div className="da-gallery-empty__title">暂无匹配的图像记录</div>
-                                <div className="da-gallery-empty__sub">
-                                    生成的图片将自动保存在本地图库中，支持按提示词、生图服务或收藏状态检索
-                                </div>
+                                <div className="da-gallery-empty__title">{galleryCopy.emptyTitle}</div>
+                                <div className="da-gallery-empty__sub">{galleryCopy.emptySubtitle}</div>
                             </div>
                         ) : (
                             pageRecords.map((record) => {
@@ -217,7 +233,7 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
                                             url: displayUrl,
                                             isFavorite: Boolean(record.favorited),
                                             ...(isLoadFailed
-                                                ? { errorMessage: '图像资源无法载入' }
+                                                ? { errorMessage: galleryCopy.loadFailedText }
                                                 : {}),
                                         }}
                                         selectable={isBatchMode}
@@ -271,17 +287,21 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
 
                 <div className="da-gallery-pagination">
                     <ButtonControl
-                        label="上一页"
+                        label={galleryCopy.prevPageBtn}
                         variant="secondary"
                         size="sm"
                         disabled={currentPage <= 1}
                         onClick={() => vm.prevPage()}
                     />
                     <span className="da-gallery-pagination__info">
-                        {`第 ${currentPage} / ${totalPages} 页 · 共 ${totalItems} 项`}
+                        {formatUiText(galleryCopy.paginationInfoTemplate, {
+                            page: currentPage,
+                            totalPages,
+                            totalItems,
+                        })}
                     </span>
                     <ButtonControl
-                        label="下一页"
+                        label={galleryCopy.nextPageBtn}
                         variant="secondary"
                         size="sm"
                         disabled={currentPage >= totalPages}
@@ -303,7 +323,7 @@ export function createGalleryTabView(): StatefulSettingsView<GalleryState> {
     });
     return createPreactSettingsView<GalleryState>({
         id: 'gallery',
-        title: '本地图库',
+        title: getTabDisplayTitle('gallery'),
         className: 'da-tab-pane da-gallery-manager-widget',
         state: vm,
         render: () => <GalleryTab vm={vm} />,

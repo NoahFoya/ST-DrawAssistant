@@ -35,6 +35,9 @@ import {
     isWorkflowFieldEligibleForVariable,
     parseComfyWorkflowInput,
 } from '../../domain/provider-specs/comfyui-workflow';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+
+const BLUEPRINT_UI = uiCatalog.modals.blueprint;
 
 export interface WorkflowNodeData {
     class_type: string;
@@ -54,11 +57,11 @@ interface CategoryTab {
 }
 
 const CATEGORY_TABS: CategoryTab[] = [
-    { id: 'ALL', label: '全部' },
-    { id: 'CORE', label: '核心节点' },
-    { id: 'PROMPT', label: '文本编码' },
-    { id: 'SAMPLER', label: '采样与模型' },
-    { id: 'SIZE', label: '尺寸输出' },
+    { id: 'ALL', label: BLUEPRINT_UI.categories.ALL },
+    { id: 'CORE', label: BLUEPRINT_UI.categories.CORE },
+    { id: 'PROMPT', label: BLUEPRINT_UI.categories.PROMPT },
+    { id: 'SAMPLER', label: BLUEPRINT_UI.categories.SAMPLER },
+    { id: 'SIZE', label: BLUEPRINT_UI.categories.SIZE },
 ];
 
 interface NodeClassification {
@@ -577,13 +580,13 @@ function BlueprintModalView(props: {
     return (
         <ModalShell
             id="blueprint-modal"
-            ariaLabel="ComfyUI 蓝图可视化节点编辑器"
+            ariaLabel={BLUEPRINT_UI.title}
             backdropClassName="da-modal-backdrop--fullscreen da-blueprint-backdrop"
             panelClassName="da-blueprint-container"
             headerClassName="da-blueprint-header"
             bodyClassName="da-blueprint-workspace"
             footerClassName="da-blueprint-footer"
-            closeButtonAriaLabel="关闭蓝图编辑器"
+            closeButtonAriaLabel={BLUEPRINT_UI.closeAriaLabel}
             controllerRef={shellControllerRef}
             onBeforeClose={handleBeforeClose}
             onClose={() => {
@@ -592,9 +595,11 @@ function BlueprintModalView(props: {
             }}
             title={
                 <span className="da-header-left">
-                    <span className="da-header-title">ComfyUI 蓝图可视化节点编辑器</span>
+                    <span className="da-header-title">{BLUEPRINT_UI.title}</span>
                     <BadgeView
-                        text={`${totalNodeCount} 个节点`}
+                        text={formatUiText(BLUEPRINT_UI.nodeCountTemplate, {
+                            count: totalNodeCount,
+                        })}
                         variant="neutral"
                         className="da-header-badge"
                     />
@@ -604,7 +609,7 @@ function BlueprintModalView(props: {
                 <div className="da-blueprint-toolbar">
                     <TextInputControl
                         value={searchQuery}
-                        placeholder="搜索节点 ID、类型或字段..."
+                        placeholder={BLUEPRINT_UI.searchPlaceholder}
                         clearable
                         className="da-blueprint-search-wrapper"
                         inputClassName="da-blueprint-search-input"
@@ -628,7 +633,7 @@ function BlueprintModalView(props: {
                             size="sm"
                             variant="secondary"
                             label="－"
-                            tooltip="缩小画布"
+                            tooltip={BLUEPRINT_UI.zoomOutTooltip}
                             onClick={() =>
                                 setCanvasZoom((prev) =>
                                     Math.max(0.6, Number((prev - 0.1).toFixed(2)))
@@ -639,14 +644,14 @@ function BlueprintModalView(props: {
                             size="sm"
                             variant="secondary"
                             label="100%"
-                            tooltip="重置为原始比例"
+                            tooltip={BLUEPRINT_UI.zoomResetTooltip}
                             onClick={() => setCanvasZoom(1.0)}
                         />
                         <ButtonControl
                             size="sm"
                             variant="secondary"
                             label="＋"
-                            tooltip="放大画布"
+                            tooltip={BLUEPRINT_UI.zoomInTooltip}
                             onClick={() =>
                                 setCanvasZoom((prev) =>
                                     Math.min(1.5, Number((prev + 0.1).toFixed(2)))
@@ -660,14 +665,14 @@ function BlueprintModalView(props: {
                 <>
                     <ButtonControl
                         variant="secondary"
-                        label="取消"
+                        label={BLUEPRINT_UI.cancelBtn}
                         onClick={() => {
                             void shellControllerRef.current?.requestClose();
                         }}
                     />
                     <ButtonControl
                         variant="primary"
-                        label="保存工作流修改"
+                        label={BLUEPRINT_UI.saveBtn}
                         className={hasDirty ? 'is-dirty' : ''}
                         onClick={() => {
                             handleSaveWorkflow();
@@ -682,7 +687,7 @@ function BlueprintModalView(props: {
                     style={{ transform: `scale(${canvasZoom})` }}
                 >
                     {visibleNodes.length === 0 ? (
-                        <div className="da-blueprint-empty">未检索到匹配的节点</div>
+                        <div className="da-blueprint-empty">{BLUEPRINT_UI.emptyNodesText}</div>
                     ) : (
                         visibleNodes.map(({ nodeId, nodeData, meta }) => {
                             const isSelected = selectedNodeId === nodeId;
@@ -718,7 +723,7 @@ function BlueprintModalView(props: {
                                         {isDirty && (
                                             <span
                                                 className="da-blueprint-dirty-dot"
-                                                title="该节点参数已有未保存修改"
+                                                title={BLUEPRINT_UI.dirtyNodeTitle}
                                             />
                                         )}
                                     </div>
@@ -736,12 +741,12 @@ function BlueprintModalView(props: {
 
             <div className="da-blueprint-inspector-panel">
                 <div className="da-blueprint-inspector-header">
-                    <h4>节点属性检视器</h4>
+                    <h4>{BLUEPRINT_UI.inspectorTitle}</h4>
                 </div>
                 <div className="da-blueprint-inspector-body">
                     {!selectedNodeId || !selectedNode || !selectedNodeMeta ? (
                         <div className="da-blueprint-inspector-empty">
-                            点击左侧节点卡片，在此检视与配置参数
+                            {BLUEPRINT_UI.inspectorEmptyHint}
                         </div>
                     ) : (
                         <>
@@ -862,8 +867,15 @@ function BlueprintModalView(props: {
                                                         }`}
                                                         tooltip={
                                                             recommended
-                                                                ? `推荐: ${recommended.variable} (${recommended.label}) - 点击替换`
-                                                                : '选择参数变量进行替换'
+                                                                ? formatUiText(
+                                                                      BLUEPRINT_UI.recVarTooltipTemplate,
+                                                                      {
+                                                                          variable:
+                                                                              recommended.variable,
+                                                                          label: recommended.label,
+                                                                      }
+                                                                  )
+                                                                : BLUEPRINT_UI.selectVarTooltip
                                                         }
                                                         ariaLabel={`为 ${key} 选择参数变量`}
                                                         onClick={(e) => {
