@@ -163,9 +163,7 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                         </div>
 
                         <div className="da-material-single-field">
-                            <label className="da-material-compact-label">
-                                别名 (以 | 分隔)
-                            </label>
+                            <label className="da-material-compact-label">别名</label>
                             <input
                                 type="text"
                                 className="da-input da-material-title-input da-char-aliases-input"
@@ -218,7 +216,7 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                     {/* 角色专属触发词置顶全宽 */}
                     <div className="da-material-single-field">
                         <div className="da-material-compact-label-row">
-                            <label className="da-material-compact-label">角色触发词 (Trigger Tags)</label>
+                            <label className="da-material-compact-label">角色触发词</label>
                             <span
                                 className="da-help-icon"
                                 data-tooltip="若为动漫/游戏等知名角色，填写模型认识的角色与作品标签（如 hatsune_miku, vocaloid）或专用触发词；原创角色没有专属触发词时留空即可，生图会以下方外貌细节为准。"

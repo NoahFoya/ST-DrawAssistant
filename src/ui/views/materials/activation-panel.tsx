@@ -22,7 +22,6 @@ import {
     SwitchControl,
 } from '../../framework';
 import type { PresetController } from '../../state';
-import { splitKeywordTokens } from '../../../pipeline/material-definitions';
 import { getResolvedSessionMaterials, type ResolvedSessionMaterialItem } from '../../../store';
 
 export interface ActivationPanelProps {
@@ -56,7 +55,6 @@ interface ActivationListCardProps<T extends CharacterPresetData | OutfitPresetDa
     selectPlaceholder: string;
     emptyPresetPlaceholder: string;
     createButtonLabel: string;
-    extraMetaForItem?: (entry: ResolvedSessionMaterialItem<T>) => string | null;
     footerHint?: string;
     onUpdateRule: ActivationPanelProps['onUpdateSessionRule'];
     onImportGlobalToSession: ActivationPanelProps['onImportGlobalToSession'];
@@ -78,7 +76,6 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
         selectPlaceholder,
         emptyPresetPlaceholder,
         createButtonLabel,
-        extraMetaForItem,
         footerHint,
         onUpdateRule,
         onImportGlobalToSession,
@@ -145,8 +142,7 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
                         const enabled = Boolean(entry.rule?.enabled);
                         const triggerMode: ActivationTriggerMode =
                             entry.rule?.triggerMode === 'always' ? 'always' : 'keyword';
-                        const aliases = splitKeywordTokens(entry.item.data?.aliases);
-                        const extraMeta = extraMetaForItem?.(entry);
+                        const displayName = entry.item.name || '(未命名)';
 
                         return (
                             <div key={entry.id} className="da-activation-item-block">
@@ -161,18 +157,9 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
                                                 })
                                             }
                                         />
-                                        <span className="da-activation-name">
-                                            {entry.item.name || '(未命名)'}
-                                            {aliases.length > 0 && (
-                                                <span className="da-activation-aliases">
-                                                    {' '}
-                                                    ({aliases.join(' / ')})
-                                                </span>
-                                            )}
+                                        <span className="da-activation-name" title={displayName}>
+                                            {displayName}
                                         </span>
-                                        {extraMeta && (
-                                            <span className="da-activation-meta-note">{extraMeta}</span>
-                                        )}
                                     </div>
 
                                     <div className="da-activation-row__right">
@@ -194,7 +181,7 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
                                         <div className="da-activation-row__actions">
                                             <ButtonControl
                                                 size="sm"
-                                                variant="ghost"
+                                                variant="secondary"
                                                 label="编辑"
                                                 tooltip="在独立弹窗中编辑当前会话档案，不影响全局预设"
                                                 onClick={() =>
@@ -203,7 +190,7 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
                                             />
                                             <ButtonControl
                                                 size="sm"
-                                                variant="ghost"
+                                                variant="secondary"
                                                 label="导出预设"
                                                 tooltip="将当前会话档案导出或覆盖至全局预设库，并保留会话条目"
                                                 onClick={() =>
@@ -268,25 +255,12 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
 
     const resolved = getResolvedSessionMaterials(sessionState);
 
-    const outfitOwnersMap = new Map<string, string[]>();
-    for (const c of resolved.characters) {
-        for (const bid of c.item.data?.boundOutfitIds || []) {
-            const cleanBid = (bid || '').trim();
-            if (!cleanBid) continue;
-            const list = outfitOwnersMap.get(cleanBid) || [];
-            if (!list.includes(c.item.name)) {
-                list.push(c.item.name);
-            }
-            outfitOwnersMap.set(cleanBid, list);
-        }
-    }
-
     return (
         <div className="da-activation-panel">
             <CardView
                 className="da-card--padded"
                 title="当前会话设置"
-                subtitle="以下设置仅保存在当前聊天记录元数据中。开关仅决定是否将该条目注入上下文，未启用的会话条目仍可在对话中通过 $名称-宏-状态$ 直接调用。"
+                subtitle="仅保存于当前聊天；开关仅控制上下文注入，不影响宏调用。"
             >
                 <FormFieldView
                     label="扫描近 N 层对话"
@@ -306,19 +280,13 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
             <ActivationListCard<CharacterPresetData>
                 kind="character"
                 title={`角色启用列表 (${resolved.characters.length})`}
-                subtitle="角色启用并触发注入时，其绑定的服装会一并放入角色的 {{outfits}} 中注入，无需在服装列表额外启用。"
-                emptyText="当前会话暂无角色档案。可从上方全局角色预设添加到会话，或点击「+ 新建会话角色」。"
+                subtitle="启用角色触发注入时，绑定服装会一并放入 {{outfits}} 注入。"
+                emptyText="当前会话暂无角色档案，可从全局预设添加或点击「+ 新建会话角色」。"
                 entries={resolved.characters}
                 globalPresets={globalChars}
                 selectPlaceholder="选择全局角色预设添加到当前会话..."
                 emptyPresetPlaceholder="全局角色预设库为空"
                 createButtonLabel="+ 新建会话角色"
-                extraMetaForItem={(entry) => {
-                    const boundCount = (entry.item.data?.boundOutfitIds || []).filter((id) =>
-                        Boolean(id && id.trim())
-                    ).length;
-                    return boundCount > 0 ? `绑定 ${boundCount} 套服装` : null;
-                }}
                 onUpdateRule={onUpdateSessionRule}
                 onImportGlobalToSession={onImportGlobalToSession}
                 onOpenSessionEditor={onOpenSessionEditor}
@@ -329,17 +297,13 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
             <ActivationListCard<OutfitPresetData>
                 kind="outfit"
                 title={`服装启用列表 (${resolved.outfits.length})`}
-                subtitle="独立管理当前会话服装是否注入「服装启用列表」上下文。未被单独启用的绑定服装，只要关联角色被启用注入，仍会随角色一并注入。"
-                emptyText="当前会话暂无服装档案。可从上方全局服装预设添加到会话，或点击「+ 新建会话服装」。"
+                subtitle="独立控制服装是否直接注入上下文（已绑角色触发时仍会随角色一并注入）。"
+                emptyText="当前会话暂无服装档案，可从全局预设添加或点击「+ 新建会话服装」。"
                 entries={resolved.outfits}
                 globalPresets={globalOutfits}
                 selectPlaceholder="选择全局服装预设添加到当前会话..."
                 emptyPresetPlaceholder="全局服装预设库为空"
                 createButtonLabel="+ 新建会话服装"
-                extraMetaForItem={(entry) => {
-                    const owners = outfitOwnersMap.get(entry.id) || [];
-                    return owners.length > 0 ? `已绑至 ${owners.join('、')}` : null;
-                }}
                 onUpdateRule={onUpdateSessionRule}
                 onImportGlobalToSession={onImportGlobalToSession}
                 onOpenSessionEditor={onOpenSessionEditor}

@@ -108,9 +108,7 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                         </div>
 
                         <div className="da-material-single-field">
-                            <label className="da-material-compact-label">
-                                别名 (以 | 分隔)
-                            </label>
+                            <label className="da-material-compact-label">别名</label>
                             <input
                                 type="text"
                                 className="da-input da-material-title-input da-outfit-aliases-input"
@@ -163,7 +161,7 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                     {/* 服装专属触发词置顶全宽 */}
                     <div className="da-material-single-field">
                         <div className="da-material-compact-label-row">
-                            <label className="da-material-compact-label">服装触发词 (Trigger Tags)</label>
+                            <label className="da-material-compact-label">服装触发词</label>
                             <span
                                 className="da-help-icon"
                                 data-tooltip="若有成套制服或专属服装标签（如 school_uniform, serafuku）可填在此处；常见日常散搭没有专属触发词时留空即可，生图会以下方各部位描写为准。"

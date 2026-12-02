@@ -214,8 +214,8 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                     <h3 className="da-archive-confirm-title">检测到角色 / 服装档案</h3>
                     <p className="da-archive-confirm-subtitle">
                         {hasSessionTarget
-                            ? '核对并编辑提取出的基础信息与分层部位标签，确认后导入至当前聊天会话'
-                            : '当前未打开聊天会话：核对并编辑提取档案，确认后将直接保存至全局预设库'}
+                            ? '核对并编辑提取出的档案与部位标签，确认后导入当前聊天会话。'
+                            : '当前未打开聊天会话：核对并编辑提取档案，确认后保存至全局预设库。'}
                     </p>
                 </div>
                 <button
@@ -398,7 +398,7 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
 
                                         <div className="da-material-single-field">
                                             <label className="da-material-compact-label">
-                                                别名 (以 | 分隔)
+                                                别名
                                             </label>
                                             <input
                                                 type="text"
@@ -424,9 +424,7 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                     >
                                         <div className="da-material-single-field">
                                             <label className="da-material-compact-label">
-                                                {isChar
-                                                    ? '角色触发词 (Trigger Tags)'
-                                                    : '服装触发词 (Trigger Tags)'}
+                                                {isChar ? '角色触发词' : '服装触发词'}
                                             </label>
                                             <input
                                                 type="text"
@@ -449,7 +447,7 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                         {isChar && (
                                             <div className="da-material-single-field">
                                                 <label className="da-material-compact-label">
-                                                    绑定服装 (以 , 或 | 分隔)
+                                                    绑定服装
                                                 </label>
                                                 <input
                                                     type="text"

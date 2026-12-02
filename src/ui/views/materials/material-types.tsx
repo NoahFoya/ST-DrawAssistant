@@ -10,7 +10,6 @@ import {
     CHAR_PART_GROUPS,
     OUTFIT_LAYER_VIEW_OPTIONS,
     OUTFIT_PART_GROUPS,
-    countPartLayersByState,
     estimateTagTokens,
     readLayeredPartLayerRaw,
     setLayeredPartLayerRaw,
@@ -46,7 +45,6 @@ interface InvalidLayerDraft {
 export interface FullWidthTagFieldOptions {
     fieldKey: string;
     label: string;
-    suffixBadge?: string;
     hint: string;
     inheritedHint?: string;
     value: string;
@@ -60,7 +58,7 @@ export interface FullWidthTagFieldOptions {
 }
 
 /**
- * 渲染单行 100% 全宽的 Tag 文本域字段（支持继承层提示、错误高亮及右上角实时 Token 估算）。
+ * 渲染单行 100% 全宽的 Tag 文本域字段（简洁名称 + 悬停说明 + 右上角 Token 估算 + 继承与报错反馈）。
  */
 function renderFullWidthTagField(options: FullWidthTagFieldOptions): VNode {
     const tokenCount = estimateTagTokens(options.value);
@@ -75,12 +73,17 @@ function renderFullWidthTagField(options: FullWidthTagFieldOptions): VNode {
             <div className="da-fullwidth-tag-field__header">
                 <div className="da-fullwidth-tag-field__meta">
                     <span className="da-fullwidth-tag-field__label">{options.label}</span>
-                    {options.suffixBadge && (
-                        <code className="da-fullwidth-tag-field__suffix">
-                            {options.suffixBadge}
-                        </code>
+                    {options.hint && (
+                        <span
+                            className="da-help-icon da-fullwidth-tag-field__help"
+                            data-tooltip={options.hint}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`${options.label}填写说明`}
+                        >
+                            ?
+                        </span>
                     )}
-                    <span className="da-fullwidth-tag-field__hint">{options.hint}</span>
                 </div>
                 <span className="da-fullwidth-tag-field__tokens">
                     (Token: ~{tokenCount})
@@ -262,7 +265,9 @@ export function MaterialPartsManager<K extends string>(
         onValidationChange,
     } = props;
 
-    const [activeLayer, setActiveLayer] = useState<MaterialPartLayerViewMode>('all');
+    const [activeLayerByGroup, setActiveLayerByGroup] = useState<
+        Record<string, MaterialPartLayerViewMode>
+    >({});
     const [invalidDrafts, setInvalidDrafts] = useState<Record<string, InvalidLayerDraft>>({});
     const [localExpanded, setLocalExpanded] = useState<Record<string, boolean>>(() => {
         const init: Record<string, boolean> = {};
@@ -275,11 +280,6 @@ export function MaterialPartsManager<K extends string>(
     const layerOptions =
         kind === 'character' ? CHARACTER_LAYER_VIEW_OPTIONS : OUTFIT_LAYER_VIEW_OPTIONS;
     const isWholePartsDirty = Boolean(dirtySet?.has('parts'));
-
-    const layerCounts = useMemo(
-        () => countPartLayersByState(kind, parts as Record<string, string>),
-        [kind, parts]
-    );
 
     const activeErrors = useMemo(() => {
         const errs: Record<string, string> = {};
@@ -305,9 +305,27 @@ export function MaterialPartsManager<K extends string>(
         onValidationChangeRef.current?.(activeErrors);
     }, [activeErrors]);
 
-    const currentLayerMeta =
-        layerOptions.find((opt) => opt.value === activeLayer) || layerOptions[0];
-    const errorCount = Object.keys(activeErrors).length;
+    const handleChangeGroupLayer = (
+        groupId: string,
+        groupKeys: readonly K[],
+        nextLayer: MaterialPartLayerViewMode
+    ) => {
+        setActiveLayerByGroup((prev) => ({
+            ...prev,
+            [groupId]: nextLayer,
+        }));
+        setInvalidDrafts((prev) => {
+            let changed = false;
+            const copy = { ...prev };
+            for (const key of groupKeys) {
+                if (copy[key]) {
+                    delete copy[key];
+                    changed = true;
+                }
+            }
+            return changed ? copy : prev;
+        });
+    };
 
     const isGroupExpanded = (grpId: string): boolean => {
         if (expandedSignal) {
@@ -332,41 +350,27 @@ export function MaterialPartsManager<K extends string>(
 
     return (
         <div className="da-parts-manager">
-            <div className="da-parts-layer-bar">
-                <SegmentedControlView
-                    size="sm"
-                    value={activeLayer}
-                    options={layerOptions.map((opt) => ({
-                        value: opt.value,
-                        label:
-                            opt.value === 'all' || (layerCounts[opt.value] || 0) === 0
-                                ? opt.label
-                                : `${opt.label} (${layerCounts[opt.value]})`,
-                    }))}
-                    onChange={(val) => setActiveLayer(val as MaterialPartLayerViewMode)}
-                />
-                <div className="da-parts-layer-bar__meta">
-                    <span className="da-parts-layer-desc">{currentLayerMeta.description}</span>
-                    {errorCount > 0 && (
-                        <span className="da-badge da-badge--error">
-                            {errorCount} 处语法错误
-                        </span>
-                    )}
-                </div>
-            </div>
-
             {groups.map((grp) => {
                 const isExpanded = isGroupExpanded(grp.id);
+                const groupLayer: MaterialPartLayerViewMode =
+                    activeLayerByGroup[grp.id] || 'all';
                 const groupDefs = grp.keys
                     .map((k) => defs.find((d) => d.key === k))
                     .filter((d): d is MaterialPartDef<K> => Boolean(d));
                 const filledCount = groupDefs.filter((d) => {
                     const rawVal = parts[d.key] || '';
-                    if (activeLayer === 'all') {
+                    if (groupLayer === 'all') {
                         return Boolean(rawVal.trim());
                     }
-                    return Boolean(readLayeredPartLayerRaw(kind, rawVal, activeLayer).trim());
+                    return Boolean(readLayeredPartLayerRaw(kind, rawVal, groupLayer).trim());
                 }).length;
+                const groupTotalTokens = groupDefs.reduce(
+                    (sum, d) => sum + estimateTagTokens(parts[d.key] || ''),
+                    0
+                );
+                const groupErrorCount = groupDefs.filter((d) =>
+                    Boolean(activeErrors[d.key])
+                ).length;
 
                 return (
                     <div key={grp.id} className="da-shot-group-accordion">
@@ -387,15 +391,42 @@ export function MaterialPartsManager<K extends string>(
 
                         {isExpanded && (
                             <div className="da-shot-group-accordion__body">
+                                <div className="da-parts-group-toolbar">
+                                    <SegmentedControlView
+                                        size="sm"
+                                        value={groupLayer}
+                                        options={layerOptions.map((opt) => ({
+                                            value: opt.value,
+                                            label: opt.label,
+                                        }))}
+                                        onChange={(val) =>
+                                            handleChangeGroupLayer(
+                                                grp.id,
+                                                grp.keys,
+                                                val as MaterialPartLayerViewMode
+                                            )
+                                        }
+                                    />
+                                    <div className="da-parts-group-toolbar__meta">
+                                        {groupErrorCount > 0 && (
+                                            <span className="da-badge da-badge--error">
+                                                {groupErrorCount} 处错误
+                                            </span>
+                                        )}
+                                        <span className="da-parts-group-token">
+                                            分组 Token: ~{groupTotalTokens}
+                                        </span>
+                                    </div>
+                                </div>
+
                                 {groupDefs.map((def) => {
                                     const rawVal = parts[def.key] || '';
                                     const rawErr = validateLayeredPartRawValue(kind, rawVal);
 
-                                    if (activeLayer === 'all') {
+                                    if (groupLayer === 'all') {
                                         return renderFullWidthTagField({
                                             fieldKey: def.key,
                                             label: def.label,
-                                            suffixBadge: def.key,
                                             hint: def.hint,
                                             value: rawVal,
                                             placeholder: def.placeholder,
@@ -421,12 +452,12 @@ export function MaterialPartsManager<K extends string>(
 
                                     const pending = invalidDrafts[def.key];
                                     const hasActivePending =
-                                        Boolean(pending) && pending.layer === activeLayer;
+                                        Boolean(pending) && pending.layer === groupLayer;
                                     const displayVal = rawErr
                                         ? rawVal
                                         : hasActivePending
                                           ? pending.value
-                                          : readLayeredPartLayerRaw(kind, rawVal, activeLayer);
+                                          : readLayeredPartLayerRaw(kind, rawVal, groupLayer);
                                     const fieldErr = rawErr
                                         ? `「全部」视图存在语法错误（${rawErr}），请切回「全部」修正`
                                         : hasActivePending
@@ -434,21 +465,20 @@ export function MaterialPartsManager<K extends string>(
                                           : null;
 
                                     const inheritedCommon =
-                                        activeLayer !== 'common' && !rawErr
+                                        groupLayer !== 'common' && !rawErr
                                             ? readLayeredPartLayerRaw(kind, rawVal, 'common').trim()
                                             : '';
 
                                     return renderFullWidthTagField({
-                                        fieldKey: `${def.key}:${activeLayer}`,
+                                        fieldKey: `${def.key}:${groupLayer}`,
                                         label: def.label,
-                                        suffixBadge: def.key,
                                         hint: def.hint,
                                         inheritedHint: inheritedCommon || undefined,
                                         value: displayVal,
                                         placeholder:
-                                            activeLayer === 'common'
+                                            groupLayer === 'common'
                                                 ? '填写各状态通用的基础标签（如 fair_skin, long_hair）'
-                                                : `仅填写 [${activeLayer}] 专属补充标签（无需输入 | 或 [...]）`,
+                                                : `仅填写 [${groupLayer}] 专属补充标签（无需输入 | 或 [...]）`,
                                         rows: 2,
                                         dirty:
                                             isWholePartsDirty ||
@@ -460,14 +490,14 @@ export function MaterialPartsManager<K extends string>(
                                         onChange: (nextLayerVal) => {
                                             const layerErr = validateSingleLayerPartValue(
                                                 kind,
-                                                activeLayer,
+                                                groupLayer,
                                                 nextLayerVal
                                             );
                                             if (layerErr) {
                                                 setInvalidDrafts((prev) => ({
                                                     ...prev,
                                                     [def.key]: {
-                                                        layer: activeLayer,
+                                                        layer: groupLayer,
                                                         value: nextLayerVal,
                                                         error: layerErr,
                                                     },
@@ -484,7 +514,7 @@ export function MaterialPartsManager<K extends string>(
                                             const nextRaw = setLayeredPartLayerRaw(
                                                 kind,
                                                 rawVal,
-                                                activeLayer,
+                                                groupLayer,
                                                 nextLayerVal
                                             );
                                             onChangePart(def.key, nextRaw);

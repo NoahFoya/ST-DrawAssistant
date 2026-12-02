@@ -349,7 +349,7 @@ function SessionMaterialEditorView(props: {
                 <div className="da-archive-confirm-title-group">
                     <h3 className="da-archive-confirm-title">{titleText}</h3>
                     <p className="da-archive-confirm-subtitle">
-                        仅修改当前聊天会话内独立保存的档案副本；如需与全局预设同步，可通过下方导入/导出条手动操作。
+                        仅编辑当前聊天会话内的独立副本；同步全局预设可使用下方导入/导出。
                     </p>
                 </div>
                 <button
@@ -452,7 +452,7 @@ function SessionMaterialEditorView(props: {
                             </div>
 
                             <div className="da-material-single-field">
-                                <label className="da-material-compact-label">别名 (以 | 分隔)</label>
+                                <label className="da-material-compact-label">别名</label>
                                 <input
                                     type="text"
                                     className="da-input da-material-title-input"
@@ -510,7 +510,7 @@ function SessionMaterialEditorView(props: {
                     <div className="da-material-tags-stack">
                         <div className="da-material-single-field">
                             <label className="da-material-compact-label">
-                                {isChar ? '角色触发词 (Trigger Tags)' : '服装触发词 (Trigger Tags)'}
+                                {isChar ? '角色触发词' : '服装触发词'}
                             </label>
                             <input
                                 type="text"
@@ -574,7 +574,7 @@ function SessionMaterialEditorView(props: {
                 {isChar && charDraft && (
                     <CardView
                         title={`角色绑定服装 (${boundIds.length} 套)`}
-                        subtitle="仅从当前会话服装中选择；只要本角色触发注入，所绑服装将无条件随角色一并注入。"
+                        subtitle="从当前会话选择服装；所绑服装随本角色一并注入。"
                     >
                         <div className="da-character-outfits-section">
                             <div className="da-char-outfit-toolbar">
