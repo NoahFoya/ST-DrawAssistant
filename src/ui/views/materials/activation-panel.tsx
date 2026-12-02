@@ -260,7 +260,7 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
             <CardView
                 className="da-card--padded"
                 title="当前会话设置"
-                subtitle="仅保存于当前聊天；开关仅控制上下文注入，不影响宏调用。"
+                subtitle="以下设置仅保存在当前聊天记录中。开关仅决定是否将该条目自动注入上下文；未启用的会话条目仍可在对话中通过 $名称-宏-状态$ 直接调用。"
             >
                 <FormFieldView
                     label="扫描近 N 层对话"
@@ -280,8 +280,8 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
             <ActivationListCard<CharacterPresetData>
                 kind="character"
                 title={`角色启用列表 (${resolved.characters.length})`}
-                subtitle="启用角色触发注入时，绑定服装会一并放入 {{outfits}} 注入。"
-                emptyText="当前会话暂无角色档案，可从全局预设添加或点击「+ 新建会话角色」。"
+                subtitle="角色启用并触发注入时，其绑定的服装会一并放入角色的 {{outfits}} 中注入，无需在下方服装列表额外开启。"
+                emptyText="当前会话暂无角色档案。可从上方全局角色预设添加到会话，或点击「+ 新建会话角色」。"
                 entries={resolved.characters}
                 globalPresets={globalChars}
                 selectPlaceholder="选择全局角色预设添加到当前会话..."
@@ -297,8 +297,8 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
             <ActivationListCard<OutfitPresetData>
                 kind="outfit"
                 title={`服装启用列表 (${resolved.outfits.length})`}
-                subtitle="独立控制服装是否直接注入上下文（已绑角色触发时仍会随角色一并注入）。"
-                emptyText="当前会话暂无服装档案，可从全局预设添加或点击「+ 新建会话服装」。"
+                subtitle="独立管理当前会话服装是否注入「服装启用列表」上下文；已被关联角色绑定的服装随角色触发时仍会一并注入。"
+                emptyText="当前会话暂无服装档案。可从上方全局服装预设添加到会话，或点击「+ 新建会话服装」。"
                 entries={resolved.outfits}
                 globalPresets={globalOutfits}
                 selectPlaceholder="选择全局服装预设添加到当前会话..."

@@ -24,8 +24,12 @@ import {
     type ArchiveImportStrategy,
 } from '../../pipeline/archive-extractor';
 import {
+    CHARACTER_PAINT_TAGS_TOOLTIP,
     CHARACTER_PART_DEFS,
+    CHARACTER_TRIGGER_TOOLTIP,
+    OUTFIT_PAINT_TAGS_TOOLTIP,
     OUTFIT_PART_DEFS,
+    OUTFIT_TRIGGER_TOOLTIP,
     computeCharacterTokenStats,
     computeOutfitTokenStats,
     validateMaterialPartsMap,
@@ -214,8 +218,8 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                     <h3 className="da-archive-confirm-title">检测到角色 / 服装档案</h3>
                     <p className="da-archive-confirm-subtitle">
                         {hasSessionTarget
-                            ? '核对并编辑提取出的档案与部位标签，确认后导入当前聊天会话。'
-                            : '当前未打开聊天会话：核对并编辑提取档案，确认后保存至全局预设库。'}
+                            ? '核对并编辑提取出的基本属性、绘画标签与服装关联，确认后导入当前聊天会话。'
+                            : '当前未打开聊天会话：核对并编辑提取档案后，将直接保存至全局预设库。'}
                     </p>
                 </div>
                 <button
@@ -364,8 +368,8 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                 </div>
                             </div>
 
-                            {/* 基础信息卡片 */}
-                            <CardView title="基础信息">
+                            {/* 1. 基本属性卡片 */}
+                            <CardView title="基本属性">
                                 <div className="da-archive-meta-card-body">
                                     <div className="da-archive-confirm-grid-2">
                                         <div className="da-material-single-field">
@@ -398,7 +402,7 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
 
                                         <div className="da-material-single-field">
                                             <label className="da-material-compact-label">
-                                                别名
+                                                别名（以 | 分隔）
                                             </label>
                                             <input
                                                 type="text"
@@ -415,59 +419,6 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                         </div>
                                     </div>
 
-                                    <div
-                                        className={
-                                            isChar
-                                                ? 'da-archive-confirm-grid-2'
-                                                : 'da-archive-confirm-grid-1'
-                                        }
-                                    >
-                                        <div className="da-material-single-field">
-                                            <label className="da-material-compact-label">
-                                                {isChar ? '角色触发词' : '服装触发词'}
-                                            </label>
-                                            <input
-                                                type="text"
-                                                className="da-input da-material-title-input da-archive-trigger-input da-material-tag-input"
-                                                value={item.trigger}
-                                                placeholder={
-                                                    isChar
-                                                        ? '官方角色与作品标签或专用触发标签，原创角色留空'
-                                                        : '官方服饰/套装标签或专用触发标签，通用或自设服装留空'
-                                                }
-                                                onInput={(e) => {
-                                                    item.trigger = (
-                                                        e.currentTarget as HTMLInputElement
-                                                    ).value;
-                                                    onFlush();
-                                                }}
-                                            />
-                                        </div>
-
-                                        {isChar && (
-                                            <div className="da-material-single-field">
-                                                <label className="da-material-compact-label">
-                                                    绑定服装
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    className="da-input da-material-title-input da-archive-outfits-input"
-                                                    value={state.outfitRefInputs[idx] ?? ''}
-                                                    placeholder="例如: 学院制服, 居家常服"
-                                                    onInput={(e) => {
-                                                        const rawVal = (
-                                                            e.currentTarget as HTMLInputElement
-                                                        ).value;
-                                                        state.outfitRefInputs[idx] = rawVal;
-                                                        item.boundOutfitIds =
-                                                            parseOutfitRefList(rawVal);
-                                                        onFlush();
-                                                    }}
-                                                />
-                                            </div>
-                                        )}
-                                    </div>
-
                                     <div className="da-material-single-field">
                                         <label className="da-material-compact-label">
                                             {isChar ? '角色描述' : '服装描述'}
@@ -477,8 +428,8 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                             value={item.description}
                                             placeholder={
                                                 isChar
-                                                    ? '人设背景、性格与故事定位说明'
-                                                    : '服装款式、风格剪裁与适用场合说明'
+                                                    ? '填写角色性格背景、外貌气质与剧情定位，会随素材通道发给 AI 参考...'
+                                                    : '填写服装风格、面料剪裁与整体款式说明，会随素材通道发给 AI 参考...'
                                             }
                                             onInput={(e) => {
                                                 item.description = (
@@ -491,9 +442,14 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                 </div>
                             </CardView>
 
-                            {/* 部位标签分层管理器卡片 */}
+                            {/* 2. 绘画标签卡片 */}
                             <CardView
-                                title="部位标签"
+                                title="绘画标签"
+                                tooltip={
+                                    isChar
+                                        ? CHARACTER_PAINT_TAGS_TOOLTIP
+                                        : OUTFIT_PAINT_TAGS_TOOLTIP
+                                }
                                 actions={
                                     <div className="da-card-header-stats">
                                         <span className="da-token-stat-pill">
@@ -506,6 +462,47 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                 }
                             >
                                 <div className="da-material-tags-stack">
+                                    <div className="da-material-single-field">
+                                        <div className="da-material-compact-label-row">
+                                            <label className="da-material-compact-label">
+                                                {isChar ? '角色触发词' : '服装触发词'}
+                                            </label>
+                                            <span
+                                                className="da-help-icon"
+                                                data-tooltip={
+                                                    isChar
+                                                        ? CHARACTER_TRIGGER_TOOLTIP
+                                                        : OUTFIT_TRIGGER_TOOLTIP
+                                                }
+                                                role="button"
+                                                tabIndex={0}
+                                                aria-label={
+                                                    isChar
+                                                        ? '查看角色触发词填写规范'
+                                                        : '查看服装触发词填写规范'
+                                                }
+                                            >
+                                                ?
+                                            </span>
+                                        </div>
+                                        <input
+                                            type="text"
+                                            className="da-input da-material-title-input da-archive-trigger-input da-material-tag-input"
+                                            value={item.trigger}
+                                            placeholder={
+                                                isChar
+                                                    ? '官方角色与作品标签或专用触发词，原创角色留空'
+                                                    : '官方服饰或套装专用触发词，通用或自设服装留空'
+                                            }
+                                            onInput={(e) => {
+                                                item.trigger = (
+                                                    e.currentTarget as HTMLInputElement
+                                                ).value;
+                                                onFlush();
+                                            }}
+                                        />
+                                    </div>
+
                                     {isChar ? (
                                         <MaterialPartsManager
                                             kind="character"
@@ -541,6 +538,37 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                     )}
                                 </div>
                             </CardView>
+
+                            {/* 3. 绑定服装卡片（仅角色档案显示） */}
+                            {isChar && (
+                                <CardView
+                                    title="绑定服装"
+                                    subtitle="填写需随本角色一并注入的服装名称（以 , 或 | 分隔）；同批提取或库内已有同名服装将自动关联。"
+                                >
+                                    <div className="da-archive-meta-card-body">
+                                        <div className="da-material-single-field">
+                                            <label className="da-material-compact-label">
+                                                绑定服装列表（以 , 或 | 分隔）
+                                            </label>
+                                            <input
+                                                type="text"
+                                                className="da-input da-material-title-input da-archive-outfits-input"
+                                                value={state.outfitRefInputs[idx] ?? ''}
+                                                placeholder="例如: 学院制服, 居家常服"
+                                                onInput={(e) => {
+                                                    const rawVal = (
+                                                        e.currentTarget as HTMLInputElement
+                                                    ).value;
+                                                    state.outfitRefInputs[idx] = rawVal;
+                                                    item.boundOutfitIds =
+                                                        parseOutfitRefList(rawVal);
+                                                    onFlush();
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                </CardView>
+                            )}
                         </div>
                     );
                 })}

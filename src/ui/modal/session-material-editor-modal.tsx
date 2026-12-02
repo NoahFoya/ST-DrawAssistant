@@ -17,8 +17,12 @@ import type {
     PresetItem,
 } from '@types';
 import {
+    CHARACTER_PAINT_TAGS_TOOLTIP,
     CHARACTER_PART_DEFS,
+    CHARACTER_TRIGGER_TOOLTIP,
+    OUTFIT_PAINT_TAGS_TOOLTIP,
     OUTFIT_PART_DEFS,
+    OUTFIT_TRIGGER_TOOLTIP,
     computeCharacterTokenStats,
     computeOutfitTokenStats,
     createEmptyCharacterData,
@@ -349,7 +353,7 @@ function SessionMaterialEditorView(props: {
                 <div className="da-archive-confirm-title-group">
                     <h3 className="da-archive-confirm-title">{titleText}</h3>
                     <p className="da-archive-confirm-subtitle">
-                        仅编辑当前聊天会话内的独立副本；同步全局预设可使用下方导入/导出。
+                        仅修改当前聊天会话内的独立档案副本；如需同步全局预设，可通过下方导入/导出条操作。
                     </p>
                 </div>
                 <button
@@ -452,7 +456,7 @@ function SessionMaterialEditorView(props: {
                             </div>
 
                             <div className="da-material-single-field">
-                                <label className="da-material-compact-label">别名</label>
+                                <label className="da-material-compact-label">别名（以 | 分隔）</label>
                                 <input
                                     type="text"
                                     className="da-input da-material-title-input"
@@ -494,6 +498,9 @@ function SessionMaterialEditorView(props: {
                 {/* 2. 绘画标签卡片 */}
                 <CardView
                     title="绘画标签"
+                    tooltip={
+                        isChar ? CHARACTER_PAINT_TAGS_TOOLTIP : OUTFIT_PAINT_TAGS_TOOLTIP
+                    }
                     actions={
                         <div className="da-card-header-stats">
                             <span className="da-token-stat-pill">
@@ -509,9 +516,28 @@ function SessionMaterialEditorView(props: {
                 >
                     <div className="da-material-tags-stack">
                         <div className="da-material-single-field">
-                            <label className="da-material-compact-label">
-                                {isChar ? '角色触发词' : '服装触发词'}
-                            </label>
+                            <div className="da-material-compact-label-row">
+                                <label className="da-material-compact-label">
+                                    {isChar ? '角色触发词' : '服装触发词'}
+                                </label>
+                                <span
+                                    className="da-help-icon"
+                                    data-tooltip={
+                                        isChar
+                                            ? CHARACTER_TRIGGER_TOOLTIP
+                                            : OUTFIT_TRIGGER_TOOLTIP
+                                    }
+                                    role="button"
+                                    tabIndex={0}
+                                    aria-label={
+                                        isChar
+                                            ? '查看角色触发词填写规范'
+                                            : '查看服装触发词填写规范'
+                                    }
+                                >
+                                    ?
+                                </span>
+                            </div>
                             <input
                                 type="text"
                                 className="da-input da-material-title-input da-material-tag-input"

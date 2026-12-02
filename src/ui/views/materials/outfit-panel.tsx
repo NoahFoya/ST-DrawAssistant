@@ -9,7 +9,9 @@ import { CardView } from '../../framework';
 import { PresetToolbar, type PresetActionType } from '../../composite';
 import type { PresetController } from '../../state';
 import {
+    OUTFIT_PAINT_TAGS_TOOLTIP,
     OUTFIT_PART_DEFS,
+    OUTFIT_TRIGGER_TOOLTIP,
     normalizeOutfitData,
     computeOutfitTokenStats,
 } from '../../../pipeline/material-definitions';
@@ -108,7 +110,7 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                         </div>
 
                         <div className="da-material-single-field">
-                            <label className="da-material-compact-label">别名</label>
+                            <label className="da-material-compact-label">别名（以 | 分隔）</label>
                             <input
                                 type="text"
                                 className="da-input da-material-title-input da-outfit-aliases-input"
@@ -145,7 +147,7 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
             {/* 2. 绘画标签卡片 (按主要服装与内衣、鞋袜与配饰自然分组) */}
             <CardView
                 title="绘画标签"
-                tooltip="各部位支持 通用tags|[intact]tags|[disheveled]tags 状态分层格式：\n- 最左侧无前缀为全状态共用的通用 Tags；\n- [intact] 为穿戴完整状态，[disheveled] 为凌乱、敞开或半褪状态，调用 $名称-宏-状态$ 时按需展开。"
+                tooltip={OUTFIT_PAINT_TAGS_TOOLTIP}
                 actions={
                     <div className="da-card-header-stats">
                         <span className="da-token-stat-pill">
@@ -164,7 +166,7 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                             <label className="da-material-compact-label">服装触发词</label>
                             <span
                                 className="da-help-icon"
-                                data-tooltip="若有成套制服或专属服装标签（如 school_uniform, serafuku）可填在此处；常见日常散搭没有专属触发词时留空即可，生图会以下方各部位描写为准。"
+                                data-tooltip={OUTFIT_TRIGGER_TOOLTIP}
                                 role="button"
                                 tabIndex={0}
                                 aria-label="查看服装触发词填写规范"

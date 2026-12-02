@@ -144,19 +144,19 @@ export const OUTFIT_PART_STATE_LABELS: Readonly<Record<OutfitPartState, string>>
 export const CHAR_PART_GROUPS: ReadonlyArray<MaterialPartGroup<CharacterPartKey>> = [
     {
         id: 'head_appearance',
-        label: '头部与外貌',
+        label: '头部/外貌',
         keys: ['appearance', 'hair', 'face', 'features', 'accessories'],
         defaultExpanded: true,
     },
     {
         id: 'upper_body',
-        label: '上身与躯干',
+        label: '上身躯干',
         keys: ['neck_shoulders', 'breasts', 'upper_back', 'abdomen', 'arms', 'hands'],
         defaultExpanded: false,
     },
     {
         id: 'lower_body',
-        label: '下身与局部',
+        label: '下身/私密部位',
         keys: ['hips', 'genitals', 'anus', 'legs', 'feet'],
         defaultExpanded: false,
     },
@@ -172,7 +172,7 @@ export const OUTFIT_PART_GROUPS: ReadonlyArray<MaterialPartGroup<OutfitPartKey>>
     },
     {
         id: 'inner_footwear_acc',
-        label: '内衣、鞋袜与配饰',
+        label: '内衣/鞋袜/配饰',
         keys: ['bra', 'panties', 'legwear', 'shoes', 'accessories'],
         defaultExpanded: false,
     },
@@ -182,17 +182,17 @@ export const OUTFIT_PART_GROUPS: ReadonlyArray<MaterialPartGroup<OutfitPartKey>>
 export const CHARACTER_PART_DEFS: readonly MaterialPartDef<CharacterPartKey>[] = [
     {
         key: 'appearance',
-        label: '外貌与体型',
+        label: '外貌/体型',
         hint: '整体体型、身高比例、肤色与种族（如 fair_skin, slender, elf）',
         placeholder: '例如: fair_skin, slender, petite',
-        extractAliases: ['APPEARANCE', 'PHYSIQUE', 'GENERAL', 'OVERALL', '外貌与身材', '外貌与体型', '外貌', '身材'],
+        extractAliases: ['APPEARANCE', 'PHYSIQUE', 'GENERAL', 'OVERALL', '外貌/体型', '外貌与身材', '外貌与体型', '外貌', '身材'],
     },
     {
         key: 'hair',
-        label: '发型与发色',
+        label: '发型/发色',
         hint: '发色、发长、发型、刘海与呆毛（如 blonde_hair, long_hair, twintails）',
         placeholder: '例如: blonde_hair, long_hair, twintails, bangs',
-        extractAliases: ['HAIR', 'HAIRSTYLE', '发型与发色', '发型', '发色'],
+        extractAliases: ['HAIR', 'HAIRSTYLE', '发型/发色', '发型与发色', '发型', '发色'],
     },
     {
         key: 'face',
@@ -217,10 +217,10 @@ export const CHARACTER_PART_DEFS: readonly MaterialPartDef<CharacterPartKey>[] =
     },
     {
         key: 'neck_shoulders',
-        label: '颈肩与锁骨',
+        label: '颈肩/锁骨',
         hint: '脖颈、锁骨与肩部线条特征（如 collarbone, bare_shoulders）',
         placeholder: '例如: |[covered]collarbone|[nude]bare_shoulders, collarbone',
-        extractAliases: ['NECK_SHOULDERS', 'NECK', 'SHOULDERS', 'COLLARBONE', '颈肩与锁骨', '颈肩', '锁骨', '肩膀'],
+        extractAliases: ['NECK_SHOULDERS', 'NECK', 'SHOULDERS', 'COLLARBONE', '颈肩/锁骨', '颈肩与锁骨', '颈肩', '锁骨', '肩膀'],
     },
     {
         key: 'breasts',
@@ -238,10 +238,10 @@ export const CHARACTER_PART_DEFS: readonly MaterialPartDef<CharacterPartKey>[] =
     },
     {
         key: 'abdomen',
-        label: '腰腹与肚脐',
+        label: '腰腹/肚脐',
         hint: '腰线、小腹、马甲线与肚脐特征（如 narrow_waist, flat_stomach, navel）',
         placeholder: '例如: |[exposed]midriff, navel|[nude]narrow_waist, flat_stomach, navel',
-        extractAliases: ['ABDOMEN', 'WAIST', 'STOMACH', 'BELLY', 'NAVEL', 'MIDRIFF', '腰腹与肚脐', '腰腹', '腹部', '腰身', '肚脐'],
+        extractAliases: ['ABDOMEN', 'WAIST', 'STOMACH', 'BELLY', 'NAVEL', 'MIDRIFF', '腰腹/肚脐', '腰腹与肚脐', '腰腹', '腹部', '腰身', '肚脐'],
     },
     {
         key: 'arms',
@@ -319,10 +319,10 @@ export const OUTFIT_PART_DEFS: readonly MaterialPartDef<OutfitPartKey>[] = [
     },
     {
         key: 'top',
-        label: '上衣与连体衣',
-        hint: '衬衫、T恤或连衣裙/连体泳衣/连体衣主件（穿连体服时下装留空）',
+        label: '上衣/连体衣',
+        hint: '衬衫、T恤或连衣裙、连体泳衣、连体衣主件（穿连体服时下装留空）',
         placeholder: '例如: white_shirt, sailor_collar|[intact]shirt_tucked_in|[disheveled]open_shirt, shirt_lift',
-        extractAliases: ['TOP', 'SHIRT', 'DRESS', 'UPPER_WEAR', '上衣与连体衣', '上装', '上衣', '连衣裙', '连体衣'],
+        extractAliases: ['TOP', 'SHIRT', 'DRESS', 'UPPER_WEAR', '上衣/连体衣', '上衣与连体衣', '上装', '上衣', '连衣裙', '连体衣'],
     },
     {
         key: 'bottom',
@@ -333,10 +333,10 @@ export const OUTFIT_PART_DEFS: readonly MaterialPartDef<OutfitPartKey>[] = [
     },
     {
         key: 'bra',
-        label: '文胸/内衣上装',
+        label: '文胸/抹胸',
         hint: '文胸、抹胸、吊带内衬与乳贴（如 white_bra, lace_bra）',
         placeholder: '例如: white_bra|[disheveled]bra_pulled_down',
-        extractAliases: ['BRA', 'BRASSIERE', 'PASTIES', '文胸/内衣上装', '文胸', '胸罩', '抹胸'],
+        extractAliases: ['BRA', 'BRASSIERE', 'PASTIES', '文胸/抹胸', '文胸/内衣上装', '文胸', '胸罩', '抹胸'],
     },
     {
         key: 'panties',
@@ -909,6 +909,31 @@ export type MaterialPartLayerViewMode = 'all' | 'common' | CharacterPartState | 
 
 /** 单状态图层（非 all） */
 export type MaterialPartSingleLayerKey = Exclude<MaterialPartLayerViewMode, 'all'>;
+
+/** 角色/服装「绘画标签」与「触发词」统一帮助说明（全编辑入口共享单一事实源） */
+export const CHARACTER_PAINT_TAGS_TOOLTIP = [
+    '如何理解与维护角色「绘画标签」：',
+    '1. 组标题右侧状态栏：可在「全部｜基础｜遮蔽｜暴露｜全裸」之间按分组切换编辑，各自独立、互不丢失内容。',
+    '2. 「全部」视图：显示底层完整语法「基础|[状态]补充词」（如 medium_breasts|[exposed]cleavage|[nude]areolae），用于整体检查、批量粘贴或核对导入文本。',
+    '3. 「基础」分层：填写全状态通用的固有外貌与身体基线（如发色、瞳色、胸围尺寸），展开任何状态宏时都会先读取此处。',
+    '4. 「遮蔽 / 暴露 / 全裸」状态层：只需补充该状态下新显露或变化的细节，不必重复抄写基础层；其中「遮蔽」表示穿衣遮挡后的纯身体部位（不含衣服词条）。在单状态分页直接输入英文逗号分隔标签，请勿手写 | 或 [状态] 前缀。',
+    '5. 调用与改错说明：对话使用 $角色名-宏名-状态$ 时，系统自动合并「基础 + 目标状态」去重出图；若语法有误，文本框会红框提醒并拦截保存/导入，切回「全部」修正或补充对应内容即可。',
+].join('\n');
+
+export const OUTFIT_PAINT_TAGS_TOOLTIP = [
+    '如何理解与维护服装「绘画标签」：',
+    '1. 组标题右侧状态栏：可在「全部｜基础｜完好｜凌乱」之间按分组切换编辑，互不覆盖。',
+    '2. 「全部」视图：显示底层完整语法「基础|[状态]补充词」（如 white_shirt|[intact]tucked_in|[disheveled]open_shirt），适合整体核对与粘贴编辑。',
+    '3. 「基础」分层：填写服装固有款式、剪裁、主色调与材质（如 pleated_skirt, black_thighhighs），所有状态宏都会自动包含本层。',
+    '4. 「完好 / 凌乱」状态层：只需填写穿戴形态差异——「完好」记录扣紧、塞进腰间等规整状态，「凌乱」记录敞开、滑肩、掀裙、褪下等变化标签。在单状态分页直接输入逗号分隔标签，请勿手写 | 或 [状态] 前缀。',
+    '5. 调用与改错说明：对话使用 $服装名-宏名-状态$ 时按「基础 + 对应状态」自动展开；格式报错时会红框标出并阻断保存/导入，按提示修正后即可保存。',
+].join('\n');
+
+export const CHARACTER_TRIGGER_TOOLTIP =
+    '若为动漫、游戏等知名角色，填写绘图模型认识的角色与作品标签（例如 hatsune_miku, vocaloid 或 hayase_yuuka, blue_archive）；原创角色没有模型原生触发词时留空即可，生图将以下方各部位外貌描写的标签为准。填写触发词后，对话中使用无后缀的 $角色名$ 也会直接展开此处触发词以节省 Token。';
+
+export const OUTFIT_TRIGGER_TOOLTIP =
+    '若有成套制服或特定套装的高权重专用标签（例如 school_uniform, serafuku, maid_dress），可填写在此处；日常混搭或自设服饰没有专属触发词时留空即可，生图将以下方各服装部位描写为准。';
 
 /** 角色部位分页状态选项 */
 export const CHARACTER_LAYER_VIEW_OPTIONS: ReadonlyArray<{

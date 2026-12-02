@@ -18,7 +18,9 @@ import {
 import { PresetToolbar, type PresetActionType } from '../../composite';
 import type { PresetController } from '../../state';
 import {
+    CHARACTER_PAINT_TAGS_TOOLTIP,
     CHARACTER_PART_DEFS,
+    CHARACTER_TRIGGER_TOOLTIP,
     normalizeCharacterData,
     computeCharacterTokenStats,
     matchesOutfitId,
@@ -163,7 +165,7 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                         </div>
 
                         <div className="da-material-single-field">
-                            <label className="da-material-compact-label">别名</label>
+                            <label className="da-material-compact-label">别名（以 | 分隔）</label>
                             <input
                                 type="text"
                                 className="da-input da-material-title-input da-char-aliases-input"
@@ -200,7 +202,7 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
             {/* 2. 绘画标签卡片 (按头部与外貌、上身与躯干、下身与局部自然分组) */}
             <CardView
                 title="绘画标签"
-                tooltip="各部位支持 通用tags|[covered]tags|[exposed]tags|[nude]tags 状态分层格式：\n- 最左侧无前缀为全状态共用的通用 Tags；\n- [covered]（被遮蔽状态，不含服装）/ [exposed] / [nude] 各自独立，调用 $名称-宏-状态$ 时按需展开。"
+                tooltip={CHARACTER_PAINT_TAGS_TOOLTIP}
                 actions={
                     <div className="da-card-header-stats">
                         <span className="da-token-stat-pill">
@@ -219,7 +221,7 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                             <label className="da-material-compact-label">角色触发词</label>
                             <span
                                 className="da-help-icon"
-                                data-tooltip="若为动漫/游戏等知名角色，填写模型认识的角色与作品标签（如 hatsune_miku, vocaloid）或专用触发词；原创角色没有专属触发词时留空即可，生图会以下方外貌细节为准。"
+                                data-tooltip={CHARACTER_TRIGGER_TOOLTIP}
                                 role="button"
                                 tabIndex={0}
                                 aria-label="查看角色触发词填写规范"

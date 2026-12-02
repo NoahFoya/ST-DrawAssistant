@@ -46,7 +46,6 @@ export interface FullWidthTagFieldOptions {
     fieldKey: string;
     label: string;
     hint: string;
-    inheritedHint?: string;
     value: string;
     placeholder: string;
     rows?: number;
@@ -58,7 +57,7 @@ export interface FullWidthTagFieldOptions {
 }
 
 /**
- * 渲染单行 100% 全宽的 Tag 文本域字段（简洁名称 + 悬停说明 + 右上角 Token 估算 + 继承与报错反馈）。
+ * 渲染单行 100% 全宽的 Tag 文本域字段（简洁名称 + 悬停说明 + 右上角 Token 估算 + 报错反馈）。
  */
 function renderFullWidthTagField(options: FullWidthTagFieldOptions): VNode {
     const tokenCount = estimateTagTokens(options.value);
@@ -89,13 +88,6 @@ function renderFullWidthTagField(options: FullWidthTagFieldOptions): VNode {
                     (Token: ~{tokenCount})
                 </span>
             </div>
-
-            {options.inheritedHint && (
-                <div className="da-part-inherited-hint" title={options.inheritedHint}>
-                    <span className="da-part-inherited-hint__label">基础继承:</span>
-                    <span className="da-part-inherited-hint__value">{options.inheritedHint}</span>
-                </div>
-            )}
 
             <textarea
                 className={`da-textarea da-material-tag-textarea${
@@ -305,10 +297,25 @@ export function MaterialPartsManager<K extends string>(
         onValidationChangeRef.current?.(activeErrors);
     }, [activeErrors]);
 
+    const setGroupExpanded = (grpId: string, nextExpanded: boolean) => {
+        if (expandedSignal) {
+            expandedSignal.value = {
+                ...expandedSignal.value,
+                [grpId]: nextExpanded,
+            };
+        } else {
+            setLocalExpanded((prev) => ({
+                ...prev,
+                [grpId]: nextExpanded,
+            }));
+        }
+    };
+
     const handleChangeGroupLayer = (
         groupId: string,
         groupKeys: readonly K[],
-        nextLayer: MaterialPartLayerViewMode
+        nextLayer: MaterialPartLayerViewMode,
+        shouldAutoExpand: boolean
     ) => {
         setActiveLayerByGroup((prev) => ({
             ...prev,
@@ -325,6 +332,9 @@ export function MaterialPartsManager<K extends string>(
             }
             return changed ? copy : prev;
         });
+        if (shouldAutoExpand) {
+            setGroupExpanded(groupId, true);
+        }
     };
 
     const isGroupExpanded = (grpId: string): boolean => {
@@ -335,17 +345,7 @@ export function MaterialPartsManager<K extends string>(
     };
 
     const toggleGroupExpanded = (grpId: string) => {
-        if (expandedSignal) {
-            expandedSignal.value = {
-                ...expandedSignal.value,
-                [grpId]: !expandedSignal.value[grpId],
-            };
-        } else {
-            setLocalExpanded((prev) => ({
-                ...prev,
-                [grpId]: !prev[grpId],
-            }));
-        }
+        setGroupExpanded(grpId, !isGroupExpanded(grpId));
     };
 
     return (
@@ -364,61 +364,69 @@ export function MaterialPartsManager<K extends string>(
                     }
                     return Boolean(readLayeredPartLayerRaw(kind, rawVal, groupLayer).trim());
                 }).length;
-                const groupTotalTokens = groupDefs.reduce(
-                    (sum, d) => sum + estimateTagTokens(parts[d.key] || ''),
-                    0
-                );
                 const groupErrorCount = groupDefs.filter((d) =>
                     Boolean(activeErrors[d.key])
                 ).length;
 
                 return (
                     <div key={grp.id} className="da-shot-group-accordion">
-                        <button
-                            type="button"
+                        <div
                             className="da-shot-group-accordion__header"
-                            aria-expanded={isExpanded}
-                            onClick={() => toggleGroupExpanded(grp.id)}
+                            onClick={(e) => {
+                                if (
+                                    (e.target as HTMLElement).closest(
+                                        '.da-segmented, .da-shot-group-accordion__toggle'
+                                    )
+                                ) {
+                                    return;
+                                }
+                                toggleGroupExpanded(grp.id);
+                            }}
                         >
-                            <div className="da-shot-group-accordion__title">
-                                <span>{isExpanded ? '▾' : '▸'}</span>
-                                <span>{grp.label}</span>
+                            <button
+                                type="button"
+                                className="da-shot-group-accordion__toggle"
+                                aria-expanded={isExpanded}
+                                onClick={() => toggleGroupExpanded(grp.id)}
+                            >
+                                <span className="da-shot-group-accordion__arrow">
+                                    {isExpanded ? '▾' : '▸'}
+                                </span>
+                                <span className="da-shot-group-accordion__label">
+                                    {grp.label}
+                                </span>
+                                <span className="da-shot-group-accordion__badge">
+                                    已填 {filledCount}/{groupDefs.length} 项
+                                </span>
+                            </button>
+
+                            <div className="da-shot-group-accordion__right">
+                                {groupErrorCount > 0 && (
+                                    <span className="da-badge da-badge--error">
+                                        {groupErrorCount} 处错误
+                                    </span>
+                                )}
+                                <SegmentedControlView
+                                    size="sm"
+                                    value={groupLayer}
+                                    options={layerOptions.map((opt) => ({
+                                        value: opt.value,
+                                        label: opt.label,
+                                    }))}
+                                    onChange={(val) =>
+                                        handleChangeGroupLayer(
+                                            grp.id,
+                                            grp.keys,
+                                            val as MaterialPartLayerViewMode,
+                                            !isExpanded
+                                        )
+                                    }
+                                />
                             </div>
-                            <span className="da-shot-group-accordion__badge">
-                                已填 {filledCount}/{groupDefs.length} 项
-                            </span>
-                        </button>
+                        </div>
 
                         {isExpanded && (
                             <div className="da-shot-group-accordion__body">
-                                <div className="da-parts-group-toolbar">
-                                    <SegmentedControlView
-                                        size="sm"
-                                        value={groupLayer}
-                                        options={layerOptions.map((opt) => ({
-                                            value: opt.value,
-                                            label: opt.label,
-                                        }))}
-                                        onChange={(val) =>
-                                            handleChangeGroupLayer(
-                                                grp.id,
-                                                grp.keys,
-                                                val as MaterialPartLayerViewMode
-                                            )
-                                        }
-                                    />
-                                    <div className="da-parts-group-toolbar__meta">
-                                        {groupErrorCount > 0 && (
-                                            <span className="da-badge da-badge--error">
-                                                {groupErrorCount} 处错误
-                                            </span>
-                                        )}
-                                        <span className="da-parts-group-token">
-                                            分组 Token: ~{groupTotalTokens}
-                                        </span>
-                                    </div>
-                                </div>
-
                                 {groupDefs.map((def) => {
                                     const rawVal = parts[def.key] || '';
                                     const rawErr = validateLayeredPartRawValue(kind, rawVal);
@@ -464,16 +472,10 @@ export function MaterialPartsManager<K extends string>(
                                           ? pending.error
                                           : null;
 
-                                    const inheritedCommon =
-                                        groupLayer !== 'common' && !rawErr
-                                            ? readLayeredPartLayerRaw(kind, rawVal, 'common').trim()
-                                            : '';
-
                                     return renderFullWidthTagField({
                                         fieldKey: `${def.key}:${groupLayer}`,
                                         label: def.label,
                                         hint: def.hint,
-                                        inheritedHint: inheritedCommon || undefined,
                                         value: displayVal,
                                         placeholder:
                                             groupLayer === 'common'
