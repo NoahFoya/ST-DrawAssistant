@@ -101,13 +101,22 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                 <ActivationPanel
                     charController={state.charController}
                     outfitController={state.outfitController}
-                    activationController={state.activationController}
-                    materialConfigSignal={state.materialConfigSignal}
-                    onAction={(action, id) =>
-                        state.handleMaterialToolbarAction('activation', action, id)
+                    sessionMaterialSignal={state.sessionMaterialSignal}
+                    onUpdateSessionConfig={(patch) => state.updateSessionMaterialConfig(patch)}
+                    onUpdateSessionRule={(kind, id, patch) =>
+                        state.updateSessionMaterialRule(kind, id, patch)
                     }
-                    onImportFiles={(files) =>
-                        void state.handleMaterialImportFiles('activation', files)
+                    onPullGlobalToSession={(kind, globalId) =>
+                        state.pullGlobalMaterialToSession(kind, globalId)
+                    }
+                    onPushSessionToGlobal={(kind, sessionId, mode) =>
+                        state.pushSessionMaterialToGlobal(kind, sessionId, mode)
+                    }
+                    onDeleteSessionOnly={(kind, sessionId) =>
+                        state.deleteSessionOnlyMaterial(kind, sessionId)
+                    }
+                    onSyncAllGlobalsToSession={(options) =>
+                        state.syncAllGlobalsToCurrentSession(options)
                     }
                 />
             )}
@@ -118,9 +127,6 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                     outfitController={state.outfitController}
                     sandboxText={state.sandboxText}
                     onArchivesApplied={() => {
-                        if (!state.activationController.isDirty.value) {
-                            state.activationController.reloadFromStore();
-                        }
                         state.syncVisibleAvatars();
                         void promptInjector.scheduleSyncToHost();
                     }}

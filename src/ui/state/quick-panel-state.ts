@@ -10,7 +10,6 @@ import { signal } from '@preact/signals';
 import type {
     ActivationTriggerMode,
     DrawingPresetData,
-    MaterialActivationPresetData,
     MaterialExtractionPresetData,
     MaterialLibraryConfig,
     PromptChannelId,
@@ -18,16 +17,22 @@ import type {
     PromptInjectionConfig,
     ProviderStoredConfig,
     ProviderType,
+    SessionMaterialState,
     ThinkingDisplayMode,
 } from '@types';
 import type { Disposable } from '../types';
 import { reconcileOpenAIDimensionsForModel } from '../../domain';
-import { settingsStore, type DrawAssistantSettings } from '../../store/settings-store';
+import {
+    sessionMaterialStore,
+    settingsStore,
+    type DrawAssistantSettings,
+} from '../../store/settings-store';
 import { AssetSyncCoordinator } from '../../pipeline/asset-sync-coordinator';
 import { promptInjector } from '../../pipeline/prompt-injector';
 import { hostRegexService } from '../../pipeline/host-regex-service';
-import { getHostCharacterCards } from '../../host';
 import { eventBus } from '../../util/event-bus';
+import { Toast } from '../feedback/toast';
+import { formatSessionSyncResultToast } from './materials-state';
 
 export type QuickPanelTabId = 'general' | 'provider' | 'prompts' | 'materials';
 
@@ -73,14 +78,21 @@ export class QuickPanelState implements Disposable {
         character: false,
         material: false,
     });
-    public readonly rawBoundCardsDraft = signal<{ presetId: string; text: string } | null>(null);
+    public readonly sessionMaterialSignal = signal<SessionMaterialState>(
+        sessionMaterialStore.getState()
+    );
 
     private unlistenSettings: (() => void) | null = null;
+    private unlistenSessionMaterials: (() => void) | null = null;
     private activeServiceSyncAbort: AbortController | null = null;
 
     public constructor(options: QuickPanelStateOptions = {}) {
         this.unlistenSettings = eventBus.on('settings:updated', () => {
             this.settingsSignal.value = settingsStore.getSettings();
+            options.onSettingsUpdated?.();
+        });
+        this.unlistenSessionMaterials = eventBus.on('session-materials:updated', () => {
+            this.sessionMaterialSignal.value = sessionMaterialStore.getState();
             options.onSettingsUpdated?.();
         });
     }
@@ -311,50 +323,31 @@ export class QuickPanelState implements Disposable {
         void promptInjector.scheduleSyncToHost();
     }
 
-    public updateActiveActivationData(
-        activeActPreset: { id: string; name: string; data: MaterialActivationPresetData },
-        patch: Partial<MaterialActivationPresetData>
-    ): void {
-        settingsStore.savePreset<MaterialActivationPresetData>('material_activations', {
-            ...activeActPreset,
-            data: {
-                ...(activeActPreset.data || { characterRules: {}, outfitRules: {} }),
-                ...patch,
-            },
-            updatedAt: Date.now(),
-        });
+    public updateSessionMaterialConfig(patch: {
+        scanDepth?: number;
+        includeBoundOutfits?: boolean;
+    }): void {
+        sessionMaterialStore.updateConfig(patch);
         void promptInjector.scheduleSyncToHost();
     }
 
-    public updateActivationRule(
-        activeActPreset: { id: string; name: string; data: MaterialActivationPresetData },
-        ruleGroup: 'characterRules' | 'outfitRules',
-        presetId: string,
+    public updateSessionMaterialRule(
+        kind: 'character' | 'outfit',
+        materialId: string,
         patch: { enabled?: boolean; triggerMode?: ActivationTriggerMode }
     ): void {
-        const actData = activeActPreset.data || { characterRules: {}, outfitRules: {} };
-        const currentRules =
-            (ruleGroup === 'characterRules' ? actData.characterRules : actData.outfitRules) ||
-            {};
-        const prev = currentRules[presetId];
-        const nextMode = patch.triggerMode ?? prev?.triggerMode ?? 'keyword';
-        const nextEnabled =
-            patch.enabled !== undefined
-                ? patch.enabled
-                : patch.triggerMode === 'always'
-                  ? true
-                  : Boolean(prev?.enabled);
+        sessionMaterialStore.setRule(kind, materialId, patch);
+        void promptInjector.scheduleSyncToHost();
+    }
 
-        this.updateActiveActivationData(activeActPreset, {
-            [ruleGroup]: {
-                ...currentRules,
-                [presetId]: {
-                    ...(prev || {}),
-                    enabled: nextEnabled,
-                    triggerMode: nextMode,
-                },
-            },
+    public syncAllGlobalsToCurrentSession(): void {
+        const res = sessionMaterialStore.syncAllGlobalsToSession({
+            enableMissing: true,
+            refreshOverrides: false,
         });
+        void promptInjector.scheduleSyncToHost();
+        const notice = formatSessionSyncResultToast(res);
+        Toast.show(notice.message, { level: notice.level });
     }
 
     public updateActiveExtractionData(
@@ -372,15 +365,15 @@ export class QuickPanelState implements Disposable {
         hostRegexService.syncToHost();
     }
 
-    public getHostCards(): Array<{ id: string; name: string }> {
-        return getHostCharacterCards();
-    }
-
     public dispose(): void {
         this.cancelInFlightServiceAssetSync();
         if (this.unlistenSettings) {
             this.unlistenSettings();
             this.unlistenSettings = null;
+        }
+        if (this.unlistenSessionMaterials) {
+            this.unlistenSessionMaterials();
+            this.unlistenSessionMaterials = null;
         }
     }
 }

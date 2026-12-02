@@ -2,7 +2,7 @@
  * 统一预设管理选项卡无 DOM 状态模型 (PresetsManagerState)。
  *
  * @remarks
- * 聚合插件全部 13 类本地预设的检索、激活切换、重命名、复制、批量删除与合集导入导出，
+ * 聚合插件全部 12 类本地预设的检索、激活切换、重命名、复制、批量删除与合集导入导出，
  * 并在「内置预设库」子页签中复用 `StaticPresetManagerCard` 实现官方预设按需载入/卸载：
  * 1. 纯无 DOM 状态层，文件选择器事件由视图层传入 `File[]` 后交由本状态协调；
  * 2. 自动识别 `st-da-preset-bundle` 与跨分类 `st-da-preset-collection` 合集包携带的 `category` / `provider` 元数据，也支持按当前筛选分类导入单条/数组及原生 ComfyUI 工作流文件；
@@ -189,15 +189,6 @@ export const PRESET_CATEGORY_DESCRIPTORS: readonly PresetCategoryDescriptor[] = 
         targetSubTab: 'outfits',
     },
     {
-        category: 'material_activations',
-        label: '素材启用规则',
-        supportsProvider: false,
-        idPrefix: 'mat_act_',
-        defaultFallbackName: '导入启用规则',
-        targetTabId: () => 'materials',
-        targetSubTab: 'activation',
-    },
-    {
         category: 'material_extractions',
         label: '档案提取规则',
         supportsProvider: false,
@@ -247,7 +238,6 @@ const MATERIAL_CONFIG_ACTIVE_FIELD_MAP: Readonly<
             PresetCategory,
             | 'activeCharacterPresetId'
             | 'activeOutfitPresetId'
-            | 'activeActivationPresetId'
             | 'activeExtractionPresetId'
             | 'activeFormatPresetId'
         >
@@ -255,7 +245,6 @@ const MATERIAL_CONFIG_ACTIVE_FIELD_MAP: Readonly<
 > = {
     characters: 'activeCharacterPresetId',
     outfits: 'activeOutfitPresetId',
-    material_activations: 'activeActivationPresetId',
     material_extractions: 'activeExtractionPresetId',
     material_formats: 'activeFormatPresetId',
 };
@@ -269,7 +258,7 @@ export function buildUnifiedPresetKey(
 }
 
 export const PRESET_CATEGORY_FILTER_OPTIONS: readonly SelectOption[] = [
-    { value: 'all', label: '全部分类 (13 类)' },
+    { value: 'all', label: '全部分类 (12 类)' },
     ...PRESET_CATEGORY_DESCRIPTORS.map((d) => ({ value: d.category, label: d.label })),
 ];
 
@@ -1195,6 +1184,7 @@ export class PresetsManagerState implements Disposable {
         this.isBusy.value = true;
         let importedCount = 0;
         let failedCount = 0;
+        let skippedLegacyBuckets = 0;
         let firstError: string | undefined;
         const touchedCategories = new Set<PresetCategory>();
         const existingNamesCache = new Map<string, Set<string>>();
@@ -1261,6 +1251,10 @@ export class PresetsManagerState implements Disposable {
                             if (!isPlainObject(subBundle)) {
                                 failedCount += 1;
                                 firstError ??= `${file.name} 包含无效合集分组`;
+                                continue;
+                            }
+                            if (subBundle.category === 'material_activations') {
+                                skippedLegacyBuckets += 1;
                                 continue;
                             }
                             try {
@@ -1377,10 +1371,19 @@ export class PresetsManagerState implements Disposable {
                 this.afterPresetsMutated(touchedCategories);
             }
 
+            const legacyNote =
+                skippedLegacyBuckets > 0
+                    ? `已跳过 ${skippedLegacyBuckets} 组已废弃的「启用设置」合集分类（现已由聊天元数据自动隔离管理）`
+                    : '';
+            if (importedCount === 0 && failedCount === 0 && skippedLegacyBuckets > 0) {
+                Toast.show(legacyNote, { level: 'info' });
+                return;
+            }
             const summary = formatBatchImportSummary(importedCount, failedCount, firstError);
+            const finalMessage = legacyNote ? `${summary}；${legacyNote}` : summary;
             const toastLevel =
                 importedCount === 0 ? 'error' : failedCount > 0 ? 'warning' : 'success';
-            Toast.show(summary, { level: toastLevel });
+            Toast.show(finalMessage, { level: toastLevel });
         } finally {
             this.isBusy.value = false;
         }
@@ -1394,7 +1397,6 @@ export class PresetsManagerState implements Disposable {
             if (
                 cat === 'characters' ||
                 cat === 'outfits' ||
-                cat === 'material_activations' ||
                 cat === 'material_extractions' ||
                 cat === 'material_formats' ||
                 cat in PROMPT_CHANNEL_KEY_MAP

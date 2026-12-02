@@ -9,8 +9,6 @@
 import type {
     ActivationTriggerMode,
     DrawingPresetData,
-    MaterialActivationPresetData,
-    MaterialItemActivationRule,
     PresetCategory,
     PresetItem,
     PresetSettings,
@@ -213,7 +211,6 @@ export function mergeEmptyPresetCategories(
         'themes',
         'characters',
         'outfits',
-        'material_activations',
         'material_extractions',
         'material_formats',
         'prompt_story',
@@ -321,69 +318,21 @@ export function pruneCharacterOutfitRefs<TChar extends PresetItem<{ boundOutfitI
     return { list: changed ? list : characters, changed };
 }
 
-/** 从素材启用预设中移除已失效的角色或服装激活规则 */
-export function pruneActivationMaterialRefs(
-    activations: PresetItem<MaterialActivationPresetData>[] | undefined,
-    isRemovedChar: ((id: string) => boolean) | null,
-    isRemovedOutfit: ((id: string) => boolean) | null
-): { readonly list: PresetItem<MaterialActivationPresetData>[] | undefined; readonly changed: boolean } {
-    if (!Array.isArray(activations) || activations.length === 0) {
-        return { list: activations, changed: false };
-    }
-    let changed = false;
-    const pruneRuleMap = (
-        rules: Record<string, MaterialItemActivationRule> | undefined,
-        isRemoved: (id: string) => boolean
-    ): Record<string, MaterialItemActivationRule> | undefined => {
-        if (!rules) return rules;
-        const nextRules: Record<string, MaterialItemActivationRule> = {};
-        let ruleChanged = false;
-        for (const [id, rule] of Object.entries(rules)) {
-            if (isRemoved(id)) {
-                ruleChanged = true;
-            } else {
-                nextRules[id] = rule;
-            }
-        }
-        if (ruleChanged) {
-            changed = true;
-            return nextRules;
-        }
-        return rules;
-    };
-
-    const list = activations.map((act) => {
-        if (!act?.data) return act;
-        const nextCharRules = isRemovedChar
-            ? pruneRuleMap(act.data.characterRules, isRemovedChar)
-            : act.data.characterRules;
-        const nextOutfitRules = isRemovedOutfit
-            ? pruneRuleMap(act.data.outfitRules, isRemovedOutfit)
-            : act.data.outfitRules;
-        if (
-            nextCharRules === act.data.characterRules &&
-            nextOutfitRules === act.data.outfitRules
-        ) {
-            return act;
-        }
-        return {
-            ...act,
-            data: {
-                ...act.data,
-                ...(nextCharRules !== act.data.characterRules
-                    ? { characterRules: nextCharRules }
-                    : {}),
-                ...(nextOutfitRules !== act.data.outfitRules
-                    ? { outfitRules: nextOutfitRules }
-                    : {}),
-            },
-        };
-    });
-    return { list: changed ? list : activations, changed };
+export interface PresetRepositoryCallbacks {
+    readonly onAutoActivateMaterial?: (
+        kind: 'character' | 'outfit',
+        materialId: string,
+        defaultTriggerMode: ActivationTriggerMode
+    ) => void;
+    readonly onGlobalMaterialsChanged?: () => void;
+    readonly collectExtraUsedAvatars?: () => Set<string>;
 }
 
 export class PresetRepository {
-    public constructor(private readonly repo: SettingsRepository) {}
+    public constructor(
+        private readonly repo: SettingsRepository,
+        private readonly callbacks?: PresetRepositoryCallbacks
+    ) {}
 
     public getPresets<T = Record<string, unknown>>(
         category: PresetCategory,
@@ -500,7 +449,7 @@ export class PresetRepository {
                 }
                 const shouldAutoActivate = options?.autoActivateMaterial ?? !existedBefore;
                 if (shouldAutoActivate) {
-                    this.enableMaterialInActivePresetInternal(
+                    this.callbacks?.onAutoActivateMaterial?.(
                         category === 'characters' ? 'character' : 'outfit',
                         savedId,
                         options?.defaultTriggerMode ?? 'keyword'
@@ -513,87 +462,8 @@ export class PresetRepository {
         this.repo.saveToHost();
     }
 
-    private applyMaterialActivationRulePatch(
-        kind: 'character' | 'outfit',
-        materialPresetId: string,
-        buildRule: (prev?: MaterialItemActivationRule) => MaterialItemActivationRule,
-        activationPresetId?: string
-    ): PresetItem<MaterialActivationPresetData> | null {
-        if (!materialPresetId.trim()) {
-            return null;
-        }
-        const current = this.repo.getRaw();
-        const actList = current.presets.material_activations;
-        if (!Array.isArray(actList) || actList.length === 0) {
-            return null;
-        }
-        const targetId = activationPresetId || current.materialConfig?.activeActivationPresetId || '';
-        const targetIndex = actList.findIndex((p) => p.id === targetId);
-        const resolvedIndex = targetIndex >= 0 ? targetIndex : 0;
-        const targetPreset = actList[resolvedIndex];
-        if (!targetPreset?.data) {
-            return null;
-        }
-
-        const nextData = structuredClone(targetPreset.data);
-        const mapKey = kind === 'character' ? 'characterRules' : 'outfitRules';
-        const existingMap = nextData[mapKey] || {};
-        nextData[mapKey] = {
-            ...existingMap,
-            [materialPresetId]: buildRule(existingMap[materialPresetId]),
-        };
-
-        const nextPreset: PresetItem<MaterialActivationPresetData> = {
-            ...targetPreset,
-            data: nextData,
-            updatedAt: Date.now(),
-        };
-        const nextActList = [...actList];
-        nextActList[resolvedIndex] = nextPreset;
-
-        this.repo.replaceRaw({
-            ...current,
-            presets: {
-                ...current.presets,
-                material_activations: nextActList,
-            },
-        });
-        return nextPreset;
-    }
-
-    public setMaterialActivationRule(
-        kind: 'character' | 'outfit',
-        materialPresetId: string,
-        rule: MaterialItemActivationRule,
-        activationPresetId?: string
-    ): boolean {
-        const updatedPreset = this.applyMaterialActivationRulePatch(
-            kind,
-            materialPresetId,
-            () => ({ ...rule }),
-            activationPresetId
-        );
-        if (!updatedPreset) {
-            return false;
-        }
-
-        eventBus.emit('settings:updated', {
-            key: 'presets.material_activations',
-            value: updatedPreset,
-        });
-        this.repo.saveToHost();
-        return true;
-    }
-
-    private enableMaterialInActivePresetInternal(
-        kind: 'character' | 'outfit',
-        materialPresetId: string,
-        defaultTriggerMode: ActivationTriggerMode
-    ): void {
-        this.applyMaterialActivationRulePatch(kind, materialPresetId, (prevRule) => ({
-            enabled: true,
-            triggerMode: prevRule?.triggerMode || defaultTriggerMode,
-        }));
+    public notifyGlobalMaterialsChanged(): void {
+        this.callbacks?.onGlobalMaterialsChanged?.();
     }
 
     private reconcileCharacterBoundOutfitRef(outfitName: string, outfitId: string): void {
@@ -723,15 +593,6 @@ export class PresetRepository {
                 ? pruneDrawingWorkflowRefs(current.presets.drawing, (wid) => wid === id).map
                 : current.presets.drawing;
 
-        const nextActivations =
-            category === 'characters' || category === 'outfits'
-                ? pruneActivationMaterialRefs(
-                      current.presets.material_activations,
-                      category === 'characters' ? (cid) => cid === id : null,
-                      category === 'outfits' ? (oid) => oid === id : null
-                  ).list
-                : current.presets.material_activations;
-
         const nextCharacters =
             category === 'outfits'
                 ? pruneCharacterOutfitRefs(current.presets.characters, (oid) => oid === id).list
@@ -748,12 +609,13 @@ export class PresetRepository {
                 ...(category === 'outfits' && nextCharacters !== current.presets.characters
                     ? { characters: nextCharacters }
                     : {}),
-                ...(nextActivations !== current.presets.material_activations
-                    ? { material_activations: nextActivations }
-                    : {}),
             },
         });
         const pointerReconciled = this.reconcileActivePresetPointers();
+
+        if (category === 'characters' || category === 'outfits') {
+            this.notifyGlobalMaterialsChanged();
+        }
 
         if (removedAvatarId) {
             this.cleanupUnusedMaterialAvatars([removedAvatarId]);
@@ -790,6 +652,13 @@ export class PresetRepository {
         for (const item of current.presets.outfits || []) {
             const avatarId = item?.data?.avatarId?.trim();
             if (avatarId) inUse.add(avatarId);
+        }
+        const extraUsed = this.callbacks?.collectExtraUsedAvatars?.();
+        if (extraUsed) {
+            for (const avatarId of extraUsed) {
+                const clean = avatarId.trim();
+                if (clean) inUse.add(clean);
+            }
         }
 
         for (const id of candidates) {
@@ -884,7 +753,6 @@ export class PresetRepository {
                 field:
                     | 'activeCharacterPresetId'
                     | 'activeOutfitPresetId'
-                    | 'activeActivationPresetId'
                     | 'activeExtractionPresetId'
                     | 'activeFormatPresetId',
                 list: ReadonlyArray<PresetItem<unknown>>,
@@ -906,7 +774,6 @@ export class PresetRepository {
 
             alignMaterialField('activeCharacterPresetId', presets.characters || [], true);
             alignMaterialField('activeOutfitPresetId', presets.outfits || [], true);
-            alignMaterialField('activeActivationPresetId', presets.material_activations || [], false);
             alignMaterialField('activeExtractionPresetId', presets.material_extractions || [], false);
             alignMaterialField('activeFormatPresetId', presets.material_formats || [], false);
         }

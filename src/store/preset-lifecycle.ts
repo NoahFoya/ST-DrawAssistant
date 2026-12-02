@@ -24,7 +24,6 @@ import { preserveBlankSecretsDeep, SECRET_FIELD_PATTERN } from './secret-vault';
 import {
     ALL_PROVIDERS,
     mergeEmptyPresetCategories,
-    pruneActivationMaterialRefs,
     pruneCharacterOutfitRefs,
     pruneDrawingPromptRefs,
     pruneDrawingWorkflowRefs,
@@ -34,6 +33,7 @@ import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
 import {
     buildDefaultSettings,
     deepMerge,
+    pruneObsoleteSettingsFields,
     SettingsRepository,
 } from './settings-repository';
 import {
@@ -103,7 +103,6 @@ const PROVIDER_BUCKET_LABELS: Readonly<Record<string, string>> = {
 };
 
 const INJECTION_BUCKET_LABELS: Readonly<Record<string, string>> = {
-    material_activations: '素材启用规则',
     material_extractions: '档案提取规则',
     material_formats: '变量与宏格式',
     prompt_story: '故事插画通道',
@@ -558,7 +557,6 @@ function planOfficialPresetSync(
     // 5. 提示词通道与素材规则预设
     if (selectedSet.has('injectionAndRules')) {
         const ruleKeys = [
-            'material_activations',
             'material_extractions',
             'material_formats',
             'prompt_story',
@@ -637,8 +635,15 @@ export class PresetLifecycle {
                 | Record<string, unknown>
                 | undefined;
 
-            if (rawSettings && typeof rawSettings === 'object') {
-                this.repo.replaceRaw(deepMerge(this.repo.getRaw(), rawSettings));
+            const baseDefaults = buildDefaultSettings();
+            let hadObsoleteHostFields = false;
+            if (isPlainObject(rawSettings)) {
+                const mergedRaw = deepMerge(this.repo.getRaw(), rawSettings);
+                hadObsoleteHostFields = pruneObsoleteSettingsFields(
+                    mergedRaw as unknown as Record<string, unknown>,
+                    baseDefaults
+                );
+                this.repo.replaceRaw(mergedRaw);
             }
 
             this.repo.restoreLocalSecrets();
@@ -683,16 +688,19 @@ export class PresetLifecycle {
                 }
             } else {
                 this.repo.setHasInitializedFromHost(true);
-                if (this.presets.reconcileActivePresetPointers()) {
+                const pointersReconciled = this.presets.reconcileActivePresetPointers();
+                if (pointersReconciled || hadObsoleteHostFields) {
                     this.repo.saveToHost();
-                    eventBus.emit('settings:updated', {
-                        keys: [
-                            'activeThemePresetId',
-                            'promptInjection',
-                            'materialConfig',
-                            'providers',
-                        ],
-                    });
+                    if (pointersReconciled) {
+                        eventBus.emit('settings:updated', {
+                            keys: [
+                                'activeThemePresetId',
+                                'promptInjection',
+                                'materialConfig',
+                                'providers',
+                            ],
+                        });
+                    }
                 }
             }
         })();
@@ -727,7 +735,8 @@ export class PresetLifecycle {
             }
 
             const parsedRecord = parsed as Record<string, unknown>;
-            const knownSettingsKeys = Object.keys(buildDefaultSettings());
+            const baseDefaults = buildDefaultSettings();
+            const knownSettingsKeys = Object.keys(baseDefaults);
             const hasKnownKey = knownSettingsKeys.some((k) => k in parsedRecord);
             const looksLikeSinglePreset = !hasKnownKey && isPlainObject(parsedRecord.data);
             const looksLikeComfyWorkflow =
@@ -749,6 +758,9 @@ export class PresetLifecycle {
                           : '配置备份格式无效：未包含有效的插件全局配置字段',
                 };
             }
+
+            // 统一按当前活跃 Schema 剔除顶层、presets、materialConfig、promptInjection、providers 与 ui 中的历史废弃字段
+            pruneObsoleteSettingsFields(parsedRecord, baseDefaults);
 
             if ('presets' in parsedRecord) {
                 if (!isPlainObject(parsedRecord.presets)) {
@@ -844,7 +856,6 @@ export class PresetLifecycle {
                 options.themePresets ||
                 options.characterPresets ||
                 options.outfitPresets ||
-                options.materialActivationPresets ||
                 options.materialExtractionPresets ||
                 options.materialFormatPresets ||
                 options.promptStoryPresets ||
@@ -865,7 +876,6 @@ export class PresetLifecycle {
             for (const key of GENERAL_RESET_SCALAR_KEYS) {
                 nextRecord[key] = baseDefaults[key];
             }
-            next.materialConfig.autoSwitchByCard = baseDefaults.materialConfig.autoSwitchByCard;
         }
 
         if (options.providers) {
@@ -926,14 +936,6 @@ export class PresetLifecycle {
             next.materialConfig.activeOutfitPresetId = officialPresets.outfits[0]?.id || '';
         }
 
-        if (options.materialActivationPresets && officialPresets) {
-            next.presets.material_activations = structuredClone(
-                officialPresets.material_activations
-            );
-            next.materialConfig.activeActivationPresetId =
-                officialPresets.material_activations[0]?.id || 'material_activation_default';
-        }
-
         if (options.materialExtractionPresets && officialPresets) {
             next.presets.material_extractions = structuredClone(
                 officialPresets.material_extractions
@@ -985,7 +987,6 @@ export class PresetLifecycle {
         }
 
         if (options.outfitPresets || options.characterPresets) {
-            const validCharIds = new Set((next.presets.characters || []).map((c) => c.id));
             const validOutfitIds = new Set((next.presets.outfits || []).map((o) => o.id));
             if (options.outfitPresets && !options.characterPresets) {
                 const prunedChars = pruneCharacterOutfitRefs(
@@ -994,16 +995,6 @@ export class PresetLifecycle {
                 );
                 if (prunedChars.changed && prunedChars.list) {
                     next.presets.characters = prunedChars.list;
-                }
-            }
-            if (!options.materialActivationPresets) {
-                const prunedActs = pruneActivationMaterialRefs(
-                    next.presets.material_activations,
-                    options.characterPresets ? (cid) => !validCharIds.has(cid) : null,
-                    options.outfitPresets ? (oid) => !validOutfitIds.has(oid) : null
-                );
-                if (prunedActs.changed && prunedActs.list) {
-                    next.presets.material_activations = prunedActs.list;
                 }
             }
         }
@@ -1039,6 +1030,10 @@ export class PresetLifecycle {
         next.isInitialized = true;
         this.presets.reconcileActivePresetPointers(next);
         this.repo.replaceRaw(next, { forceAllSlices: true });
+
+        if (options.outfitPresets || options.characterPresets) {
+            this.presets.notifyGlobalMaterialsChanged();
+        }
 
         if (candidateRecycleAvatars.length > 0) {
             this.presets.cleanupUnusedMaterialAvatars(candidateRecycleAvatars);
@@ -1188,12 +1183,6 @@ export class PresetLifecycle {
                             localList: (local.prompt_material || []) as PresetItem<unknown>[],
                         },
                         {
-                            bucketKey: 'material_activations',
-                            bucketLabel: INJECTION_BUCKET_LABELS.material_activations,
-                            officialList: (official.material_activations || []) as PresetItem<unknown>[],
-                            localList: (local.material_activations || []) as PresetItem<unknown>[],
-                        },
-                        {
                             bucketKey: 'material_extractions',
                             bucketLabel: INJECTION_BUCKET_LABELS.material_extractions,
                             officialList: (official.material_extractions || []) as PresetItem<unknown>[],
@@ -1319,7 +1308,6 @@ export class PresetLifecycle {
             'prompt_vocab',
             'prompt_character',
             'prompt_material',
-            'material_activations',
             'material_extractions',
             'material_formats',
         ] as const) {
@@ -1383,16 +1371,6 @@ export class PresetLifecycle {
                     nextPresets.characters = prunedChars.list;
                 }
             }
-            if (removedCharIds?.size || removedOutfitIds?.size) {
-                const prunedActs = pruneActivationMaterialRefs(
-                    nextPresets.material_activations,
-                    removedCharIds?.size ? (cid) => removedCharIds.has(cid) : null,
-                    removedOutfitIds?.size ? (oid) => removedOutfitIds.has(oid) : null
-                );
-                if (prunedActs.changed && prunedActs.list) {
-                    nextPresets.material_activations = prunedActs.list;
-                }
-            }
 
             const next: DrawAssistantSettings = {
                 ...current,
@@ -1400,6 +1378,9 @@ export class PresetLifecycle {
             };
             this.presets.reconcileActivePresetPointers(next);
             this.repo.replaceRaw(next);
+            if (removedCharIds?.size || removedOutfitIds?.size) {
+                this.presets.notifyGlobalMaterialsChanged();
+            }
             if (candidateAvatarIds.length > 0) {
                 this.presets.cleanupUnusedMaterialAvatars(candidateAvatarIds);
             }

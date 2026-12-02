@@ -677,6 +677,12 @@
 }
 
 /* 启用设置列表行与缩略图 */
+.da-activation-list {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+}
+
 .da-activation-item-block {
     display: flex;
     flex-direction: column;
@@ -1313,25 +1319,6 @@
     padding: 10px 12px;
 }
 
-.da-activation-bound-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 100%;
-}
-
-.da-activation-bound-wrap > .da-select-wrapper,
-.da-activation-bound-wrap > .da-input {
-    width: 100%;
-    flex: 0 0 auto;
-}
-
-.da-field-inline-hint {
-    font-size: 11.5px;
-    line-height: 1.4;
-    color: var(--da-text-muted);
-}
-
 .da-sandbox-preview {
     display: flex;
     flex-direction: column;
@@ -1679,6 +1666,39 @@
     }
 }
 
+/* 会话级启用设置与双向同步工具条 */
+.da-activation-sync-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
 
+.da-activation-row__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
 
+.da-activation-meta-note {
+    font-size: 11.5px;
+    color: var(--da-text-muted);
+    white-space: nowrap;
+}
 
+.da-activation-bound-hint {
+    padding: 8px 16px 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--da-text-muted);
+    border-top: 1px solid var(--da-separator, rgba(255, 255, 255, 0.06));
+}
+
+@media (max-width: 640px) {
+    .da-activation-row__right {
+        width: 100%;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+    }
+}

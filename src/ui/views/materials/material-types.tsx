@@ -14,33 +14,17 @@ import {
 import { evaluatePresetDataDirty } from '../../state/preset-controller';
 import {
     DEFAULT_SANDBOX_SAMPLE,
-    createEmptyActivationTemplate,
-    parseBoundCardNamesInput,
-    splitBoundCardNames,
-    applyPrimaryBoundCardSelection,
     type MaterialsSubTab,
 } from '../../state/materials-state';
 import { lightboxModal } from '../../media/lightbox-modal';
 import { Toast } from '../../feedback/toast';
-import { getHostCharacterCards as readHostCharacterCards } from '../../../host';
 
 export {
     type MaterialsSubTab,
     DEFAULT_SANDBOX_SAMPLE,
-    createEmptyActivationTemplate,
     evaluatePresetDataDirty,
     CHAR_PART_GROUPS,
     OUTFIT_PART_GROUPS,
-};
-
-export function getHostCharacterCards(): Array<{ id: string; name: string }> {
-    return readHostCharacterCards();
-}
-
-export {
-    parseBoundCardNamesInput,
-    splitBoundCardNames,
-    applyPrimaryBoundCardSelection,
 };
 
 export interface FullWidthTagFieldOptions {

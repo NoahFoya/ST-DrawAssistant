@@ -83,6 +83,16 @@ export type AppEventMap = {
             | 'custom-updated'
             | 'all-cleared';
     };
+    /** 当前聊天会话级素材启用规则或会话演进档案变更通知 */
+    'session-materials:updated': {
+        chatId?: string;
+        reason:
+            | 'rule-updated'
+            | 'config-updated'
+            | 'material-synced'
+            | 'session-changed'
+            | 'reset';
+    };
 };
 
 /** 事件解绑函数类型 */

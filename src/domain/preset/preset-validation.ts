@@ -189,18 +189,6 @@ export function validatePresetPayloadError(
         }
         return null;
     }
-    if (category === 'material_activations') {
-        if (
-            (data.characterRules !== undefined && !isPlainRecord(data.characterRules)) ||
-            (data.outfitRules !== undefined && !isPlainRecord(data.outfitRules)) ||
-            (!('characterRules' in data) && !('outfitRules' in data))
-        ) {
-            return new AppValidationError(
-                '素材启用预设格式错误：缺少有效的 characterRules / outfitRules 规则字典'
-            );
-        }
-        return null;
-    }
     if (category === 'material_extractions') {
         if (
             !('charStartTag' in data) &&

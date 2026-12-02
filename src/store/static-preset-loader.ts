@@ -17,7 +17,6 @@ import type {
     ThemePresetData,
     CharacterPresetData,
     OutfitPresetData,
-    MaterialActivationPresetData,
     MaterialExtractionPresetData,
     MaterialFormatPresetData,
     PromptChannelPresetData,
@@ -61,7 +60,6 @@ const STATIC_PRESET_FILES = {
     themes: 'themes.json',
     characters: 'characters.json',
     outfits: 'outfits.json',
-    materialActivations: 'material-activations.json',
     materialExtractions: 'material-extractions.json',
     materialFormats: 'material-formats.json',
     promptChannels: 'prompt-channels.json',
@@ -96,7 +94,6 @@ export function createEmptyPresetSettings(): PresetSettings {
         },
         characters: [],
         outfits: [],
-        material_activations: [],
         material_extractions: [],
         material_formats: [],
         prompt_story: [],
@@ -165,7 +162,6 @@ export async function loadOfficialStaticPresets(
             themesData,
             charactersData,
             outfitsData,
-            materialActivationsData,
             materialExtractionsData,
             materialFormatsData,
             promptChannelsData,
@@ -195,10 +191,6 @@ export async function loadOfficialStaticPresets(
                 STATIC_PRESET_FILES.outfits,
                 options
             ),
-            readSingleStaticJson<PresetItem<MaterialActivationPresetData>[]>(
-                STATIC_PRESET_FILES.materialActivations,
-                options
-            ),
             readSingleStaticJson<PresetItem<MaterialExtractionPresetData>[]>(
                 STATIC_PRESET_FILES.materialExtractions,
                 options
@@ -226,7 +218,6 @@ export async function loadOfficialStaticPresets(
             themes: Array.isArray(themesData) ? themesData : [],
             characters: Array.isArray(charactersData) ? charactersData : [],
             outfits: Array.isArray(outfitsData) ? outfitsData : [],
-            material_activations: Array.isArray(materialActivationsData) ? materialActivationsData : [],
             material_extractions: Array.isArray(materialExtractionsData) ? materialExtractionsData : [],
             material_formats: Array.isArray(materialFormatsData) ? materialFormatsData : [],
             prompt_story: Array.isArray(promptChannelsData?.prompt_story)

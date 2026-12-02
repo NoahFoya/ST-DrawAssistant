@@ -6,10 +6,10 @@ import type { VNode } from 'preact';
 import type {
     ActivationTriggerMode,
     CharacterPresetData,
-    MaterialActivationPresetData,
     MaterialExtractionPresetData,
     MaterialFormatPresetData,
     OutfitPresetData,
+    PresetItem,
 } from '@types';
 import { DEFAULT_EXTRACTION_CONFIG } from '../../../pipeline/archive-extractor';
 import {
@@ -17,27 +17,21 @@ import {
     normalizeCharacterData,
     normalizeOutfitData,
 } from '../../../pipeline/material-definitions';
+import { resolveEffectiveSessionMaterials } from '../../../store';
 import {
-    applyPrimaryBoundCardSelection,
-    parseBoundCardNamesInput,
-    splitBoundCardNames,
-} from '../../state/materials-state';
-import { buildSelectOptionsWithCurrent } from '../../state/quick-panel-state';
-import {
-    SwitchControl,
+    BadgeView,
+    ButtonControl,
+    NumberInputControl,
     SelectControl,
-    SearchableSelectControl,
     SegmentedControlView,
+    SwitchControl,
 } from '../../framework';
 import { QuickSection, QuickFormRow, type QuickPanelSubViewProps } from './quick-shared';
 
 export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
     const { state, settings: s } = props;
     const matCfg = s.materialConfig;
-    const actPresets =
-        (s.presets?.material_activations as
-            | Array<{ id: string; name: string; data: MaterialActivationPresetData }>
-            | undefined) || [];
+    const sessionState = state.sessionMaterialSignal.value;
     const extPresets =
         (s.presets?.material_extractions as
             | Array<{ id: string; name: string; data: MaterialExtractionPresetData }>
@@ -47,22 +41,15 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
             | Array<{ id: string; name: string; data: MaterialFormatPresetData }>
             | undefined) || [];
     const characters =
-        (s.presets?.characters as
-            | Array<{ id: string; name: string; data: CharacterPresetData }>
-            | undefined) || [];
+        (s.presets?.characters as Array<PresetItem<CharacterPresetData>> | undefined) || [];
     const outfits =
-        (s.presets?.outfits as
-            | Array<{ id: string; name: string; data: OutfitPresetData }>
-            | undefined) || [];
+        (s.presets?.outfits as Array<PresetItem<OutfitPresetData>> | undefined) || [];
 
-    const activeActPreset =
-        actPresets.find((p) => p.id === matCfg?.activeActivationPresetId) ||
-        actPresets[0];
-    const activeActId = activeActPreset?.id || '';
-    const actData: MaterialActivationPresetData = activeActPreset?.data || {
-        characterRules: {},
-        outfitRules: {},
-    };
+    const resolved = resolveEffectiveSessionMaterials({
+        globalCharacters: characters,
+        globalOutfits: outfits,
+        sessionState,
+    });
 
     const activeExtPreset =
         extPresets.find((p) => p.id === matCfg?.activeExtractionPresetId) ||
@@ -78,150 +65,70 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
         fmtPresets[0];
     const activeFmtId = activeFmtPreset?.id || '';
 
-    const hostCards = state.getHostCards();
-    const {
-        primaryCard: primaryBoundCard,
-        extraCards: extraBoundCards,
-        allCards: rawBoundCards,
-    } = splitBoundCardNames(actData.boundCardNames);
-
-    // 过滤已绑定至角色的专属服装，通用服装启用列表仅展示独立通用服装
+    const includeBoundOutfits = sessionState.includeBoundOutfits !== false;
     const allBoundOutfitIds: string[] = [];
-    for (const c of characters) {
-        const boundIds = c.data?.boundOutfitIds || [];
+    for (const c of resolved.characters) {
+        const boundIds = c.item.data?.boundOutfitIds || [];
         for (const b of boundIds) {
             if (b && b.trim()) {
                 allBoundOutfitIds.push(b.trim());
             }
         }
     }
-    const universalOutfits = outfits.filter((o) => !matchesOutfitId(allBoundOutfitIds, o.id));
+    const visibleOutfits = includeBoundOutfits
+        ? resolved.outfits.filter((o) => !matchesOutfitId(allBoundOutfitIds, o.id))
+        : resolved.outfits;
 
     return (
         <div className="da-fqp-tab-content" data-tab="materials">
-            <QuickSection title="启用设置与角色卡联动">
-                <QuickFormRow label="素材启用预设">
-                    <SelectControl
-                        value={activeActId}
-                        disabled={actPresets.length === 0}
-                        options={
-                            actPresets.length === 0
-                                ? [{ label: '暂无启用预设', value: '' }]
-                                : actPresets.map((ap) => ({
-                                      label: ap.name,
-                                      value: ap.id,
-                                  }))
-                        }
-                        onChange={(val) =>
-                            state.updateMaterialConfig({ activeActivationPresetId: val })
-                        }
+            <QuickSection title="当前会话启用设置">
+                <QuickFormRow label="扫描近 N 层对话">
+                    <NumberInputControl
+                        value={sessionState.scanDepth ?? 2}
+                        min={0}
+                        max={100}
+                        step={1}
+                        onChange={(val) => state.updateSessionMaterialConfig({ scanDepth: val })}
                     />
                 </QuickFormRow>
-                <QuickFormRow label="随角色卡自动切换预设">
+                <QuickFormRow label="角色关联服装同生共启">
                     <SwitchControl
-                        value={Boolean(matCfg?.autoSwitchByCard)}
+                        value={includeBoundOutfits}
                         onChange={(val) =>
-                            state.updateMaterialConfig({ autoSwitchByCard: val })
+                            state.updateSessionMaterialConfig({ includeBoundOutfits: val })
                         }
                     />
                 </QuickFormRow>
-                {activeActPreset && (
-                    <>
-                        <QuickFormRow label="关联酒馆角色卡">
-                            {hostCards.length === 0 ? (
-                                <input
-                                    type="text"
-                                    className="da-input"
-                                    placeholder="输入角色卡名（逗号分隔多个）"
-                                    value={
-                                        state.rawBoundCardsDraft.value?.presetId === activeActId
-                                            ? state.rawBoundCardsDraft.value.text
-                                            : rawBoundCards.join(', ')
-                                    }
-                                    onInput={(e) => {
-                                        const nextRaw = (e.currentTarget as HTMLInputElement).value;
-                                        state.rawBoundCardsDraft.value = {
-                                            presetId: activeActId,
-                                            text: nextRaw,
-                                        };
-                                        state.updateActiveActivationData(activeActPreset, {
-                                            boundCardNames: parseBoundCardNamesInput(nextRaw),
-                                        });
-                                    }}
-                                    onBlur={() => {
-                                        state.rawBoundCardsDraft.value = null;
-                                    }}
-                                />
-                            ) : (
-                                <SearchableSelectControl
-                                    value={primaryBoundCard}
-                                    options={buildSelectOptionsWithCurrent(
-                                        hostCards.map((hc) => ({
-                                            label: hc.name,
-                                            value: hc.name,
-                                        })),
-                                        primaryBoundCard
-                                    )}
-                                    emptyLabel="-- 未关联角色卡 --"
-                                    placeholder="-- 未关联角色卡 --"
-                                    searchPlaceholder="搜索酒馆角色卡..."
-                                    emptyResultText="无匹配角色卡"
-                                    allowCustomValue={true}
-                                    customValueLabel={(q) => `使用自定义「${q}」`}
-                                    onChange={(val) =>
-                                        state.updateActiveActivationData(activeActPreset, {
-                                            boundCardNames: applyPrimaryBoundCardSelection(
-                                                val,
-                                                extraBoundCards
-                                            ),
-                                        })
-                                    }
-                                />
-                            )}
-                        </QuickFormRow>
-                        {hostCards.length > 0 && extraBoundCards.length > 0 && (
-                            <div className="da-fqp-subhint">
-                                另已关联 {extraBoundCards.length} 张：{extraBoundCards.join('、')}
-                                （清空当前选择将一并解绑）
-                            </div>
-                        )}
-                    </>
-                )}
-                {activeActPreset && (
-                    <QuickFormRow label="角色触发时附带绑定服装">
-                        <SwitchControl
-                            value={actData.includeBoundOutfits !== false}
-                            onChange={(val) =>
-                                state.updateActiveActivationData(activeActPreset, {
-                                    includeBoundOutfits: val,
-                                })
-                            }
-                        />
-                    </QuickFormRow>
-                )}
+                <QuickFormRow label="从全局库补充新增">
+                    <ButtonControl
+                        size="sm"
+                        variant="secondary"
+                        label="同步全局新增"
+                        onClick={() => state.syncAllGlobalsToCurrentSession()}
+                    />
+                </QuickFormRow>
             </QuickSection>
 
-            <QuickSection title={`角色启用列表 (${characters.length})`}>
-                {characters.length === 0 ? (
-                    <div className="da-fqp-empty">暂无角色预设</div>
+            <QuickSection title={`角色启用列表 (${resolved.characters.length})`}>
+                {resolved.characters.length === 0 ? (
+                    <div className="da-fqp-empty">暂无角色档案</div>
                 ) : (
-                    characters.map((c) => {
-                        const data = normalizeCharacterData(c.data);
-                        const displayName = data.name || c.name;
-                        const rule = actData.characterRules?.[c.id];
+                    resolved.characters.map((entry) => {
+                        const data = normalizeCharacterData(entry.item.data);
+                        const displayName = data.name || entry.item.name;
+                        const rule = entry.rule;
+                        const triggerMode: ActivationTriggerMode =
+                            rule?.triggerMode === 'always' ? 'always' : 'keyword';
                         return (
-                            <div key={c.id} className="da-fqp-item-row">
+                            <div key={`${entry.origin}:${entry.id}`} className="da-fqp-item-row">
                                 <div className="da-fqp-item-row__left">
                                     <SwitchControl
                                         value={Boolean(rule?.enabled)}
                                         onChange={(val) =>
-                                            activeActPreset &&
-                                            state.updateActivationRule(
-                                                activeActPreset,
-                                                'characterRules',
-                                                c.id,
-                                                { enabled: val }
-                                            )
+                                            state.updateSessionMaterialRule('character', entry.id, {
+                                                enabled: val,
+                                                triggerMode,
+                                            })
                                         }
                                     />
                                     <span
@@ -230,25 +137,24 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                                     >
                                         {displayName}
                                     </span>
+                                    {entry.origin === 'override' && (
+                                        <BadgeView variant="info" text="已改" />
+                                    )}
+                                    {entry.origin === 'session' && (
+                                        <BadgeView variant="primary" text="独占" />
+                                    )}
                                 </div>
                                 <div className="da-fqp-item-row__right">
                                     <SegmentedControlView
-                                        value={rule?.triggerMode || 'keyword'}
+                                        value={triggerMode}
                                         options={[
                                             { label: '关键词', value: 'keyword' },
                                             { label: '常驻', value: 'always' },
                                         ]}
                                         onChange={(val) =>
-                                            activeActPreset &&
-                                            state.updateActivationRule(
-                                                activeActPreset,
-                                                'characterRules',
-                                                c.id,
-                                                {
-                                                    triggerMode:
-                                                        val as ActivationTriggerMode,
-                                                }
-                                            )
+                                            state.updateSessionMaterialRule('character', entry.id, {
+                                                triggerMode: val as ActivationTriggerMode,
+                                            })
                                         }
                                     />
                                 </div>
@@ -258,27 +164,30 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                 )}
             </QuickSection>
 
-            <QuickSection title={`通用服装启用列表 (${universalOutfits.length})`}>
-                {universalOutfits.length === 0 ? (
-                    <div className="da-fqp-empty">暂无独立通用服装</div>
+            <QuickSection
+                title={`${includeBoundOutfits ? '通用服装' : '全部服装'}启用列表 (${visibleOutfits.length})`}
+            >
+                {visibleOutfits.length === 0 ? (
+                    <div className="da-fqp-empty">
+                        {resolved.outfits.length === 0 ? '暂无服装档案' : '暂无独立通用服装'}
+                    </div>
                 ) : (
-                    universalOutfits.map((o) => {
-                        const data = normalizeOutfitData(o.data);
-                        const displayName = data.name || o.name;
-                        const rule = actData.outfitRules?.[o.id];
+                    visibleOutfits.map((entry) => {
+                        const data = normalizeOutfitData(entry.item.data);
+                        const displayName = data.name || entry.item.name;
+                        const rule = entry.rule;
+                        const triggerMode: ActivationTriggerMode =
+                            rule?.triggerMode === 'always' ? 'always' : 'keyword';
                         return (
-                            <div key={o.id} className="da-fqp-item-row">
+                            <div key={`${entry.origin}:${entry.id}`} className="da-fqp-item-row">
                                 <div className="da-fqp-item-row__left">
                                     <SwitchControl
                                         value={Boolean(rule?.enabled)}
                                         onChange={(val) =>
-                                            activeActPreset &&
-                                            state.updateActivationRule(
-                                                activeActPreset,
-                                                'outfitRules',
-                                                o.id,
-                                                { enabled: val }
-                                            )
+                                            state.updateSessionMaterialRule('outfit', entry.id, {
+                                                enabled: val,
+                                                triggerMode,
+                                            })
                                         }
                                     />
                                     <span
@@ -287,25 +196,24 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                                     >
                                         {displayName}
                                     </span>
+                                    {entry.origin === 'override' && (
+                                        <BadgeView variant="info" text="已改" />
+                                    )}
+                                    {entry.origin === 'session' && (
+                                        <BadgeView variant="primary" text="独占" />
+                                    )}
                                 </div>
                                 <div className="da-fqp-item-row__right">
                                     <SegmentedControlView
-                                        value={rule?.triggerMode || 'keyword'}
+                                        value={triggerMode}
                                         options={[
                                             { label: '关键词', value: 'keyword' },
                                             { label: '常驻', value: 'always' },
                                         ]}
                                         onChange={(val) =>
-                                            activeActPreset &&
-                                            state.updateActivationRule(
-                                                activeActPreset,
-                                                'outfitRules',
-                                                o.id,
-                                                {
-                                                    triggerMode:
-                                                        val as ActivationTriggerMode,
-                                                }
-                                            )
+                                            state.updateSessionMaterialRule('outfit', entry.id, {
+                                                triggerMode: val as ActivationTriggerMode,
+                                            })
                                         }
                                     />
                                 </div>

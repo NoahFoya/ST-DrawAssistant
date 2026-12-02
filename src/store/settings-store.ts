@@ -21,8 +21,9 @@ import type {
     PresetCategory,
     PresetItem,
     PresetSettings,
+    CharacterPresetData,
+    OutfitPresetData,
     MaterialLibraryConfig,
-    MaterialItemActivationRule,
     ActivationTriggerMode,
     ThinkingDisplayMode,
     ImageDisplayMode,
@@ -38,6 +39,7 @@ import type {
 import { SettingsRepository, type SettingsSignals } from './settings-repository';
 import { PresetRepository } from './preset-repository';
 import { PresetLifecycle, ALL_OFFICIAL_SYNC_CATEGORIES } from './preset-lifecycle';
+import { SessionMaterialStore } from './session-material-store';
 import type { LoadStaticPresetsOptions } from './static-preset-loader';
 export type { SettingsSignals };
 export { ALL_OFFICIAL_SYNC_CATEGORIES };
@@ -138,7 +140,6 @@ export interface ResetPartialOptions {
     readonly themePresets?: boolean;
     readonly characterPresets?: boolean;
     readonly outfitPresets?: boolean;
-    readonly materialActivationPresets?: boolean;
     readonly materialExtractionPresets?: boolean;
     readonly materialFormatPresets?: boolean;
     readonly promptStoryPresets?: boolean;
@@ -154,11 +155,11 @@ export interface ResetPartialOptions {
 /** 保存预设附加控制项 */
 export interface SavePresetOptions {
     /**
-     * 针对角色或服装预设：是否将其同步开启于当前激活的「启用预设」中。
-     * 缺省行为：新建素材默认自动加入当前启用预设（`true`），修改既有素材保持原启用状态不变（`false`）。
+     * 针对角色或服装预设：是否将其同步开启于当前聊天会话中。
+     * 缺省行为：新建素材默认自动加入当前会话（`true`），修改既有素材保持原会话状态不变（`false`）。
      */
     readonly autoActivateMaterial?: boolean;
-    /** 自动加入启用预设时的初始触发模式（默认 `'keyword'`） */
+    /** 自动加入当前会话时的初始触发模式（默认 `'keyword'`） */
     readonly defaultTriggerMode?: ActivationTriggerMode;
 }
 
@@ -252,6 +253,9 @@ export class SettingsStore {
     private readonly presetRepo: PresetRepository;
     private readonly lifecycle: PresetLifecycle;
 
+    /** 当前会话级素材启用规则与动态档案隔离存储 */
+    public readonly sessionMaterials: SessionMaterialStore;
+
     /** 细粒度只读配置 Signal 切片集合 */
     public readonly signals: SettingsSignals;
 
@@ -260,7 +264,37 @@ export class SettingsStore {
             initialData,
             onSaveToHost: (syncSecrets) => this.saveToHost(syncSecrets),
         });
-        this.presetRepo = new PresetRepository(this.repository);
+        this.sessionMaterials = new SessionMaterialStore();
+        this.presetRepo = new PresetRepository(this.repository, {
+            onAutoActivateMaterial: (kind, materialId, defaultTriggerMode) => {
+                this.sessionMaterials.setRule(kind, materialId, {
+                    enabled: true,
+                    triggerMode: defaultTriggerMode,
+                });
+            },
+            onGlobalMaterialsChanged: () => {
+                const validCharIds = new Set(
+                    this.presetRepo.getPresets<CharacterPresetData>('characters').map((c) => c.id)
+                );
+                const validOutfitIds = new Set(
+                    this.presetRepo.getPresets<OutfitPresetData>('outfits').map((o) => o.id)
+                );
+                this.sessionMaterials.pruneMissingGlobalRefs(validCharIds, validOutfitIds);
+            },
+            collectExtraUsedAvatars: () => this.sessionMaterials.collectReferencedAvatarIds(),
+        });
+        this.sessionMaterials.setGlobalPort({
+            getCharacters: () => this.presetRepo.getPresets<CharacterPresetData>('characters'),
+            getOutfits: () => this.presetRepo.getPresets<OutfitPresetData>('outfits'),
+            saveGlobalCharacter: (item, autoActivate = false) =>
+                this.presetRepo.savePreset('characters', item, undefined, {
+                    autoActivateMaterial: autoActivate,
+                }),
+            saveGlobalOutfit: (item, autoActivate = false) =>
+                this.presetRepo.savePreset('outfits', item, undefined, {
+                    autoActivateMaterial: autoActivate,
+                }),
+        });
         this.lifecycle = new PresetLifecycle(this.repository, this.presetRepo);
         this.signals = this.repository.signals;
     }
@@ -342,20 +376,6 @@ export class SettingsStore {
         this.presetRepo.savePreset<T>(category, item, providerType, options);
     }
 
-    public setMaterialActivationRule(
-        kind: 'character' | 'outfit',
-        materialPresetId: string,
-        rule: MaterialItemActivationRule,
-        activationPresetId?: string
-    ): boolean {
-        return this.presetRepo.setMaterialActivationRule(
-            kind,
-            materialPresetId,
-            rule,
-            activationPresetId
-        );
-    }
-
     public deletePreset(category: PresetCategory, id: string, providerType?: string): boolean {
         return this.presetRepo.deletePreset(category, id, providerType);
     }
@@ -426,7 +446,6 @@ export class SettingsStore {
             themePresets: true,
             characterPresets: true,
             outfitPresets: true,
-            materialActivationPresets: true,
             materialExtractionPresets: true,
             materialFormatPresets: true,
             promptStoryPresets: true,
@@ -441,6 +460,9 @@ export class SettingsStore {
 
 /** 全局默认单例配置中心 */
 export const settingsStore = new SettingsStore();
+
+/** 全局默认单例会话素材状态仓库 */
+export const sessionMaterialStore = settingsStore.sessionMaterials;
 
 // 向 util 运行时入口注册默认提供方配置端口，避免 provider 层静态依赖 store 层
 registerDefaultProviderRuntime(settingsStore);

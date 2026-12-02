@@ -3,7 +3,7 @@
  *
  * @remarks
  * 负责细粒度勾选并恢复出厂初始设置：
- * 1. 双层分类架构：划分为「核心配置与预设（12项）」与「本地数据与缓存（2项高危）」两大卡片；
+ * 1. 双层分类架构：划分为「核心配置与预设（11项）」与「本地数据与缓存（2项高危）」两大卡片；
  * 2. 复合选项映射：将四大提示词通道整合为复合项、提取与格式规则整合为复合项，并在执行时完整展开；
  * 3. 预设快捷操作：提供「全选 (不含本地数据)」、「仅预设配置」、「仅基础设置」、「清空选择」快捷动作；
  * 4. 键盘与栈管理：接入 OverlayStack 栈式管理，支持 Esc 键快捷取消与遮罩点击关闭。
@@ -38,7 +38,6 @@ export type ResetOptionKey =
     // 素材库档案与规则
     | 'characterPresets'
     | 'outfitPresets'
-    | 'materialActivationPresets'
     | 'materialExtractionAndFormat'
     // 本地持久化数据与缓存 (谨慎操作)
     | 'resetLocalLexicon'
@@ -121,12 +120,6 @@ const RESET_GROUPS: ResetGroupDef[] = [
                 key: 'outfitPresets',
                 label: '服装档案库',
                 desc: '本地示例服装档案、基础特征与各部位标签模板',
-                defaultChecked: true,
-            },
-            {
-                key: 'materialActivationPresets',
-                label: '素材启用预设',
-                desc: '素材激活预设、触发模式及判定规则',
                 defaultChecked: true,
             },
             {
@@ -273,7 +266,6 @@ export function openResetFactoryModal(options: ResetFactoryModalOptions = {}): D
                 'promptChannels',
                 'characterPresets',
                 'outfitPresets',
-                'materialActivationPresets',
                 'materialExtractionAndFormat',
             ];
             for (const key of stateMap.keys()) {
@@ -454,7 +446,6 @@ export function openResetFactoryModal(options: ResetFactoryModalOptions = {}): D
             promptMaterialPresets: isPromptChannels,
             characterPresets: stateMap.get('characterPresets') ?? false,
             outfitPresets: stateMap.get('outfitPresets') ?? false,
-            materialActivationPresets: stateMap.get('materialActivationPresets') ?? false,
             materialExtractionPresets: isExtractionAndFormat,
             materialFormatPresets: isExtractionAndFormat,
             resetLocalLexicon: stateMap.get('resetLocalLexicon') ?? false,

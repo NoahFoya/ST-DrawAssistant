@@ -15,5 +15,6 @@ export * from './local-lexicon-storage';
 export * from './settings-repository';
 export * from './preset-repository';
 export * from './preset-lifecycle';
+export * from './session-material-store';
 export * from './settings-store';
 

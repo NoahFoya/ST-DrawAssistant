@@ -4,13 +4,14 @@
 
 import { signal } from '@preact/signals';
 import type {
+    ActivationTriggerMode,
     CharacterPresetData,
     OutfitPresetData,
     MaterialLibraryConfig,
-    MaterialActivationPresetData,
     MaterialExtractionPresetData,
     MaterialFormatPresetData,
     MaterialMacroRule,
+    SessionMaterialState,
 } from '@types';
 import type { Disposable } from '../types';
 import type { PresetActionType } from '../composite';
@@ -29,7 +30,7 @@ import {
     validatePresetPayloadForCategory,
 } from '../../domain';
 import { presetTransferService } from '../../pipeline/preset-transfer-service';
-import { settingsStore } from '../../store/settings-store';
+import { sessionMaterialStore, settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
 import {
     createBlobObjectUrl,
@@ -86,76 +87,17 @@ FEET: |[exposed]barefoot, slender_ankles, toes|[nude]barefoot, slender_ankles, t
 GENITALS: |[nude]pussy, trimmed_pubic_hair
 </character>`;
 
-export function createEmptyActivationTemplate(): MaterialActivationPresetData {
-    const charRules: MaterialActivationPresetData['characterRules'] = {};
-    for (const c of settingsStore.getPresets<CharacterPresetData>('characters')) {
-        charRules[c.id] = { enabled: true, triggerMode: 'keyword' };
-    }
-    const outfitRules: MaterialActivationPresetData['outfitRules'] = {};
-    for (const o of settingsStore.getPresets<OutfitPresetData>('outfits')) {
-        outfitRules[o.id] = { enabled: true, triggerMode: 'keyword' };
-    }
-    return {
-        boundCardNames: [],
-        scanDepth: 2,
-        includeBoundOutfits: true,
-        characterRules: charRules,
-        outfitRules,
-    };
-}
-
-/** 将逗号或换行分隔的角色卡名称文本解析为大小写不敏感去重数组 */
-export function parseBoundCardNamesInput(raw: string): string[] {
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (const token of raw.split(/[,，\r\n]/)) {
-        const clean = token.trim();
-        if (!clean) continue;
-        const key = clean.toLowerCase();
-        if (!seen.has(key)) {
-            seen.add(key);
-            result.push(clean);
-        }
-    }
-    return result;
-}
-
-/** 拆分已关联的角色卡列表为首卡、其余附加卡与规范化全量清单 */
-export function splitBoundCardNames(boundCardNames?: readonly string[]): {
-    primaryCard: string;
-    extraCards: string[];
-    allCards: string[];
-} {
-    const allCards = (boundCardNames || []).map((n) => (n || '').trim()).filter(Boolean);
-    return {
-        primaryCard: allCards[0] || '',
-        extraCards: allCards.slice(1),
-        allCards,
-    };
-}
-
-/** 根据单选控件提交值更新关联角色卡清单（留空时整体解绑，选中时保留其余附加卡并去重） */
-export function applyPrimaryBoundCardSelection(
-    selectedCard: string,
-    extraCards: readonly string[]
-): string[] {
-    const trimmed = selectedCard.trim();
-    if (!trimmed) {
-        return [];
-    }
-    const lower = trimmed.toLowerCase();
-    return [trimmed, ...extraCards.filter((n) => n.toLowerCase() !== lower)];
-}
-
 export class MaterialsState implements Disposable {
     public readonly subTab = signal<MaterialsSubTab>('characters');
     public readonly charController: PresetController<CharacterPresetData>;
     public readonly outfitController: PresetController<OutfitPresetData>;
-    public readonly activationController: PresetController<MaterialActivationPresetData>;
     public readonly extractionController: PresetController<MaterialExtractionPresetData>;
     public readonly formatController: PresetController<MaterialFormatPresetData>;
     public readonly materialConfigSignal = signal<MaterialLibraryConfig>(
         settingsStore.get('materialConfig')
+    );
+    public readonly sessionMaterialSignal = signal<SessionMaterialState>(
+        sessionMaterialStore.getState()
     );
     public readonly sandboxText = signal<string>(DEFAULT_SANDBOX_SAMPLE);
 
@@ -179,6 +121,7 @@ export class MaterialsState implements Disposable {
     private readonly avatarObjectUrls = new Map<string, string>();
     private readonly pendingAvatarLoads = new Set<string>();
     private unlistenSettings: (() => void) | null = null;
+    private unlistenSessionMaterials: (() => void) | null = null;
 
     public constructor() {
         this.charController = new PresetController<CharacterPresetData>({
@@ -233,36 +176,6 @@ export class MaterialsState implements Disposable {
             evaluateDirtyFields: evaluatePresetDataDirty,
             onPresetApplied: () => {
                 this.syncVisibleAvatars();
-                void promptInjector.scheduleSyncToHost();
-            },
-        });
-
-        this.activationController = new PresetController<MaterialActivationPresetData>({
-            category: 'material_activations',
-            idPrefix: 'mat_act_',
-            promptMessageForNew: '请输入新启用预设名称:',
-            defaultNewName: '新素材启用预设',
-            promptMessageForSaveAs: '请输入启用预设另存名称:',
-            promptMessageForRename: '请输入新启用预设名称:',
-            defaultImportName: '导入素材启用预设',
-            exportFilenamePrefix: 'st-draw-material-activation-',
-            minRemainingOnDelete: 1,
-            showToast: true,
-            defaultTemplate: createEmptyActivationTemplate,
-            getActiveId: () =>
-                settingsStore.get('materialConfig')?.activeActivationPresetId || '',
-            setActiveId: (id) => {
-                const cur = settingsStore.get('materialConfig');
-                const next: MaterialLibraryConfig = {
-                    ...cur,
-                    activeActivationPresetId: id,
-                };
-                settingsStore.set('materialConfig', next);
-                this.materialConfigSignal.value = next;
-            },
-            evaluateDirtyFields: evaluatePresetDataDirty,
-            onPresetApplied: () => {
-                this.materialConfigSignal.value = { ...settingsStore.get('materialConfig') };
                 void promptInjector.scheduleSyncToHost();
             },
         });
@@ -401,7 +314,6 @@ export class MaterialsState implements Disposable {
                 for (const ctrl of [
                     this.charController,
                     this.outfitController,
-                    this.activationController,
                     this.extractionController,
                     this.formatController,
                 ]) {
@@ -415,13 +327,11 @@ export class MaterialsState implements Disposable {
                     string,
                     | typeof this.charController
                     | typeof this.outfitController
-                    | typeof this.activationController
                     | typeof this.extractionController
                     | typeof this.formatController
                 > = {
                     'presets.characters': this.charController,
                     'presets.outfits': this.outfitController,
-                    'presets.material_activations': this.activationController,
                     'presets.material_extractions': this.extractionController,
                     'presets.material_formats': this.formatController,
                 };
@@ -439,6 +349,12 @@ export class MaterialsState implements Disposable {
             }
         });
 
+        this.unlistenSessionMaterials = eventBus.on('session-materials:updated', () => {
+            if (this.disposed) return;
+            this.sessionMaterialSignal.value = sessionMaterialStore.getState();
+            this.syncVisibleAvatars();
+        });
+
         this.syncVisibleAvatars();
     }
 
@@ -447,7 +363,6 @@ export class MaterialsState implements Disposable {
         for (const ctrl of [
             this.charController,
             this.outfitController,
-            this.activationController,
             this.extractionController,
             this.formatController,
         ]) {
@@ -456,6 +371,7 @@ export class MaterialsState implements Disposable {
             }
         }
         this.materialConfigSignal.value = settingsStore.get('materialConfig');
+        this.sessionMaterialSignal.value = sessionMaterialStore.getState();
         this.syncVisibleAvatars();
     }
 
@@ -463,7 +379,6 @@ export class MaterialsState implements Disposable {
         return (
             this.charController.isDirty.value ||
             this.outfitController.isDirty.value ||
-            this.activationController.isDirty.value ||
             this.extractionController.isDirty.value ||
             this.formatController.isDirty.value
         );
@@ -473,7 +388,6 @@ export class MaterialsState implements Disposable {
         const controllers = [
             this.charController,
             this.outfitController,
-            this.activationController,
             this.extractionController,
             this.formatController,
         ];
@@ -510,7 +424,6 @@ export class MaterialsState implements Disposable {
             this.releaseAvatarIfUnused(unsavedOutfitAvatar);
         }
 
-        this.activationController.discardDraft();
         this.extractionController.discardDraft();
         this.formatController.discardDraft();
     }
@@ -520,12 +433,15 @@ export class MaterialsState implements Disposable {
         this.disposed = true;
         this.charController.dispose();
         this.outfitController.dispose();
-        this.activationController.dispose();
         this.extractionController.dispose();
         this.formatController.dispose();
         if (this.unlistenSettings) {
             this.unlistenSettings();
             this.unlistenSettings = null;
+        }
+        if (this.unlistenSessionMaterials) {
+            this.unlistenSessionMaterials();
+            this.unlistenSessionMaterials = null;
         }
         for (const url of this.avatarObjectUrls.values()) {
             revokeBlobObjectUrl(url);
@@ -549,6 +465,9 @@ export class MaterialsState implements Disposable {
         for (const o of this.outfitController.presets.value) {
             if (o.data?.avatarId) ids.add(o.data.avatarId);
         }
+        for (const sessionAvatarId of sessionMaterialStore.collectReferencedAvatarIds()) {
+            ids.add(sessionAvatarId);
+        }
 
         for (const id of ids) {
             this.ensureAvatarLoaded(id);
@@ -562,10 +481,11 @@ export class MaterialsState implements Disposable {
         const inOutfitPresets = settingsStore
             .getPresets<OutfitPresetData>('outfits')
             .some((p) => p.data?.avatarId === cleanId);
+        const inSession = sessionMaterialStore.collectReferencedAvatarIds().has(cleanId);
         const inDrafts =
             this.charController.draftConfig.value?.avatarId === cleanId ||
             this.outfitController.draftConfig.value?.avatarId === cleanId;
-        return inCharPresets || inOutfitPresets || inDrafts;
+        return inCharPresets || inOutfitPresets || inSession || inDrafts;
     }
 
     public ensureAvatarLoaded(avatarId: string): void {
@@ -660,50 +580,92 @@ export class MaterialsState implements Disposable {
         return candidate;
     }
 
-    private syncActivationRuleSnapshot(
+    public updateSessionMaterialConfig(patch: {
+        scanDepth?: number;
+        includeBoundOutfits?: boolean;
+    }): void {
+        sessionMaterialStore.updateConfig(patch);
+        void promptInjector.scheduleSyncToHost();
+    }
+
+    public updateSessionMaterialRule(
         kind: 'character' | 'outfit',
         materialId: string,
-        mode: 'add' | 'remove'
+        patch: { enabled?: boolean; triggerMode?: ActivationTriggerMode }
     ): void {
-        if (!materialId || !this.activationController) return;
-        if (!this.activationController.isDirty.value) {
-            this.activationController.reloadFromStore();
-            return;
+        sessionMaterialStore.setRule(kind, materialId, patch);
+        void promptInjector.scheduleSyncToHost();
+    }
+
+    public pullGlobalMaterialToSession(kind: 'character' | 'outfit', globalId: string): void {
+        if (sessionMaterialStore.pullGlobalToSession(kind, globalId)) {
+            void promptInjector.scheduleSyncToHost();
+            Toast.show('已从全局素材库同步最新基线到当前会话', { level: 'success' });
         }
-        const ruleGroup = kind === 'character' ? 'characterRules' : 'outfitRules';
-        const patchRulesMap = (
-            snap: MaterialActivationPresetData
-        ): MaterialActivationPresetData => {
-            const nextMap = { ...(snap[ruleGroup] || {}) };
-            if (mode === 'add') {
-                if (!nextMap[materialId]) {
-                    nextMap[materialId] = { enabled: true, triggerMode: 'keyword' };
-                }
-            } else {
-                delete nextMap[materialId];
-            }
-            return { ...snap, [ruleGroup]: nextMap };
-        };
-        this.activationController.baselineSnapshot.value = patchRulesMap(
-            this.activationController.baselineSnapshot.value
-        );
-        this.activationController.draftConfig.value = patchRulesMap(
-            this.activationController.draftConfig.value
+    }
+
+    public pushSessionMaterialToGlobal(
+        kind: 'character' | 'outfit',
+        sessionId: string,
+        mode: 'overwrite' | 'save_as_new' = 'overwrite'
+    ): void {
+        const res = sessionMaterialStore.pushSessionToGlobal(kind, sessionId, { mode });
+        if (!res) return;
+        if (!this.charController.isDirty.value) this.charController.reloadFromStore();
+        if (!this.outfitController.isDirty.value) this.outfitController.reloadFromStore();
+        void promptInjector.scheduleSyncToHost();
+        Toast.show(
+            res.mode === 'updated'
+                ? `已将「${res.name}」会话修改同步写回全局库`
+                : `已将「${res.name}」另存并纳入全局素材库`,
+            { level: 'success' }
         );
     }
 
+    public async deleteSessionOnlyMaterial(
+        kind: 'character' | 'outfit',
+        sessionId: string
+    ): Promise<void> {
+        const cur = sessionMaterialStore.getState();
+        const entry =
+            kind === 'character'
+                ? cur.sessionCharacters[sessionId]
+                : cur.sessionOutfits[sessionId];
+        if (!entry) return;
+        const confirmed = await ConfirmDialog.confirm({
+            title: '移除会话独占档案',
+            message: `确定从当前会话移除「${entry.name || sessionId}」吗？该档案尚未收入全局素材库，移除后仅影响当前聊天。`,
+            confirmText: '移除',
+            isDanger: true,
+        });
+        if (!confirmed || this.disposed) return;
+
+        const removedAvatarId = entry.data?.avatarId || '';
+        if (sessionMaterialStore.deleteSessionMaterial(kind, sessionId)) {
+            if (removedAvatarId) {
+                this.releaseAvatarIfUnused(removedAvatarId);
+            }
+            void promptInjector.scheduleSyncToHost();
+            Toast.show('已从当前会话移除该档案', { level: 'info' });
+        }
+    }
+
+    public syncAllGlobalsToCurrentSession(options?: {
+        enableMissing?: boolean;
+        refreshOverrides?: boolean;
+    }): void {
+        const res = sessionMaterialStore.syncAllGlobalsToSession(options);
+        void promptInjector.scheduleSyncToHost();
+        const notice = formatSessionSyncResultToast(res);
+        Toast.show(notice.message, { level: notice.level });
+    }
+
     public async handleMaterialToolbarAction(
-        kind: 'character' | 'outfit' | 'activation',
+        kind: 'character' | 'outfit',
         action: PresetActionType,
         targetId?: string,
         onExportPayload?: (payload: Record<string, unknown>, filename: string) => void
     ): Promise<boolean> {
-        if (kind === 'activation') {
-            const ok = await this.activationController.handleAction(action, targetId);
-            this.materialConfigSignal.value = { ...settingsStore.get('materialConfig') };
-            void promptInjector.scheduleSyncToHost();
-            return ok;
-        }
 
         const ctrl = kind === 'character' ? this.charController : this.outfitController;
 
@@ -806,7 +768,6 @@ export class MaterialsState implements Disposable {
                     });
                 }
                 ctrl.applyActivePreset(newId);
-                this.syncActivationRuleSnapshot(kind, newId, 'add');
                 Toast.show(`已另存预设: ${cleanName}`, { level: 'success' });
                 return true;
             } catch (err: unknown) {
@@ -869,10 +830,6 @@ export class MaterialsState implements Disposable {
                 this.releaseAvatarIfUnused(unsavedAvatar);
             }
             ctrl.reloadFromStore();
-            const created = ctrl.currentPreset.value;
-            if (created) {
-                this.syncActivationRuleSnapshot(kind, created.id, 'add');
-            }
             return true;
         }
 
@@ -926,15 +883,11 @@ export class MaterialsState implements Disposable {
             const targetPreset = targetId
                 ? ctrl.fetchPresetsList().find((p) => p.id === targetId) ?? cur
                 : cur;
-            const deletedId = targetPreset?.id || '';
             const deletedAvatar = targetPreset?.data?.avatarId || '';
             const ok = await ctrl.handleAction('delete', targetId);
             if (!ok) return false;
             if (deletedAvatar) {
                 this.releaseAvatarIfUnused(deletedAvatar);
-            }
-            if (deletedId) {
-                this.syncActivationRuleSnapshot(kind, deletedId, 'remove');
             }
             void promptInjector.scheduleSyncToHost();
             return true;
@@ -1062,23 +1015,15 @@ export class MaterialsState implements Disposable {
         if (resolvedAvatarId) {
             this.ensureAvatarLoaded(resolvedAvatarId);
         }
-        this.syncActivationRuleSnapshot(kind, newId, 'add');
         void promptInjector.scheduleSyncToHost();
         Toast.show(`已成功导入预设: ${finalName}`, { level: 'success' });
     }
 
     public async handleMaterialImportFiles(
-        kind: 'character' | 'outfit' | 'activation',
+        kind: 'character' | 'outfit',
         files: File[]
     ): Promise<void> {
         if (this.disposed || files.length === 0) return;
-
-        if (kind === 'activation') {
-            await this.activationController.handleImportFiles(files);
-            this.materialConfigSignal.value = { ...settingsStore.get('materialConfig') };
-            void promptInjector.scheduleSyncToHost();
-            return;
-        }
 
         if (files.length === 1) {
             try {
@@ -1181,7 +1126,6 @@ export class MaterialsState implements Disposable {
                         updatedAt: Date.now(),
                     });
                 }
-                this.syncActivationRuleSnapshot(kind, newId, 'add');
                 lastAvatarId = resolvedAvatarId;
                 return { id: newId, name: finalName };
             },
@@ -1204,4 +1148,18 @@ export class MaterialsState implements Disposable {
             [kind === 'character' ? 'characterMacros' : 'outfitMacros']: rules,
         });
     }
+}
+
+/** 格式化「同步全局新增到当前会话」结果提示文案（供素材面板与悬浮球快捷面板复用） */
+export function formatSessionSyncResultToast(res: {
+    readonly addedRules: number;
+    readonly refreshedOverrides: number;
+}): { readonly message: string; readonly level: 'info' | 'success' } {
+    if (res.addedRules === 0 && res.refreshedOverrides === 0) {
+        return { message: '当前会话已与全局素材库保持一致', level: 'info' };
+    }
+    const parts: string[] = [];
+    if (res.addedRules > 0) parts.push(`补充启用 ${res.addedRules} 项全局素材`);
+    if (res.refreshedOverrides > 0) parts.push(`刷新 ${res.refreshedOverrides} 项全局基线`);
+    return { message: `双向同步完成：${parts.join('，')}`, level: 'success' };
 }

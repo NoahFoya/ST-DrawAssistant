@@ -609,7 +609,7 @@ const PROMPTS_GUIDE_CONTENT: GuidePageContent = {
 const MATERIALS_GUIDE_CONTENT: GuidePageContent = {
     kicker: 'ST-DrawAssistant 使用引导 · 素材建档与宏引导',
     title: '角色与服装分层建档：用简写宏省字数，还能从对话自动收录',
-    subtitle: '长期保持多角色外貌和穿搭稳定不串角，并支持关联酒馆角色卡自动切方案',
+    subtitle: '长期保持多角色外貌和穿搭稳定不串角，按当前聊天独立隔离启用并支持双向同步',
     cardLayout: 'grid',
     targetTabId: 'materials',
     targetLabel: '前往「素材管理」',
@@ -621,8 +621,8 @@ const MATERIALS_GUIDE_CONTENT: GuidePageContent = {
         },
         {
             step: '步骤 02',
-            title: '配启用方案与绑角色卡',
-            desc: '设常驻或关键词触发，并可「关联酒馆角色卡」实现切换聊天卡自动切换阵容',
+            title: '按聊天配启用与双向同步',
+            desc: '在「启用设置」按当前会话独立开启常驻或关键词触发，并随时与全局素材库双向同步',
         },
         {
             step: '步骤 03',
@@ -647,13 +647,13 @@ const MATERIALS_GUIDE_CONTENT: GuidePageContent = {
             ],
         },
         {
-            title: '启用方案、角色卡绑定与「解析设置」',
+            title: '会话启用、双向同步与「解析设置」',
             badge: '效率联动',
             badgeMuted: true,
             bullets: [
                 {
-                    lead: '启用方案与酒馆角色卡联动',
-                    body: '在「素材管理 → 启用设置」为每个角色/服装选中「常驻」或「关键词」，并将这套方案「关联酒馆角色卡」同时开启「随角色卡自动切换预设」，进入对应人物对话即刻切换专属名单。',
+                    lead: '当前会话启用与全局双向同步',
+                    body: '在「素材管理 → 启用设置」为每个角色/服装选中「常驻」或「关键词」，规则与会话修订自动跟随当前酒馆聊天隔离保存，并可随时写回全局库或从全局库补充新增。',
                 },
                 {
                     lead: '开启「解析设置」自动弹窗收录',
@@ -773,7 +773,7 @@ const TOOLS_GUIDE_CONTENT: GuidePageContent = {
         {
             step: '步骤 01',
             title: '进「预设管理」统一总览',
-            desc: '一处浏览全部 13 类本地预设与内置模板库，点「前往编辑」直达目标位置编辑',
+            desc: '一处浏览全部 12 类本地预设与内置模板库，点「前往编辑」直达目标位置编辑',
         },
         {
             step: '步骤 02',
@@ -794,8 +794,8 @@ const TOOLS_GUIDE_CONTENT: GuidePageContent = {
             badge: '统一总览',
             bullets: [
                 {
-                    lead: '本地预设总览（13 类全收录）',
-                    body: '把分散在各服务端、提示词、素材管理与主题设置里的全部 13 类本地预设汇总到同一列表，当前哪套生效一眼看清，点击右侧「前往编辑」直达对应页面或编辑区，更多操作收拢在行末「···」菜单中。',
+                    lead: '本地预设总览（12 类全收录）',
+                    body: '把分散在各服务端、提示词、素材管理与主题设置里的全部 12 类本地预设汇总到同一列表，当前哪套生效一眼看清，点击右侧「前往编辑」直达对应页面或编辑区，更多操作收拢在行末「···」菜单中。',
                 },
                 {
                     lead: '内置预设库一键载入与卸载',

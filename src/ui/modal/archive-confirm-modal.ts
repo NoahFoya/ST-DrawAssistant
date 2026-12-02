@@ -635,7 +635,7 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
     autoActivateCheckbox.checked = true;
 
     const autoActivateText = document.createElement('span');
-    autoActivateText.textContent = '导入后自动在当前启用预设中开启（关键词触发）';
+    autoActivateText.textContent = '导入后自动在当前会话中启用（关键词触发）';
     autoActivateLabel.appendChild(autoActivateCheckbox);
     autoActivateLabel.appendChild(autoActivateText);
     footerLeft.appendChild(autoActivateLabel);

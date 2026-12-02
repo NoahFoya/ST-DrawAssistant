@@ -5,7 +5,7 @@
  * 负责将「故事插画」、「素材创作」、「词汇指导」、「素材注入」四类提示词预设动态计算，
  * 按 `(position, depth, role)` 聚合段落并按 `order` 升序拼接，通过宿主
  * `SillyTavern.getContext().setExtensionPrompt` 写入生成上下文：
- * 1. 素材单层列表渲染：根据当前启用预设与「变量与宏管理」预设单层行模板生成
+ * 1. 素材单层列表渲染：根据当前会话启用设置与「变量与宏管理」预设单层行模板生成
  *    `{{角色启用列表}}` 与 `{{服装启用列表}}`；
  * 2. 空素材隐藏与注释剥离：投递前剥离 `{{//...}}` 酒馆注释；素材注入通道开启「无有效素材时，跳过素材注入」且未激活有效角色与服装时整组跳过，局部列表为空时自动裁剪对称 XML 子容器；
  * 3. 失效注入项自动清理：追踪已注册的 `st_da_inj_*` 键集合，当预设关闭或条目深度变更时自动清空旧项。
@@ -19,16 +19,18 @@ import type {
     PromptChannelPresetData,
     CharacterPresetData,
     OutfitPresetData,
-    MaterialActivationPresetData,
     MaterialFormatConfig,
     MaterialMacroRule,
     PresetItem,
+    SessionMaterialState,
 } from '@types';
 import {
     settingsStore,
+    sessionMaterialStore,
+    resolveEffectiveSessionMaterials,
     type SettingsStore,
     type DrawAssistantSettings,
-} from '../store/settings-store';
+} from '../store';
 import {
     CHARACTER_PART_DEFS,
     OUTFIT_PART_DEFS,
@@ -51,7 +53,7 @@ import {
     stripThinkingAndComments,
     type StripThinkingOptions,
 } from '../domain';
-import { getHostContext } from '../host';
+import { getHostActiveChatId, getHostContext } from '../host';
 import { logger } from '../util/logger';
 import { isPlainObject } from '../util/object-safety';
 
@@ -59,68 +61,6 @@ export { matchKeywordToken };
 
 /** 宿主扩展提示词注入键名前缀 */
 const PROMPT_EXTENSION_KEY_PREFIX = 'st_da_inj_';
-
-/** 宿主聊天上下文中用于识别当前角色卡的最小字段 */
-export interface HostCardContextLike {
-    readonly name2?: string;
-    readonly characterId?: string | number;
-    readonly characters?: Array<{ name?: string } | undefined>;
-    readonly groupId?: string;
-    readonly groups?: Array<{ id?: string; name?: string } | undefined>;
-}
-
-/**
- * 统一收集当前活跃角色卡候选名称列表（涵盖单聊角色卡名、群聊名与 name2，去重）。
- */
-function resolveHostCardCandidates(
-    hostContext?: HostCardContextLike,
-    explicitCardKey?: string | readonly string[]
-): string[] {
-    const rawList: string[] = [];
-    if (explicitCardKey !== undefined) {
-        if (Array.isArray(explicitCardKey)) {
-            rawList.push(...explicitCardKey);
-        } else if (typeof explicitCardKey === 'string') {
-            rawList.push(explicitCardKey);
-        }
-    } else if (hostContext) {
-        const charId = hostContext.characterId;
-        const idx =
-            typeof charId === 'number'
-                ? charId
-                : typeof charId === 'string'
-                  ? parseInt(charId, 10)
-                  : NaN;
-        if (!Number.isNaN(idx) && Array.isArray(hostContext.characters)) {
-            const cardName = hostContext.characters[idx]?.name;
-            if (typeof cardName === 'string' && cardName.trim()) {
-                rawList.push(cardName);
-            }
-        }
-        if (hostContext.groupId && Array.isArray(hostContext.groups)) {
-            const groupName = hostContext.groups.find((g) => g?.id === hostContext.groupId)?.name;
-            if (typeof groupName === 'string' && groupName.trim()) {
-                rawList.push(groupName);
-            }
-        }
-        if (typeof hostContext.name2 === 'string' && hostContext.name2.trim()) {
-            rawList.push(hostContext.name2);
-        }
-    }
-
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const item of rawList) {
-        const trimmed = (item || '').trim();
-        if (!trimmed) continue;
-        const key = trimmed.toLowerCase();
-        if (!seen.has(key)) {
-            seen.add(key);
-            out.push(trimmed);
-        }
-    }
-    return out;
-}
 
 const PROMPT_CHANNEL_DEFS: ReadonlyArray<{
     readonly id: PromptChannelId;
@@ -167,8 +107,8 @@ export function renderMacroRowTemplate(
 
 /** 素材启用列表单层行渲染结果 */
 export interface MaterialRenderedListsResult {
-    /** 当前生效的启用预设 ID */
-    readonly activeActivationPresetId: string;
+    /** 当前会话标识（位于无宿主上下文环境时为空） */
+    readonly sessionChatId?: string;
     /** 角色列表文本（对应 {{角色启用列表}}） */
     readonly charactersText: string;
     /** 服装列表文本（对应 {{服装启用列表}}） */
@@ -224,10 +164,10 @@ export interface PromptComputedResult {
 export interface ComputePromptInjectionsOptions {
     /** 配置快照（缺省读取全局 settingsStore） */
     readonly settings?: DrawAssistantSettings;
+    /** 当前会话级素材状态快照（缺省读取全局 sessionMaterialStore） */
+    readonly sessionMaterials?: SessionMaterialState;
     /** 聊天消息数组（缺省读取宿主 context.chat） */
     readonly chatMessages?: Array<{ mes?: string }>;
-    /** 当前酒馆角色卡名称（缺省读取宿主 context.name2） */
-    readonly activeCardKey?: string;
     /** 是否忽略插件总开关与预设级开关（供设置页实时预览使用，单条目自身的 enabled 仍生效） */
     readonly ignoreChannelEnabled?: boolean;
     /** 仅计算指定的预设类型子集（缺省计算全部四类） */
@@ -507,79 +447,42 @@ export function renderArchiveRowTemplate(
 }
 
 /**
- * 解析当前生效的素材启用预设（支持跟随酒馆角色卡自动匹配切换）。
- */
-function resolveActiveMaterialActivationPreset(
-    settings: DrawAssistantSettings,
-    activeCardKey?: string | readonly string[]
-): PresetItem<MaterialActivationPresetData> | undefined {
-    const actList = settings.presets.material_activations || [];
-    if (actList.length === 0) {
-        return undefined;
-    }
-
-    const matCfg = settings.materialConfig;
-    const cardSet = new Set(
-        (Array.isArray(activeCardKey) ? activeCardKey : activeCardKey ? [activeCardKey] : [])
-            .map((k) => (k || '').trim().toLowerCase())
-            .filter(Boolean)
-    );
-
-    if (matCfg?.autoSwitchByCard && cardSet.size > 0) {
-        const cardMatched = actList.find((preset) => {
-            const names = preset.data?.boundCardNames;
-            return (
-                Array.isArray(names) &&
-                names.some((n) => cardSet.has((n || '').trim().toLowerCase()))
-            );
-        });
-        if (cardMatched) {
-            return cardMatched;
-        }
-    }
-
-    return (
-        actList.find((preset) => preset.id === matCfg?.activeActivationPresetId) ||
-        actList[0]
-    );
-}
-
-/**
- * 根据当前启用预设、聊天上下文与单层行模板计算角色与服装启用列表文本。
+ * 根据当前会话启用规则、全局与会话素材合并池、聊天上下文与单层行模板计算角色与服装启用列表文本。
  */
 export function computeMaterialRenderedLists(options: {
     readonly settings?: DrawAssistantSettings;
+    readonly sessionMaterials?: SessionMaterialState;
     readonly chatMessages?: Array<{ mes?: string }>;
-    readonly activeCardKey?: string;
     readonly formatOverride?: Partial<MaterialFormatConfig>;
 } = {}): MaterialRenderedListsResult {
     const hostContext = getHostContext();
     const settings = options.settings ?? settingsStore.getSettings();
+    const sessionMaterials = options.sessionMaterials ?? sessionMaterialStore.getState();
+    const sessionChatId = getHostActiveChatId();
     const chatMessages =
         options.chatMessages ??
         (hostContext?.chat as Array<{ mes?: string }> | undefined) ??
         [];
-    const cardCandidates = resolveHostCardCandidates(hostContext, options.activeCardKey);
 
-    const activeActivationPreset = resolveActiveMaterialActivationPreset(
-        settings,
-        cardCandidates
-    );
-    const actData = activeActivationPreset?.data;
+    const resolvedPool = resolveEffectiveSessionMaterials({
+        globalCharacters: settings.presets.characters || [],
+        globalOutfits: settings.presets.outfits || [],
+        sessionState: sessionMaterials,
+    });
 
-    const allCharPresets = (settings.presets.characters || [])
-        .map((p) => ({
-            id: p.id,
-            name: p.name,
-            data: normalizeCharacterData(p.data),
+    const allCharPresets = resolvedPool.characters
+        .map((entry) => ({
+            id: entry.id,
+            name: entry.item.name,
+            data: normalizeCharacterData(entry.item.data),
         }))
         .filter((p) => Boolean(p.data.name.trim()));
 
-    const allOutfitPresets = (settings.presets.outfits || [])
-        .map((p) => ({
-            id: p.id,
-            name: p.name,
-            data: normalizeOutfitData(p.data),
+    const allOutfitPresets = resolvedPool.outfits
+        .map((entry) => ({
+            id: entry.id,
+            name: entry.item.name,
+            data: normalizeOutfitData(entry.item.data),
         }))
         .filter((p) => Boolean(p.data.name.trim()));
 
@@ -607,25 +510,13 @@ export function computeMaterialRenderedLists(options: {
         .map((r) => renderMacroRowTemplate(effectiveMacroTemplate, r))
         .join('\n');
 
-    if (!actData) {
-        return {
-            activeActivationPresetId: '',
-            charactersText: '',
-            outfitsText: '',
-            characterMacrosText,
-            outfitMacrosText,
-            charactersCount: 0,
-            outfitsCount: 0,
-            matchedCharacterNames: [],
-            matchedOutfitNames: [],
-        };
-    }
-
     const scanDepth =
-        typeof actData.scanDepth === 'number' && Number.isFinite(actData.scanDepth) && actData.scanDepth >= 0
-            ? Math.floor(actData.scanDepth)
+        typeof sessionMaterials.scanDepth === 'number' &&
+        Number.isFinite(sessionMaterials.scanDepth) &&
+        sessionMaterials.scanDepth >= 0
+            ? Math.floor(sessionMaterials.scanDepth)
             : 2;
-    const includeBoundOutfits = actData.includeBoundOutfits !== false;
+    const includeBoundOutfits = sessionMaterials.includeBoundOutfits !== false;
     const rawRecentText = extractRecentChatText(chatMessages, scanDepth, settings);
     const lowerRecentText = rawRecentText.toLowerCase();
 
@@ -635,7 +526,7 @@ export function computeMaterialRenderedLists(options: {
 
     for (const charPreset of allCharPresets) {
         const charData = charPreset.data;
-        const rule = actData.characterRules?.[charPreset.id];
+        const rule = sessionMaterials.characterRules?.[charPreset.id];
         if (!rule?.enabled) {
             continue;
         }
@@ -655,30 +546,31 @@ export function computeMaterialRenderedLists(options: {
         }
     }
 
-    // 角色专属服装列表和通用服装列表不共享服装池：按预设 ID 收集所有已被角色绑定的专属服装
+    // 当开启「关联服装同生共启」时，专属服装随所属角色展开，不重复混入通用服装列表；关闭时全部服装均可独立触发
     const boundOutfitIdSet = new Set<string>();
-    for (const charPreset of allCharPresets) {
-        if (Array.isArray(charPreset.data.boundOutfitIds)) {
-            for (const rawId of charPreset.data.boundOutfitIds) {
-                const id = (rawId || '').trim();
-                if (id && allOutfitPresets.some((o) => o.id === id)) {
-                    boundOutfitIdSet.add(id);
+    if (includeBoundOutfits) {
+        for (const charPreset of allCharPresets) {
+            if (Array.isArray(charPreset.data.boundOutfitIds)) {
+                for (const rawId of charPreset.data.boundOutfitIds) {
+                    const id = (rawId || '').trim();
+                    if (id && allOutfitPresets.some((o) => o.id === id)) {
+                        boundOutfitIdSet.add(id);
+                    }
                 }
             }
         }
     }
 
-    // 通用服装启用列表：列举未被任何角色绑定的通用服装，遵从服装启用设置规则
+    // 服装启用列表：开启同生共启时仅列举未绑定的通用服装；关闭同生共启时列举全部服装
     const triggeredOutfits: OutfitPresetData[] = [];
     for (const outfitPreset of allOutfitPresets) {
-        // 排除已从属于角色的专属服装，防止混入通用服装列表造成重复
-        if (boundOutfitIdSet.has(outfitPreset.id)) {
+        if (includeBoundOutfits && boundOutfitIdSet.has(outfitPreset.id)) {
             continue;
         }
 
         const outfitData = outfitPreset.data;
 
-        const rule = actData.outfitRules?.[outfitPreset.id];
+        const rule = sessionMaterials.outfitRules?.[outfitPreset.id];
 
         if (!rule?.enabled) {
             continue;
@@ -737,7 +629,7 @@ export function computeMaterialRenderedLists(options: {
         .join('\n\n---\n\n');
 
     return {
-        activeActivationPresetId: activeActivationPreset?.id || '',
+        ...(sessionChatId ? { sessionChatId } : {}),
         charactersText,
         outfitsText,
         characterMacrosText,
@@ -913,7 +805,6 @@ export function computePromptInjections(
             buckets: [],
             matchedEntries: [],
             materialLists: {
-                activeActivationPresetId: '',
                 charactersText: '',
                 outfitsText: '',
                 characterMacrosText: '',
@@ -928,8 +819,8 @@ export function computePromptInjections(
 
     const materialLists = computeMaterialRenderedLists({
         settings,
+        sessionMaterials: options.sessionMaterials,
         chatMessages,
-        activeCardKey: options.activeCardKey,
     });
 
     const allowedChannels = options.channels ? new Set(options.channels) : null;
@@ -1227,7 +1118,6 @@ export class PromptInjector {
                         buckets: [],
                         matchedEntries: [],
                         materialLists: {
-                            activeActivationPresetId: '',
                             charactersText: '',
                             outfitsText: '',
                             characterMacrosText: '',
@@ -1258,7 +1148,10 @@ export class PromptInjector {
         const hostContext = getHostContext();
         const setPromptFn = hostContext?.setExtensionPrompt;
 
-        const computed = computePromptInjections({ settings });
+        const computed = computePromptInjections({
+            settings,
+            sessionMaterials: this._store.sessionMaterials.getState(),
+        });
 
         if (typeof setPromptFn !== 'function') {
             return computed;

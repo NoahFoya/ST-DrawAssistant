@@ -25,7 +25,6 @@ import type {
 import type { DrawAssistantSettings } from '../store/settings-store';
 import {
     collectKeywordRegexErrors,
-    findPairedAngleIndices,
     findSingleLinePairedAngleIndices,
     hasValidUniqueRegexFlags,
     parseKeywordRegexLiteral,
@@ -626,7 +625,7 @@ export function resolveOutfitIdsFromRefs(
 
 /** 按顶层逗号切分标签段，完整保留 `()` / `[]` / `{}` / `<>`、数字千分位 `,` 及 NovelAI `w::...::` 内部逗号 */
 export function splitTopLevelTags(line: string, normalizeChinesePunctuation = true): string[] {
-    const pairedAngles = findPairedAngleIndices(line);
+    const pairedAngles = findSingleLinePairedAngleIndices(line);
     const parts: string[] = [];
     let current = '';
     let paren = 0;

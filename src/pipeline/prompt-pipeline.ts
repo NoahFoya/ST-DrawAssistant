@@ -22,7 +22,6 @@ import {
     DEFAULT_PROMPT_END_TAG,
     DEFAULT_PROMPT_START_TAG,
     extractPairedTagBlocks,
-    findPairedAngleIndices,
     findSingleLinePairedAngleIndices,
     joinPromptSegment,
     normalizePresetNameKey,
@@ -152,7 +151,7 @@ function sanitizeMessageText(
 
 /** 在成对 `<...>` 语法标签外部将中文全角逗号与顿号替换为英文半角逗号 */
 function replaceChineseCommasOutsideTags(line: string): string {
-    const pairedAngles = findPairedAngleIndices(line);
+    const pairedAngles = findSingleLinePairedAngleIndices(line);
     let result = '';
     let angle = 0;
     let escaped = false;
@@ -480,7 +479,11 @@ export class PromptPipeline {
             if (!input || !input.includes('$')) {
                 return input;
             }
-            const res = resolvePromptMacros(input, currentSettings);
+            const res = resolvePromptMacros(
+                input,
+                currentSettings,
+                this._settingsStore.sessionMaterials.getState()
+            );
             if (res.unresolvedMacros.length > 0) {
                 allUnresolvedMacros.push(...res.unresolvedMacros);
             }

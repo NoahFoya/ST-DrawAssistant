@@ -19,8 +19,14 @@ import type {
     CharacterPresetData,
     OutfitPresetData,
     MaterialMacroRule,
+    SessionMaterialState,
 } from '@types';
-import { settingsStore, type DrawAssistantSettings } from '../store/settings-store';
+import {
+    settingsStore,
+    sessionMaterialStore,
+    resolveEffectiveSessionMaterials,
+    type DrawAssistantSettings,
+} from '../store';
 import {
     CHARACTER_PART_DEFS,
     OUTFIT_PART_DEFS,
@@ -215,20 +221,25 @@ function analyzeMaterialSuffixes(
 }
 
 /**
- * 从配置快照构建角色与服装的统一宏条目检索表。
+ * 从配置快照与当前会话素材隔离层构建角色与服装的统一宏条目检索表。
  */
 export function buildMacroPresetEntries(
-    settings?: Partial<DrawAssistantSettings>
+    settings?: Partial<DrawAssistantSettings>,
+    sessionMaterials?: SessionMaterialState
 ): MacroPresetEntry[] {
     if (!settings?.presets) {
         return [];
     }
 
     const entries: MacroPresetEntry[] = [];
-    const charPresets = settings.presets.characters || [];
-    const outfitPresets = settings.presets.outfits || [];
+    const resolvedPool = resolveEffectiveSessionMaterials({
+        globalCharacters: settings.presets.characters || [],
+        globalOutfits: settings.presets.outfits || [],
+        sessionState: sessionMaterials ?? sessionMaterialStore.getState(),
+    });
 
-    for (const item of charPresets) {
+    for (const resolvedChar of resolvedPool.characters) {
+        const item = resolvedChar.item;
         const raw = item?.data as Partial<CharacterPresetData> | undefined;
         const data = normalizeCharacterData(raw);
         const primaryName = data.name.trim();
@@ -259,7 +270,8 @@ export function buildMacroPresetEntries(
         });
     }
 
-    for (const item of outfitPresets) {
+    for (const resolvedOutfit of resolvedPool.outfits) {
+        const item = resolvedOutfit.item;
         const raw = item?.data as Partial<OutfitPresetData> | undefined;
         const data = normalizeOutfitData(raw);
         const primaryName = data.name.trim();
@@ -400,7 +412,8 @@ function expandSingleMacroToken(
  */
 export function resolvePromptMacros(
     text: string,
-    settings?: Partial<DrawAssistantSettings>
+    settings?: Partial<DrawAssistantSettings>,
+    sessionMaterials?: SessionMaterialState
 ): MacroResolutionResult {
     if (!text || typeof text !== 'string' || !text.includes('$')) {
         return {
@@ -410,7 +423,7 @@ export function resolvePromptMacros(
         };
     }
 
-    const entries = buildMacroPresetEntries(settings);
+    const entries = buildMacroPresetEntries(settings, sessionMaterials);
     const fmtData = resolveActiveMaterialFormatConfig(settings as DrawAssistantSettings);
     const charRules = fmtData.characterMacros || [];
     const outfitRules = fmtData.outfitMacros || [];
@@ -621,6 +634,7 @@ export function searchMaterialMacros(
     rawToken: string,
     customSettings?: Partial<DrawAssistantSettings>,
     limit = 15,
+    sessionMaterials?: SessionMaterialState
 ): LexiconCandidateItem[] {
     const trimmed = (rawToken || '').trim();
     if (!trimmed.startsWith('$')) {
@@ -635,7 +649,7 @@ export function searchMaterialMacros(
     const inner = trimmed.replace(/^\$+/, '');
     const lowerInner = inner.toLowerCase();
 
-    const entries = buildMacroPresetEntries(settings);
+    const entries = buildMacroPresetEntries(settings, sessionMaterials);
     if (entries.length === 0) {
         return [];
     }
@@ -747,13 +761,14 @@ export function searchMaterialMacros(
 export function inspectPromptMacros(
     text: string,
     customSettings?: Partial<DrawAssistantSettings>,
+    sessionMaterials?: SessionMaterialState
 ): MacroTokenDiagnostic[] {
     if (!text || typeof text !== 'string' || !text.includes('$')) {
         return [];
     }
 
     const settings = customSettings ?? settingsStore.getSettings();
-    const entries = buildMacroPresetEntries(settings);
+    const entries = buildMacroPresetEntries(settings, sessionMaterials);
     const fmtData = resolveActiveMaterialFormatConfig(settings);
     const charRules = fmtData.characterMacros;
     const outfitRules = fmtData.outfitMacros;

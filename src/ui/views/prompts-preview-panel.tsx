@@ -12,7 +12,11 @@ import { useState, useRef, useEffect, useMemo } from 'preact/hooks';
 import type { PromptChannelId, PresetCategory, PromptInjectionConfig } from '@types';
 import { CardView, BadgeView, ButtonControl, SwitchControl, SelectControl } from '../framework';
 import { computePromptInjections } from '../../pipeline/prompt-injector';
-import { settingsStore, type DrawAssistantSettings } from '../../store/settings-store';
+import {
+    sessionMaterialStore,
+    settingsStore,
+    type DrawAssistantSettings,
+} from '../../store/settings-store';
 import { Toast } from '../feedback/toast';
 
 import {
@@ -73,6 +77,7 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
     const settings = props.getSettingsSnapshot
         ? props.getSettingsSnapshot()
         : settingsStore.getSettings();
+    const includeBoundOutfits = sessionMaterialStore.getState().includeBoundOutfits !== false;
 
     // 计算实际提示词注入结果（本地折叠/复制交互不重复触发重算）
     const computed = useMemo(
@@ -588,9 +593,14 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                 <div className="da-subsection-header">
                                     <span
                                         className="da-subsection-title"
-                                        title="通用服装启用列表：列举任意角色均可启用的通用服装；专属服装已在对应角色中绑定展开"
+                                        title={
+                                            includeBoundOutfits
+                                                ? '通用服装启用列表：列举任意角色均可启用的通用服装；专属服装已在对应角色中绑定展开'
+                                                : '全部服装启用列表：已关闭「角色关联服装同生共启」，此处包含全部独立触发的服装档案'
+                                        }
                                     >
-                                        服装启用列表 (通用服装，命中{' '}
+                                        服装启用列表 (
+                                        {includeBoundOutfits ? '通用服装' : '全部服装'}，命中{' '}
                                         {
                                             computed.materialLists.matchedOutfitNames
                                                 .length

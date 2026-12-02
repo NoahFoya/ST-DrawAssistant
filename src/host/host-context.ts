@@ -9,6 +9,7 @@
 import type { ChatMessage, SillyTavernContext } from '@types';
 import { logger } from '../util/logger';
 import { registerHostEnvironmentProvider } from '../util/http-client';
+import { isPlainObject } from '../util/object-safety';
 
 /** 获取 SillyTavern 当前宿主上下文对象；非宿主环境返回 `undefined` */
 export function getHostContext(): SillyTavernContext | undefined {
@@ -60,19 +61,37 @@ export function getHostChatMessage(messageId: number): ChatMessage | undefined {
     return chat[messageId];
 }
 
-/** 获取宿主已加载角色卡列表的精简标识选项 */
-export function getHostCharacterCards(): Array<{ id: string; name: string }> {
-    const chars = getHostContext()?.characters;
-    if (!Array.isArray(chars)) {
-        return [];
+/** 获取当前活动会话元数据字典（仅当宿主存在真实已打开聊天与元数据对象时返回引用） */
+export function getHostChatMetadata(): Record<string, unknown> | undefined {
+    const ctx = getHostContext();
+    if (!ctx || !isPlainObject(ctx.chatMetadata)) {
+        return undefined;
     }
-    return chars.map((c, i) => {
-        const item = c as { avatar?: string; name?: string };
-        return {
-            id: item.avatar || item.name || `char_${i}`,
-            name: item.name || item.avatar || `角色卡 #${i + 1}`,
-        };
-    });
+    // 酒馆欢迎页未打开角色/群聊时也会初始化临时 `{}` chatMetadata，需结合 chatId 确认当前确有活跃会话
+    const activeChatId = getHostActiveChatId();
+    if (typeof activeChatId !== 'string' || !activeChatId.trim()) {
+        return undefined;
+    }
+    return ctx.chatMetadata;
+}
+
+/** 触发宿主防抖保存当前会话元数据 (`saveMetadataDebounced` 优先，其次 `saveMetadata`) */
+export function saveHostChatMetadata(): void {
+    const ctx = getHostContext();
+    if (!ctx) {
+        return;
+    }
+    try {
+        if (typeof ctx.saveMetadataDebounced === 'function') {
+            ctx.saveMetadataDebounced();
+            return;
+        }
+        if (typeof ctx.saveMetadata === 'function') {
+            void ctx.saveMetadata();
+        }
+    } catch (err) {
+        logger.warn('[HostContext] 保存宿主会话元数据异常:', err);
+    }
 }
 
 // 注册至底层 http-client 端口，避免 util 层反向依赖 host 层

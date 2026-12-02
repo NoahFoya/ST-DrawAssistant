@@ -41,7 +41,6 @@
     },
     "characters": [],
     "outfits": [],
-    "material_activations": [],
     "material_extractions": [],
     "material_formats": [],
     "prompt_story": [],
@@ -71,10 +70,8 @@
   "materialConfig": {
     "activeCharacterPresetId": "",
     "activeOutfitPresetId": "",
-    "activeActivationPresetId": "material_activation_default",
     "activeExtractionPresetId": "material_extraction_default",
-    "activeFormatPresetId": "material_format_default",
-    "autoSwitchByCard": false
+    "activeFormatPresetId": "material_format_default"
   },
   "providers": {
     "comfyui": {

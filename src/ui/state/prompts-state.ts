@@ -149,6 +149,7 @@ export class PromptsState implements Disposable {
     >;
 
     private unlistenSettings: (() => void) | null = null;
+    private unlistenSessionMaterials: (() => void) | null = null;
     private disposed = false;
 
     public constructor() {
@@ -240,7 +241,6 @@ export class PromptsState implements Disposable {
                 data.key === 'promptEndTag' ||
                 data.key === 'presets.characters' ||
                 data.key === 'presets.outfits' ||
-                data.key === 'presets.material_activations' ||
                 data.key === 'presets.material_extractions' ||
                 data.key === 'presets.material_formats' ||
                 Boolean(matchedPromptCategory) ||
@@ -273,6 +273,11 @@ export class PromptsState implements Disposable {
                 this.promptInjectionSignal.value = settingsStore.get('promptInjection');
                 this.previewVersionSignal.value += 1;
             }
+        });
+
+        this.unlistenSessionMaterials = eventBus.on('session-materials:updated', () => {
+            if (this.disposed) return;
+            this.previewVersionSignal.value += 1;
         });
     }
 
@@ -318,6 +323,10 @@ export class PromptsState implements Disposable {
         if (this.unlistenSettings) {
             this.unlistenSettings();
             this.unlistenSettings = null;
+        }
+        if (this.unlistenSessionMaterials) {
+            this.unlistenSessionMaterials();
+            this.unlistenSessionMaterials = null;
         }
     }
 

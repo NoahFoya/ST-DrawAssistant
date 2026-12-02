@@ -54,6 +54,12 @@ export interface SillyTavernContext {
      */
     saveSettingsDebounced(): void;
 
+    /** 保存当前会话元数据 (`chatMetadata`) */
+    saveMetadata?(): Promise<void>;
+
+    /** 防抖保存当前会话元数据 (`chatMetadata`) */
+    saveMetadataDebounced?(): void;
+
     /**
      * 获取附带 CSRF 校验凭证的请求头字典。
      *

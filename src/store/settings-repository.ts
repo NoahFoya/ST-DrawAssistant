@@ -72,6 +72,131 @@ export function buildDefaultSettings(): DrawAssistantSettings {
     };
 }
 
+const PROVIDER_ENTRY_ALLOWED_FIELDS: ReadonlySet<string> = new Set([
+    'serverUrl',
+    'apiKey',
+    'serviceId',
+    'activeDrawingPresetId',
+    'assetCache',
+    'serviceProfiles',
+]);
+
+const SERVICE_PROFILE_ALLOWED_FIELDS: ReadonlySet<string> = new Set([
+    'serverUrl',
+    'apiKey',
+    'assetCache',
+]);
+
+function pruneDisallowedObjectKeys(
+    target: Record<string, unknown>,
+    allowedKeys: ReadonlySet<string>
+): boolean {
+    let pruned = false;
+    for (const key of Object.keys(target)) {
+        if (FORBIDDEN_MERGE_KEYS.has(key) || !allowedKeys.has(key)) {
+            delete target[key];
+            pruned = true;
+        }
+    }
+    return pruned;
+}
+
+/**
+ * 基于当前活跃 Schema 清理历史遗留或已废弃字段（顶层、`presets`、`materialConfig`、`promptInjection`、`providers` 与 `ui`）。
+ * 返回是否存在被清理的字段，用于判断是否需要回写宿主清理持久化残留。
+ */
+export function pruneObsoleteSettingsFields(
+    record: Record<string, unknown>,
+    baseDefaults: DrawAssistantSettings = buildDefaultSettings()
+): boolean {
+    let pruned = pruneDisallowedObjectKeys(record, new Set(Object.keys(baseDefaults)));
+    const allowedProviders = new Set(Object.keys(baseDefaults.providers));
+
+    if (isPlainObject(record.presets)) {
+        const presetCats = new Set(Object.keys(baseDefaults.presets));
+        if (pruneDisallowedObjectKeys(record.presets, presetCats)) {
+            pruned = true;
+        }
+        for (const subBucketKey of ['drawing', 'prompts'] as const) {
+            const bucket = record.presets[subBucketKey];
+            if (isPlainObject(bucket) && pruneDisallowedObjectKeys(bucket, allowedProviders)) {
+                pruned = true;
+            }
+        }
+    }
+
+    if (isPlainObject(record.materialConfig)) {
+        const matKeys = new Set(Object.keys(baseDefaults.materialConfig));
+        if (pruneDisallowedObjectKeys(record.materialConfig, matKeys)) {
+            pruned = true;
+        }
+    }
+
+    if (isPlainObject(record.promptInjection)) {
+        const baseChannels = baseDefaults.promptInjection as unknown as Record<string, unknown>;
+        if (pruneDisallowedObjectKeys(record.promptInjection, new Set(Object.keys(baseChannels)))) {
+            pruned = true;
+        }
+        for (const [channelKey, baseChannelVal] of Object.entries(baseChannels)) {
+            const channelCfg = record.promptInjection[channelKey];
+            if (isPlainObject(channelCfg) && isPlainObject(baseChannelVal)) {
+                if (pruneDisallowedObjectKeys(channelCfg, new Set(Object.keys(baseChannelVal)))) {
+                    pruned = true;
+                }
+            }
+        }
+    }
+
+    if (isPlainObject(record.providers)) {
+        if (pruneDisallowedObjectKeys(record.providers, allowedProviders)) {
+            pruned = true;
+        }
+        for (const provCfg of Object.values(record.providers)) {
+            if (!isPlainObject(provCfg)) continue;
+            if (pruneDisallowedObjectKeys(provCfg, PROVIDER_ENTRY_ALLOWED_FIELDS)) {
+                pruned = true;
+            }
+            if (isPlainObject(provCfg.serviceProfiles)) {
+                for (const profile of Object.values(provCfg.serviceProfiles)) {
+                    if (
+                        isPlainObject(profile) &&
+                        pruneDisallowedObjectKeys(profile, SERVICE_PROFILE_ALLOWED_FIELDS)
+                    ) {
+                        pruned = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if (isPlainObject(record.ui)) {
+        const baseUi = baseDefaults.ui as unknown as Record<string, unknown>;
+        const allowedUiKeys = new Set([...Object.keys(baseUi), 'friendLinks']);
+        if (pruneDisallowedObjectKeys(record.ui, allowedUiKeys)) {
+            pruned = true;
+        }
+        for (const [subKey, baseSubVal] of Object.entries(baseUi)) {
+            const subObj = record.ui[subKey];
+            if (
+                isPlainObject(baseSubVal) &&
+                isPlainObject(subObj) &&
+                pruneDisallowedObjectKeys(subObj, new Set(Object.keys(baseSubVal)))
+            ) {
+                pruned = true;
+            }
+        }
+        if (
+            isPlainObject(record.ui.seenGuides) &&
+            isPlainObject(record.ui.seenGuides.providers) &&
+            pruneDisallowedObjectKeys(record.ui.seenGuides.providers, allowedProviders)
+        ) {
+            pruned = true;
+        }
+    }
+
+    return pruned;
+}
+
 /**
  * 细粒度只读配置信号切片集合。
  * UI 层直接订阅对应切片，避免整体快照 `structuredClone` 与无关组件重渲染。

@@ -3,7 +3,7 @@
  *
  * @remarks
  * 提供总览与内置预设库两个子页签的统一预设管理中心：
- * 1. 「本地预设总览」：聚合全部 13 类本地预设，支持分类/服务商筛选、关键词检索、切换生效、前往所属页面编辑、重命名、复制、批量删除与合集导入导出；
+ * 1. 「本地预设总览」：聚合全部 12 类本地预设，支持分类/服务商筛选、关键词检索、切换生效、前往所属页面编辑、重命名、复制、批量删除与合集导入导出；
  * 2. 「内置预设库」：复用 `StaticPresetManagerCard`，按 5 大目录按需载入或卸载官方内置预设。
  */
 
@@ -256,7 +256,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                 <CardView
                     className="da-card--padded"
                     title="本地预设总览"
-                    subtitle="集中查看、搜索、切换、复制、删除与批量导入导出插件全部 13 类预设"
+                    subtitle="集中查看、搜索、切换、复制、删除与批量导入导出插件全部 12 类预设"
                     actions={
                         <div className="da-presets-summary-badges">
                             <BadgeView text={`总计: ${totalCount} 项`} variant="neutral" />

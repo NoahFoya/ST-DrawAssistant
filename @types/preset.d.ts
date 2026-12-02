@@ -17,7 +17,6 @@ export type PresetCategory =
     | 'themes'
     | 'characters'
     | 'outfits'
-    | 'material_activations'
     | 'material_extractions'
     | 'material_formats'
     | 'prompt_story'
@@ -363,27 +362,40 @@ export interface MaterialMacroRule {
     targetParts: string[];
 }
 
-/** 单条角色或服装在启用预设中的激活规则 */
+/** 单条角色或服装在当前会话中的启用规则 */
 export interface MaterialItemActivationRule {
-    /** 是否在该启用预设中开启此素材 */
+    /** 是否在当前会话中启用此素材 */
     enabled: boolean;
     /** 触发方式：always 常驻注入 | keyword 上下文命中名称或别名动态注入 */
     triggerMode: ActivationTriggerMode;
 }
 
-/** 素材启用规则配置数据模型 */
-export interface MaterialActivationPresetData {
-    /** 角色激活规则字典（严格使用角色预设 id 作为键） */
-    characterRules: Record<string, MaterialItemActivationRule>;
-    /** 服装激活规则字典（严格使用服装预设 id 作为键） */
-    outfitRules: Record<string, MaterialItemActivationRule>;
-    /** 绑定的酒馆角色卡名称列表 */
-    boundCardNames: string[];
+/** 会话级素材同步来源元信息（用于双向比对会话内素材与全局素材库之间的状态关系） */
+export interface SessionMaterialSyncMeta {
+    /** 关联的全局素材预设 ID（仅由全局库同步/演进而来时存在） */
+    readonly globalId?: string;
+    /** 最近一次同步时间戳 */
+    readonly syncedAt: number;
+}
+
+/** 当前聊天会话级素材启用与演进状态模型（持久化于宿主 `chatMetadata`） */
+export interface SessionMaterialState {
+    /** 数据结构版本号 */
+    readonly version: 1;
     /** 关键词动态匹配时扫描最近聊天消息条数（默认 2；设为 0 表示不扫描聊天消息） */
     scanDepth: number;
-    /** 角色触发时是否自动连带激活其绑定的关联服装 */
+    /** 角色触发时是否自动连带激活其绑定的关联服装（默认 true） */
     includeBoundOutfits: boolean;
-    [key: string]: unknown;
+    /** 角色启用规则字典（键为角色 ID：全局角色 ID 或会话独占角色 ID） */
+    characterRules: Record<string, MaterialItemActivationRule>;
+    /** 通用服装启用规则字典（键为服装 ID：全局服装 ID 或会话独占服装 ID） */
+    outfitRules: Record<string, MaterialItemActivationRule>;
+    /** 会话内演进覆盖或仅本会话新增的角色档案快照字典（键为角色 ID） */
+    sessionCharacters: Record<string, PresetItem<CharacterPresetData>>;
+    /** 会话内演进覆盖或仅本会话新增的服装档案快照字典（键为服装 ID） */
+    sessionOutfits: Record<string, PresetItem<OutfitPresetData>>;
+    /** 双向同步元信息索引（键为 `character:<id>` 或 `outfit:<id>`） */
+    syncMeta?: Record<string, SessionMaterialSyncMeta>;
 }
 
 /**
@@ -457,14 +469,10 @@ export interface MaterialLibraryConfig {
     activeCharacterPresetId: string;
     /** 当前在服装管理子页选中的服装预设 ID */
     activeOutfitPresetId: string;
-    /** 当前在启用设置子页选中的启用预设 ID */
-    activeActivationPresetId: string;
     /** 当前在解析设置子页选中的解析预设 ID */
     activeExtractionPresetId?: string;
     /** 当前在变量与宏管理子页选中的变量与宏预设 ID */
     activeFormatPresetId?: string;
-    /** 是否开启跟随酒馆当前角色卡自动切换启用预设 */
-    autoSwitchByCard: boolean;
 }
 
 /**
@@ -607,8 +615,6 @@ export interface PresetSettings {
     characters: PresetItem<CharacterPresetData>[];
     /** 服装档案预设列表 */
     outfits: PresetItem<OutfitPresetData>[];
-    /** 素材启用预设列表 */
-    material_activations: PresetItem<MaterialActivationPresetData>[];
     /** 楼层档案提取解析预设列表 */
     material_extractions: PresetItem<MaterialExtractionPresetData>[];
     /** 变量行模板与宏预设列表 */

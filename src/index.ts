@@ -17,7 +17,7 @@ import {
 import { lexiconIndexService } from './pipeline/lexicon-index-service';
 import { promptInjector } from './pipeline/prompt-injector';
 import { sessionLifecycle } from './pipeline/session-lifecycle';
-import { settingsStore } from './store/settings-store';
+import { sessionMaterialStore, settingsStore } from './store';
 import { urlPool } from './store/url-pool';
 import { DrawerEntry, FloatingActionButton } from './ui/entry';
 import { Toast, toastService, tooltipService } from './ui/feedback';
@@ -330,11 +330,13 @@ export async function initOnce(): Promise<void> {
                     floorCoordinator.abortActiveAutoGenWaits();
                     messageDecorator.clearCurrentButtons({ preserveFloorSlots: true });
                     messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
+                    sessionMaterialStore.notifyChatChanged();
                     void promptInjector.scheduleSyncToHost();
                 },
                 onChatLoaded: () => {
                     floorCoordinator.clearAutoGenTicket();
                     messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
+                    sessionMaterialStore.notifyChatChanged();
                     void promptInjector.scheduleSyncToHost();
                 },
                 onMoreMessagesLoaded: () => {

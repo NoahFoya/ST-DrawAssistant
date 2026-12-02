@@ -1,346 +1,405 @@
 /**
- * 素材管理 - 启用设置子面板。
+ * 素材管理 - 当前会话启用设置与双向同步子面板。
  */
 
 import type { VNode } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
 import type { Signal } from '@preact/signals';
 import type {
+    ActivationTriggerMode,
     CharacterPresetData,
     OutfitPresetData,
-    MaterialActivationPresetData,
-    MaterialLibraryConfig,
-    ActivationTriggerMode,
+    SessionMaterialState,
 } from '@types';
 import {
+    BadgeView,
+    ButtonControl,
     CardView,
     FormFieldView,
-    SwitchControl,
-    SegmentedControlView,
-    SearchableSelectControl,
     NumberInputControl,
+    SegmentedControlView,
+    SwitchControl,
 } from '../../framework';
-import { PresetToolbar, type PresetActionType } from '../../composite';
 import type { PresetController } from '../../state';
+import { isHostContextAvailable } from '../../../host';
+import { matchesOutfitId, splitKeywordTokens } from '../../../pipeline/material-definitions';
 import {
-    normalizeCharacterData,
-    normalizeOutfitData,
-    matchesOutfitId,
-} from '../../../pipeline/material-definitions';
-import { promptInjector } from '../../../pipeline/prompt-injector';
-import { settingsStore } from '../../../store/settings-store';
-import {
-    applyPrimaryBoundCardSelection,
-    getHostCharacterCards,
-    parseBoundCardNamesInput,
-    splitBoundCardNames,
-} from './material-types';
+    resolveEffectiveSessionMaterials,
+    sessionMaterialStore,
+    type ResolvedSessionMaterialItem,
+} from '../../../store';
 
 export interface ActivationPanelProps {
     charController: PresetController<CharacterPresetData>;
     outfitController: PresetController<OutfitPresetData>;
-    activationController: PresetController<MaterialActivationPresetData>;
-    materialConfigSignal: Signal<MaterialLibraryConfig>;
-    onAction: (action: PresetActionType, id?: string) => Promise<boolean>;
-    onImportFiles?: (files: File[]) => void;
+    sessionMaterialSignal: Signal<SessionMaterialState>;
+    onUpdateSessionConfig: (patch: {
+        scanDepth?: number;
+        includeBoundOutfits?: boolean;
+    }) => void;
+    onUpdateSessionRule: (
+        kind: 'character' | 'outfit',
+        materialId: string,
+        patch: { enabled?: boolean; triggerMode?: ActivationTriggerMode }
+    ) => void;
+    onPullGlobalToSession: (kind: 'character' | 'outfit', globalId: string) => void;
+    onPushSessionToGlobal: (
+        kind: 'character' | 'outfit',
+        sessionId: string,
+        mode?: 'overwrite' | 'save_as_new'
+    ) => void;
+    onDeleteSessionOnly: (kind: 'character' | 'outfit', sessionId: string) => Promise<void>;
+    onSyncAllGlobalsToSession: (options?: {
+        enableMissing?: boolean;
+        refreshOverrides?: boolean;
+    }) => void;
+}
+
+interface ActivationListCardProps<T> {
+    kind: 'character' | 'outfit';
+    title: string;
+    subtitle: string;
+    emptyText: string;
+    entries: ResolvedSessionMaterialItem<T>[];
+    extraMetaForItem?: (entry: ResolvedSessionMaterialItem<T>) => string | null;
+    footerHint?: string;
+    onUpdateRule: ActivationPanelProps['onUpdateSessionRule'];
+    onPullGlobalToSession: ActivationPanelProps['onPullGlobalToSession'];
+    onPushSessionToGlobal: ActivationPanelProps['onPushSessionToGlobal'];
+    onDeleteSessionOnly: ActivationPanelProps['onDeleteSessionOnly'];
+}
+
+function renderOriginBadge(origin: ResolvedSessionMaterialItem<unknown>['origin']): VNode | null {
+    if (origin === 'override') {
+        return <BadgeView variant="info" text="会话已改" />;
+    }
+    if (origin === 'session') {
+        return <BadgeView variant="primary" text="会话独占" />;
+    }
+    return null;
+}
+
+function ActivationListCard<T extends { aliases?: string }>(
+    props: ActivationListCardProps<T>
+): VNode {
+    const {
+        kind,
+        title,
+        subtitle,
+        emptyText,
+        entries,
+        extraMetaForItem,
+        footerHint,
+        onUpdateRule,
+        onPullGlobalToSession,
+        onPushSessionToGlobal,
+        onDeleteSessionOnly,
+    } = props;
+
+    return (
+        <CardView className="da-card--padded" title={title} subtitle={subtitle}>
+            {entries.length === 0 ? (
+                <div className="da-empty-hint da-empty-hint--compact">{emptyText}</div>
+            ) : (
+                <div className="da-activation-list">
+                    {entries.map((entry) => {
+                        const enabled = Boolean(entry.rule?.enabled);
+                        const triggerMode: ActivationTriggerMode =
+                            entry.rule?.triggerMode === 'always' ? 'always' : 'keyword';
+                        const aliases = splitKeywordTokens(entry.item.data?.aliases);
+                        const extraMeta = extraMetaForItem?.(entry);
+
+                        return (
+                            <div key={`${entry.origin}:${entry.id}`} className="da-activation-item-block">
+                                <div className="da-activation-row">
+                                    <div className="da-activation-row__left">
+                                        <SwitchControl
+                                            value={enabled}
+                                            onChange={(checked) =>
+                                                onUpdateRule(kind, entry.id, {
+                                                    enabled: checked,
+                                                    triggerMode,
+                                                })
+                                            }
+                                        />
+                                        <span className="da-activation-name">
+                                            {entry.item.name || '(未命名)'}
+                                            {aliases.length > 0 && (
+                                                <span className="da-activation-aliases">
+                                                    {' '}
+                                                    ({aliases.join(' / ')})
+                                                </span>
+                                            )}
+                                        </span>
+                                        {renderOriginBadge(entry.origin)}
+                                        {extraMeta && (
+                                            <span className="da-activation-meta-note">{extraMeta}</span>
+                                        )}
+                                    </div>
+
+                                    <div className="da-activation-row__right">
+                                        <SegmentedControlView
+                                            size="sm"
+                                            value={triggerMode}
+                                            options={[
+                                                { value: 'keyword', label: '关键词' },
+                                                { value: 'always', label: '常驻' },
+                                            ]}
+                                            onChange={(val) =>
+                                                onUpdateRule(kind, entry.id, {
+                                                    triggerMode:
+                                                        val === 'always' ? 'always' : 'keyword',
+                                                })
+                                            }
+                                        />
+
+                                        {(entry.origin === 'override' || entry.origin === 'session') && (
+                                            <div className="da-activation-row__actions">
+                                                {entry.origin === 'override' && (
+                                                    <>
+                                                        <ButtonControl
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            label="写回全局"
+                                                            tooltip="将当前会话中对此档案的改动同步覆盖到全局素材库"
+                                                            onClick={() =>
+                                                                onPushSessionToGlobal(
+                                                                    kind,
+                                                                    entry.id,
+                                                                    'overwrite'
+                                                                )
+                                                            }
+                                                        />
+                                                        <ButtonControl
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            label="拉取全局"
+                                                            tooltip="放弃当前会话覆写，重新拉取全局素材库最新基线"
+                                                            onClick={() =>
+                                                                onPullGlobalToSession(kind, entry.id)
+                                                            }
+                                                        />
+                                                    </>
+                                                )}
+
+                                                {entry.origin === 'session' && (
+                                                    <>
+                                                        {entry.syncMeta?.globalId ? (
+                                                            <ButtonControl
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                label="同步至全局"
+                                                                tooltip="将该会话档案写回关联的全局档案；若原全局档案已删除则会重新建档"
+                                                                onClick={() =>
+                                                                    onPushSessionToGlobal(
+                                                                        kind,
+                                                                        entry.id,
+                                                                        'overwrite'
+                                                                    )
+                                                                }
+                                                            />
+                                                        ) : (
+                                                            <ButtonControl
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                label="加入全局"
+                                                                tooltip="将该会话独占档案保存到全局素材库，便于后续其他聊天复用"
+                                                                onClick={() =>
+                                                                    onPushSessionToGlobal(
+                                                                        kind,
+                                                                        entry.id,
+                                                                        'save_as_new'
+                                                                    )
+                                                                }
+                                                            />
+                                                        )}
+                                                        <ButtonControl
+                                                            size="sm"
+                                                            variant="danger"
+                                                            label="移除"
+                                                            tooltip="仅从当前聊天会话中移除此独占档案，不影响其他聊天"
+                                                            onClick={() =>
+                                                                onDeleteSessionOnly(kind, entry.id)
+                                                            }
+                                                        />
+                                                    </>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+            {footerHint && <div className="da-activation-bound-hint">{footerHint}</div>}
+        </CardView>
+    );
 }
 
 export function ActivationPanel(props: ActivationPanelProps): VNode {
     const {
         charController,
         outfitController,
-        activationController,
-        materialConfigSignal,
-        onAction,
-        onImportFiles,
+        sessionMaterialSignal,
+        onUpdateSessionConfig,
+        onUpdateSessionRule,
+        onPullGlobalToSession,
+        onPushSessionToGlobal,
+        onDeleteSessionOnly,
+        onSyncAllGlobalsToSession,
     } = props;
 
-    const characters = charController.presets.value;
-    const outfits = outfitController.presets.value;
-    const actDraft = activationController.draftConfig.value;
-    const charRules = actDraft?.characterRules || {};
-    const outfitRules = actDraft?.outfitRules || {};
-    const hostCards = getHostCharacterCards();
+    const sessionState = sessionMaterialSignal.value;
+    const globalCharacters = charController.presets.value;
+    const globalOutfits = outfitController.presets.value;
+    const resolved = resolveEffectiveSessionMaterials({
+        globalCharacters,
+        globalOutfits,
+        sessionState,
+    });
 
-    // 收集所有角色预设绑定的专属服装，通用服装列表中仅保留未绑定的独立服装
+    const inHost = isHostContextAvailable();
+    const hasHostMetadata = sessionMaterialStore.hasHostMetadataBacking();
+    const activeChatId = sessionMaterialStore.getActiveChatId();
+    const statusBadge = hasHostMetadata
+        ? { variant: 'success' as const, text: '当前聊天已隔离绑定' }
+        : inHost
+          ? {
+                variant: 'warning' as const,
+                text: activeChatId ? '宿主缺少元数据（暂存内存）' : '未打开聊天（暂存内存）',
+            }
+          : { variant: 'neutral' as const, text: '本地会话隔离' };
+    const overrideCount =
+        resolved.characters.filter((c) => c.origin === 'override').length +
+        resolved.outfits.filter((o) => o.origin === 'override').length;
+    const sessionOnlyCount =
+        resolved.characters.filter((c) => c.origin === 'session').length +
+        resolved.outfits.filter((o) => o.origin === 'session').length;
+
+    const includeBoundOutfits = sessionState.includeBoundOutfits !== false;
     const allBoundOutfitIds: string[] = [];
-    for (const c of characters) {
-        const boundIds = c.data?.boundOutfitIds || [];
-        for (const b of boundIds) {
-            if (b && b.trim()) {
-                allBoundOutfitIds.push(b.trim());
+    for (const c of resolved.characters) {
+        for (const bid of c.item.data?.boundOutfitIds || []) {
+            if (bid && bid.trim()) {
+                allBoundOutfitIds.push(bid.trim());
             }
         }
     }
-    const universalOutfits = outfits.filter((o) => !matchesOutfitId(allBoundOutfitIds, o.id));
+    const isBoundOutfit = (entry: ResolvedSessionMaterialItem<OutfitPresetData>): boolean =>
+        matchesOutfitId(allBoundOutfitIds, entry.id);
 
-    const [rawBoundCardsText, setRawBoundCardsText] = useState<string | null>(null);
-    const activeActivationPresetId = activationController.activePresetId.value;
-    useEffect(() => {
-        setRawBoundCardsText(null);
-    }, [activeActivationPresetId]);
-
-    const updateActivationRule = (
-        ruleGroup: 'characterRules' | 'outfitRules',
-        presetId: string,
-        patch: { enabled?: boolean; triggerMode?: ActivationTriggerMode }
-    ) => {
-        const currentRules = ruleGroup === 'characterRules' ? charRules : outfitRules;
-        const prev = currentRules[presetId];
-        const nextMode = patch.triggerMode ?? prev?.triggerMode ?? 'keyword';
-        // 切换至「常驻」时自动启用开关，避免规则仍处于关闭态而未实际注入
-        const nextEnabled =
-            patch.enabled !== undefined
-                ? patch.enabled
-                : patch.triggerMode === 'always'
-                  ? true
-                  : (prev?.enabled ?? false);
-
-        activationController.updateDraft(ruleGroup, {
-            ...currentRules,
-            [presetId]: {
-                ...(prev || {}),
-                enabled: nextEnabled,
-                triggerMode: nextMode,
-            },
-        });
-    };
-
-    const {
-        primaryCard: primaryBoundCard,
-        extraCards: extraBoundCards,
-        allCards: rawBoundCards,
-    } = splitBoundCardNames(actDraft?.boundCardNames);
-
-    const updateBoundCard = (cardName: string) => {
-        activationController.updateDraft(
-            'boundCardNames',
-            applyPrimaryBoundCardSelection(cardName, extraBoundCards)
-        );
-    };
-
-    const renderRuleSection = (cfg: {
-        title: string;
-        subtitle: string;
-        emptyHint: string;
-        ruleGroup: 'characterRules' | 'outfitRules';
-        items: Array<{ id: string; name: string; displayName: string; aliases: string }>;
-        rulesMap: Record<string, { enabled?: boolean; triggerMode?: ActivationTriggerMode } | undefined>;
-    }): VNode => (
-        <CardView className="da-card--padded" title={cfg.title} subtitle={cfg.subtitle}>
-            {cfg.items.length === 0 ? (
-                <div className="da-empty-hint">{cfg.emptyHint}</div>
-            ) : (
-                cfg.items.map((item) => {
-                    const rule = cfg.rulesMap[item.id];
-                    return (
-                        <div key={item.id} className="da-activation-item-block">
-                            <div className="da-activation-row">
-                                <div className="da-activation-row__left">
-                                    <SwitchControl
-                                        value={Boolean(rule?.enabled)}
-                                        onChange={(checked) =>
-                                            updateActivationRule(cfg.ruleGroup, item.id, {
-                                                enabled: checked,
-                                            })
-                                        }
-                                    />
-                                    <span className="da-activation-name">
-                                        {item.displayName || item.name}
-                                        {item.aliases ? (
-                                            <span className="da-activation-aliases">
-                                                {' '}
-                                                ({item.aliases})
-                                            </span>
-                                        ) : null}
-                                    </span>
-                                </div>
-                                <div className="da-activation-row__right">
-                                    <SegmentedControlView
-                                        value={rule?.triggerMode || 'keyword'}
-                                        options={[
-                                            { label: '关键词', value: 'keyword' },
-                                            { label: '常驻', value: 'always' },
-                                        ]}
-                                        onChange={(val) =>
-                                            updateActivationRule(cfg.ruleGroup, item.id, {
-                                                triggerMode: val as ActivationTriggerMode,
-                                            })
-                                        }
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    );
-                })
-            )}
-        </CardView>
-    );
-
-    const charRuleItems = characters.map((c) => {
-        const data = normalizeCharacterData(c.data);
-        return { id: c.id, name: c.name, displayName: data.name, aliases: data.aliases };
-    });
-    const outfitRuleItems = universalOutfits.map((o) => {
-        const data = normalizeOutfitData(o.data);
-        return { id: o.id, name: o.name, displayName: data.name, aliases: data.aliases };
-    });
+    const visibleOutfits = includeBoundOutfits
+        ? resolved.outfits.filter((o) => !isBoundOutfit(o))
+        : resolved.outfits;
+    const hiddenBoundCount = includeBoundOutfits
+        ? resolved.outfits.length - visibleOutfits.length
+        : 0;
 
     return (
         <div className="da-material-subpanel">
-            {/* 顶部独立启用预设工具栏 */}
-            <div className="da-material-preset-bar">
-                <PresetToolbar
-                    presets={activationController.toolbarItems.value}
-                    activePresetId={activationController.activePresetId.value}
-                    dirty={activationController.isDirty.value}
-                    onAction={(action, id) => onAction(action, id)}
-                    onImportFiles={onImportFiles}
-                />
-            </div>
-
-            {/* 1. 启用策略与酒馆角色卡联动卡片 */}
-            <CardView title="酒馆角色卡联动" subtitle="设置当前启用预设的扫描策略与角色卡自动匹配规则">
-                <div className="da-form-grid">
-                    <FormFieldView
-                        label="随角色卡自动切换预设"
-                        tooltip="开启后，在酒馆切换不同角色卡时，自动切到该角色卡绑定的素材启用预设，同步更换当前启用的角色和服装。"
-                        width="w-toggle"
-                    >
-                        <SwitchControl
-                            value={Boolean(materialConfigSignal.value?.autoSwitchByCard)}
-                            onChange={(checked) => {
-                                const cur = settingsStore.get('materialConfig');
-                                const next = { ...cur, autoSwitchByCard: checked };
-                                settingsStore.set('materialConfig', next);
-                                materialConfigSignal.value = next;
-                                void promptInjector.scheduleSyncToHost();
-                            }}
-                        />
-                    </FormFieldView>
-
-                    <FormFieldView
-                        label="关联酒馆角色卡"
-                        tooltip="把当前启用预设和酒馆里的角色卡名绑定在一起。如果下拉框里找不到，可以手动输入角色卡名（多个名称用英文逗号分隔，不区分大小写）。"
-                        width="w-240"
-                    >
-                        {hostCards.length === 0 ? (
-                                    <input
-                                        type="text"
-                                        className="da-input"
-                                        placeholder="输入绑定的酒馆角色卡名称（多个可用逗号分隔）"
-                                        value={
-                                            rawBoundCardsText !== null
-                                                ? rawBoundCardsText
-                                                : rawBoundCards.join(', ')
-                                        }
-                                        onInput={(e) => {
-                                            const nextRaw = (e.currentTarget as HTMLInputElement).value;
-                                            setRawBoundCardsText(nextRaw);
-                                            activationController.updateDraft(
-                                                'boundCardNames',
-                                                parseBoundCardNamesInput(nextRaw)
-                                            );
-                                        }}
-                                        onBlur={() => setRawBoundCardsText(null)}
-                                    />
-                                ) : (() => {
-                                    const matchedHost = hostCards.find(
-                                        (hc) =>
-                                            hc.name.trim().toLowerCase() ===
-                                            primaryBoundCard.toLowerCase()
-                                    );
-                                    const selectedCardVal = matchedHost
-                                        ? matchedHost.name
-                                        : primaryBoundCard;
-                                    const cardOptions = [
-                                        ...(primaryBoundCard && !matchedHost
-                                            ? [
-                                                  {
-                                                      value: primaryBoundCard,
-                                                      label: `${primaryBoundCard} (当前已配置)`,
-                                                  },
-                                              ]
-                                            : []),
-                                        ...hostCards.map((hc) => ({
-                                            value: hc.name,
-                                            label: hc.name,
-                                        })),
-                                    ];
-                                    return (
-                                        <div className="da-activation-bound-wrap">
-                                            <SearchableSelectControl
-                                                value={selectedCardVal}
-                                                options={cardOptions}
-                                                emptyLabel="-- 未关联角色卡 --"
-                                                placeholder="-- 未关联角色卡 --"
-                                                searchPlaceholder="搜索酒馆角色卡名称..."
-                                                emptyResultText="未找到匹配的角色卡"
-                                                allowCustomValue={true}
-                                                customValueLabel={(q) => `使用自定义角色卡名「${q}」`}
-                                                onChange={(val) => updateBoundCard(val)}
-                                            />
-                                            {extraBoundCards.length > 0 && (
-                                                <div className="da-field-inline-hint">
-                                                    另已关联 {extraBoundCards.length} 张角色卡：
-                                                    {extraBoundCards.join('、')}（清空当前选择将一并解绑）
-                                                </div>
-                                            )}
-                                        </div>
-                                    );
-                                })()}
-                    </FormFieldView>
-
-                    <FormFieldView
-                        label="聊天消息扫描深度"
-                        tooltip="从最近几条对话消息中检索角色/服装名称或别名（默认 2 条；设为 0 表示不扫描聊天正文，仅注入「常驻」素材）。"
-                        width="w-240"
-                    >
-                        <NumberInputControl
-                            min={0}
-                            max={100}
-                            step={1}
-                            value={actDraft?.scanDepth ?? 2}
-                            onChange={(val) => activationController.updateDraft('scanDepth', val)}
-                        />
-                    </FormFieldView>
-
-                    <FormFieldView
-                        label="角色触发时附带绑定服装"
-                        tooltip="开启后，当某个角色启用时，将同时自动展开并注入该角色下绑定的专属服装档案。"
-                        width="w-toggle"
-                    >
-                        <SwitchControl
-                            value={actDraft?.includeBoundOutfits !== false}
-                            onChange={(checked) =>
-                                activationController.updateDraft('includeBoundOutfits', checked)
+            <CardView
+                title="当前会话启用设置"
+                subtitle="启用规则与会话衍生档案直接保存在当前聊天的酒馆元数据中，切换或删除聊天自动跟随隔离。"
+                titleBadges={
+                    <>
+                        <BadgeView variant={statusBadge.variant} text={statusBadge.text} />
+                        {overrideCount > 0 && (
+                            <BadgeView variant="info" text={`会话已改 ${overrideCount}`} />
+                        )}
+                        {sessionOnlyCount > 0 && (
+                            <BadgeView variant="primary" text={`会话独占 ${sessionOnlyCount}`} />
+                        )}
+                    </>
+                }
+                actions={
+                    <div className="da-activation-sync-bar">
+                        <ButtonControl
+                            size="sm"
+                            variant="secondary"
+                            label="同步全局新增"
+                            tooltip="将全局素材库中尚未加入本会话的角色与服装按关键词触发纳入当前会话；已修改项保持不变"
+                            onClick={() =>
+                                onSyncAllGlobalsToSession({
+                                    enableMissing: true,
+                                    refreshOverrides: false,
+                                })
                             }
                         />
-                    </FormFieldView>
-                </div>
+                    </div>
+                }
+            >
+                <FormFieldView
+                    label="扫描近 N 层对话"
+                    width="w-120"
+                    tooltip="设置触发「关键词」时向前检索最近几层对话消息。设为 0 表示仅注入设为「常驻」的角色与服装。"
+                >
+                    <NumberInputControl
+                        value={sessionState.scanDepth ?? 2}
+                        min={0}
+                        max={100}
+                        step={1}
+                        onChange={(val) => onUpdateSessionConfig({ scanDepth: val })}
+                    />
+                </FormFieldView>
+
+                <FormFieldView
+                    label="角色关联服装同生共启"
+                    width="w-toggle"
+                    tooltip="开启后，当某个角色在本会话触发注入时，该角色绑定的专属服装档案也会自动随角色一并注入。"
+                >
+                    <SwitchControl
+                        value={includeBoundOutfits}
+                        onChange={(checked) =>
+                            onUpdateSessionConfig({ includeBoundOutfits: checked })
+                        }
+                    />
+                </FormFieldView>
             </CardView>
 
-            {/* 2. 角色启用列表 */}
-            {renderRuleSection({
-                title: `角色启用列表 (${characters.length})`,
-                subtitle:
-                    '管理哪些角色参与生图；「关键词」在聊天提到角色名或别名时自动生效，「常驻」每次出图都会带给 AI',
-                emptyHint: '暂无角色预设，请先在「角色管理」中新增角色。',
-                ruleGroup: 'characterRules',
-                items: charRuleItems,
-                rulesMap: charRules,
-            })}
+            <ActivationListCard
+                kind="character"
+                title="角色启用列表"
+                subtitle="选择在本会话中参与上下文识别或常驻注入的角色；支持会话修改写回全局或拉取全局覆盖。"
+                emptyText="当前还没有角色档案，请先在「角色管理」子页签创建、提取或导入角色。"
+                entries={resolved.characters}
+                extraMetaForItem={(entry) => {
+                    const count = entry.item.data?.boundOutfitIds?.length ?? 0;
+                    return count > 0 ? `绑定 ${count} 套服装` : null;
+                }}
+                onUpdateRule={onUpdateSessionRule}
+                onPullGlobalToSession={onPullGlobalToSession}
+                onPushSessionToGlobal={onPushSessionToGlobal}
+                onDeleteSessionOnly={onDeleteSessionOnly}
+            />
 
-            {/* 3. 通用服装启用列表 (过滤排除已绑定专属服装) */}
-            {renderRuleSection({
-                title: `通用服装启用列表 (${universalOutfits.length})`,
-                subtitle:
-                    '不绑定特定角色的通用服装；「关键词」在聊天提到服装名或别名时自动生效，「常驻」每次出图都会带给 AI',
-                emptyHint: '暂无独立通用服装（专属服装已归属于角色并在角色触发时生效）。',
-                ruleGroup: 'outfitRules',
-                items: outfitRuleItems,
-                rulesMap: outfitRules,
-            })}
+            <ActivationListCard
+                kind="outfit"
+                title={includeBoundOutfits ? '通用服装启用列表' : '全部服装启用列表'}
+                subtitle={
+                    includeBoundOutfits
+                        ? '已绑定至具体角色的专属服装将随角色一并启用；此处仅管理未绑定角色的通用服装。'
+                        : '当前已关闭「角色关联服装同生共启」，所有服装均可在此独立控制在本会话的启用与同步。'
+                }
+                emptyText={
+                    resolved.outfits.length === 0
+                        ? '当前还没有服装档案，请先在「服装管理」子页签创建、提取或导入服装。'
+                        : '全部服装均已绑定到具体角色，将随对应角色在聊天中被触发或常驻启用。'
+                }
+                entries={visibleOutfits}
+                extraMetaForItem={(entry) =>
+                    !includeBoundOutfits && isBoundOutfit(entry) ? '已绑定角色' : null
+                }
+                footerHint={
+                    hiddenBoundCount > 0
+                        ? `另有 ${hiddenBoundCount} 套角色绑定专属服装将随所属角色同步触发；如需单独开关，可关闭上方「角色关联服装同生共启」。`
+                        : undefined
+                }
+                onUpdateRule={onUpdateSessionRule}
+                onPullGlobalToSession={onPullGlobalToSession}
+                onPushSessionToGlobal={onPushSessionToGlobal}
+                onDeleteSessionOnly={onDeleteSessionOnly}
+            />
         </div>
     );
 }
