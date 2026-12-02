@@ -8,29 +8,14 @@ import type {
     CharacterPresetData,
     OutfitPresetData,
     CharacterPartKey,
-    PresetItem,
 } from '@types';
-import {
-    CardView,
-    ButtonControl,
-    SelectControl,
-} from '../../framework';
 import { PresetToolbar, type PresetActionType } from '../../composite';
 import type { PresetController } from '../../state';
+import { normalizeCharacterData } from '../../../pipeline/material-definitions';
 import {
-    CHARACTER_PAINT_TAGS_TOOLTIP,
-    CHARACTER_PART_DEFS,
-    CHARACTER_TRIGGER_TOOLTIP,
-    normalizeCharacterData,
-    computeCharacterTokenStats,
-    matchesOutfitId,
-} from '../../../pipeline/material-definitions';
-import { ICONS } from '../../components/icons';
-import {
-    CHAR_PART_GROUPS,
-    AvatarBox,
-    MaterialPartsManager,
-} from './material-types';
+    BoundOutfitsSelectorCard,
+    MaterialProfileEditor,
+} from './material-profile-editor';
 
 export interface CharacterPanelProps {
     charController: PresetController<CharacterPresetData>;
@@ -70,22 +55,9 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
     const allOutfits = outfitController.presets.value;
     const boundIds = draft.boundOutfitIds;
 
-    const isOutfitBound = (outfit: PresetItem<OutfitPresetData>): boolean =>
-        matchesOutfitId(boundIds, outfit.id);
-
-    const unboundOutfits = allOutfits.filter((o) => !isOutfitBound(o));
-    const effectiveOutfitToAdd = unboundOutfits.some(
-        (o) => o.id === selectedOutfitToBind.value
-    )
-        ? selectedOutfitToBind.value
-        : unboundOutfits[0]?.id || '';
-
-    const handleAddBoundOutfit = () => {
-        if (!effectiveOutfitToAdd || boundIds.includes(effectiveOutfitToAdd)) return;
-        charController.updateDraft('boundOutfitIds', [
-            ...boundIds,
-            effectiveOutfitToAdd,
-        ]);
+    const handleAddBoundOutfit = (targetId: string) => {
+        if (!targetId || boundIds.includes(targetId)) return;
+        charController.updateDraft('boundOutfitIds', [...boundIds, targetId]);
         selectedOutfitToBind.value = '';
     };
 
@@ -96,25 +68,12 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
         );
     };
 
-    const invalidBoundCount = boundIds.filter(
-        (refId) => !allOutfits.some((o) => o.id === refId.trim())
-    ).length;
-
     const handleCleanInvalidBoundOutfits = () => {
         const validBoundIds = boundIds.filter((refId) =>
             allOutfits.some((o) => o.id === refId.trim())
         );
         charController.updateDraft('boundOutfitIds', validBoundIds);
     };
-
-    const updatePart = (partKey: CharacterPartKey, val: string) => {
-        charController.updateDraft('parts', {
-            ...draft.parts,
-            [partKey]: val,
-        });
-    };
-
-    const tokenStats = computeCharacterTokenStats(draft);
 
     return (
         <div className="da-material-subpanel">
@@ -128,241 +87,52 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                 />
             </div>
 
-            {/* 1. 基本属性卡片 */}
-            <CardView title="基本属性" dirty={isDirty}>
-                <div className="da-material-identity-layout">
-                    {/* 第一行：居中紧凑参考图 (3:4 比例，缩小尺寸居顶居中) */}
-                    <div className="da-material-avatar-center-wrap">
-                        <AvatarBox
-                            kind="character"
-                            avatarId={draft.avatarId}
-                            displayTitle={draft.name}
-                            avatarUrl={draft.avatarId ? avatarUrlsSignal.value[draft.avatarId] || '' : ''}
-                            onUploadAvatar={onUploadAvatar}
-                            onRemoveAvatar={onRemoveAvatar}
-                            onEnsureAvatarLoaded={onEnsureAvatarLoaded}
-                        />
-                    </div>
-
-                    {/* 第二行：名称与别名并排 */}
-                    <div className="da-material-identity-row-2">
-                        <div className="da-material-single-field">
-                            <label className="da-material-compact-label">
-                                名称 <span className="da-required-mark">*</span>
-                            </label>
-                            <input
-                                type="text"
-                                className="da-input da-material-title-input da-char-name-input"
-                                value={draft.name}
-                                placeholder="例如: 爱丽丝"
-                                onInput={(e) =>
-                                    charController.updateDraft(
-                                        'name',
-                                        (e.currentTarget as HTMLInputElement).value
-                                    )
-                                }
-                            />
-                        </div>
-
-                        <div className="da-material-single-field">
-                            <label className="da-material-compact-label">别名（以 | 分隔）</label>
-                            <input
-                                type="text"
-                                className="da-input da-material-title-input da-char-aliases-input"
-                                value={draft.aliases}
-                                placeholder="以 | 分隔，例如: alice|爱丽丝"
-                                onInput={(e) =>
-                                    charController.updateDraft(
-                                        'aliases',
-                                        (e.currentTarget as HTMLInputElement).value
-                                    )
-                                }
-                            />
-                        </div>
-                    </div>
-
-                    {/* 第三行：角色描述全宽 */}
-                    <div className="da-material-single-field">
-                        <label className="da-material-compact-label">角色描述</label>
-                        <textarea
-                            className="da-char-description-textarea"
-                            value={draft.description}
-                            placeholder="填写角色性格背景、外貌气质与剧情定位，会随素材通道发给 AI 参考..."
-                            onInput={(e) =>
-                                charController.updateDraft(
-                                    'description',
-                                    (e.currentTarget as HTMLTextAreaElement).value
-                                )
-                            }
-                        />
-                    </div>
-                </div>
-            </CardView>
-
-            {/* 2. 绘画标签卡片 (按头部与外貌、上身与躯干、下身与局部自然分组) */}
-            <CardView
-                title="绘画标签"
-                tooltip={CHARACTER_PAINT_TAGS_TOOLTIP}
-                actions={
-                    <div className="da-card-header-stats">
-                        <span className="da-token-stat-pill">
-                            触发词: ~{tokenStats.trigger}
-                        </span>
-                        <span className="da-token-stat-pill">
-                            总体: ~{tokenStats.total}
-                        </span>
-                    </div>
-                }
-            >
-                <div className="da-material-tags-stack">
-                    {/* 角色专属触发词置顶全宽 */}
-                    <div className="da-material-single-field">
-                        <div className="da-material-compact-label-row">
-                            <label className="da-material-compact-label">角色触发词</label>
-                            <span
-                                className="da-help-icon"
-                                data-tooltip={CHARACTER_TRIGGER_TOOLTIP}
-                                role="button"
-                                tabIndex={0}
-                                aria-label="查看角色触发词填写规范"
-                            >
-                                ?
-                            </span>
-                        </div>
-                        <input
-                            type="text"
-                            className="da-input da-material-title-input da-char-trigger-input da-material-tag-input"
-                            value={draft.trigger}
-                            placeholder="例如: hatsune_miku, vocaloid（原创角色无需专属标签，留空即可）"
-                            onInput={(e) =>
-                                charController.updateDraft(
-                                    'trigger',
-                                    (e.currentTarget as HTMLInputElement).value
-                                )
-                            }
-                        />
-                    </div>
-
-                    {/* 角色部位分层管理与 3 组自然折叠面板 */}
-                    <MaterialPartsManager
-                        kind="character"
-                        groups={CHAR_PART_GROUPS}
-                        defs={CHARACTER_PART_DEFS}
-                        parts={draft.parts}
-                        expandedSignal={charGroupExpanded}
-                        dirtySet={dirtySet}
-                        onChangePart={updatePart}
-                        onValidationChange={onPartsValidationChange}
+            <MaterialProfileEditor
+                kind="character"
+                draft={draft}
+                dirtySet={dirtySet}
+                nameInputClassName="da-char-name-input"
+                aliasesInputClassName="da-char-aliases-input"
+                triggerInputClassName="da-char-trigger-input"
+                groupExpandedSignal={charGroupExpanded}
+                avatar={{
+                    avatarId: draft.avatarId,
+                    displayTitle: draft.name,
+                    avatarUrl: draft.avatarId ? avatarUrlsSignal.value[draft.avatarId] || '' : '',
+                    onUploadAvatar,
+                    onRemoveAvatar,
+                    onEnsureAvatarLoaded,
+                }}
+                onChangeField={(field, val) => charController.updateDraft(field, val)}
+                onChangePart={(partKey, val) => {
+                    charController.updateDraft('parts', {
+                        ...draft.parts,
+                        [partKey as CharacterPartKey]: val,
+                    });
+                }}
+                onPartsValidationChange={onPartsValidationChange}
+                boundOutfitsCard={
+                    <BoundOutfitsSelectorCard
+                        title={`专属服装 (${boundIds.length} 套)`}
+                        selectLabel="可用服装："
+                        emptySelectLabel="服装库暂无可用服装"
+                        allBoundSelectLabel="已添加全部可用服装"
+                        emptyListHint="暂未添加专属服装"
+                        invalidBadgeText="失效"
+                        invalidBadgeTitle="引用的服装在服装库中不存在"
+                        boundIds={boundIds}
+                        availableOutfits={allOutfits}
+                        selectedOutfitId={selectedOutfitToBind.value}
+                        dirty={dirtySet.has('boundOutfitIds')}
+                        onSelectOutfit={(val) => {
+                            selectedOutfitToBind.value = val;
+                        }}
+                        onAddOutfit={handleAddBoundOutfit}
+                        onRemoveOutfit={handleRemoveBoundOutfit}
+                        onCleanInvalidOutfits={handleCleanInvalidBoundOutfits}
                     />
-                </div>
-            </CardView>
-
-            {/* 3. 专属服装卡片 */}
-            <CardView title={`专属服装 (${boundIds.length} 套)`}>
-                <div className="da-character-outfits-section">
-                    <div className="da-char-outfit-toolbar">
-                        <div className="da-char-outfit-toolbar__left">
-                            <label className="da-char-outfit-toolbar__label">可用服装：</label>
-                            <SelectControl
-                                className="da-char-outfit-select"
-                                disabled={unboundOutfits.length === 0}
-                                isPlaceholder={unboundOutfits.length === 0}
-                                value={effectiveOutfitToAdd}
-                                onChange={(val) => {
-                                    selectedOutfitToBind.value = val;
-                                }}
-                                options={
-                                    unboundOutfits.length === 0
-                                        ? [
-                                              {
-                                                  value: '',
-                                                  label:
-                                                      allOutfits.length === 0
-                                                          ? '服装库暂无可用服装'
-                                                          : '已添加全部可用服装',
-                                              },
-                                          ]
-                                        : unboundOutfits.map((o) => ({
-                                              value: o.id,
-                                              label: o.data?.name || o.name,
-                                          }))
-                                }
-                            />
-                        </div>
-                        <div className="da-char-outfit-toolbar__actions">
-                            <ButtonControl
-                                label="添加服装"
-                                variant="secondary"
-                                size="sm"
-                                disabled={!effectiveOutfitToAdd}
-                                onClick={handleAddBoundOutfit}
-                            />
-                            {invalidBoundCount > 0 && (
-                                <ButtonControl
-                                    label={`清理失效服装 (${invalidBoundCount})`}
-                                    variant="danger"
-                                    size="sm"
-                                    onClick={handleCleanInvalidBoundOutfits}
-                                />
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="da-char-outfit-list">
-                        {boundIds.length === 0 ? (
-                            <div className="da-empty-hint">
-                                暂未添加专属服装
-                            </div>
-                        ) : (
-                            boundIds.map((refId) => {
-                                const outfitPreset = allOutfits.find(
-                                    (o) => o.id === refId.trim()
-                                );
-                                const isValid = Boolean(outfitPreset);
-                                const displayName = outfitPreset
-                                    ? outfitPreset.data?.name || outfitPreset.name
-                                    : refId;
-                                const description = outfitPreset?.data?.description || '';
-
-                                return (
-                                    <div
-                                        key={refId}
-                                        className={`da-char-outfit-card ${
-                                            isValid ? 'is-valid' : 'is-invalid'
-                                        }`}
-                                    >
-                                        <div className="da-char-outfit-card__info">
-                                            <span className="da-char-outfit-card__name">
-                                                {displayName}
-                                            </span>
-                                            {!isValid && (
-                                                <span
-                                                    className="da-status-badge da-status-badge--invalid"
-                                                    title="引用的服装在服装库中不存在"
-                                                >
-                                                    失效
-                                                </span>
-                                            )}
-                                            {description && (
-                                                <span className="da-char-outfit-card__description">
-                                                    {description}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <button
-                                            type="button"
-                                            className="da-wi-icon-btn da-wi-icon-btn--danger"
-                                            title="移除此服装"
-                                            onClick={() => handleRemoveBoundOutfit(refId)}
-                                            dangerouslySetInnerHTML={{ __html: ICONS.trash }}
-                                        />
-                                    </div>
-                                );
-                            })
-                        )}
-                    </div>
-                </div>
-            </CardView>
+                }
+            />
         </div>
     );
 }

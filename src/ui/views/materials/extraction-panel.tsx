@@ -16,6 +16,8 @@ import {
     SwitchControl,
     ButtonControl,
     BadgeView,
+    TextInputControl,
+    TextareaControl,
 } from '../../framework';
 import { PresetToolbar } from '../../composite';
 import type { PresetController } from '../../state';
@@ -116,30 +118,20 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                     <div className="da-tag-affix-group">
                         <div className="da-tag-affix-item">
                             <span className="da-tag-affix-label">起始标记</span>
-                            <input
-                                type="text"
-                                className="da-input da-input--sm da-tag-affix-input"
+                            <TextInputControl
                                 value={ext.charStartTag}
                                 placeholder="<character>"
-                                onInput={(e) =>
-                                    updateExtractionConfig({
-                                        charStartTag: (e.currentTarget as HTMLInputElement).value,
-                                    })
-                                }
+                                inputClassName="da-input--sm da-tag-affix-input"
+                                onChange={(val) => updateExtractionConfig({ charStartTag: val })}
                             />
                         </div>
                         <div className="da-tag-affix-item">
                             <span className="da-tag-affix-label">结束标记</span>
-                            <input
-                                type="text"
-                                className="da-input da-input--sm da-tag-affix-input"
+                            <TextInputControl
                                 value={ext.charEndTag}
                                 placeholder="</character>"
-                                onInput={(e) =>
-                                    updateExtractionConfig({
-                                        charEndTag: (e.currentTarget as HTMLInputElement).value,
-                                    })
-                                }
+                                inputClassName="da-input--sm da-tag-affix-input"
+                                onChange={(val) => updateExtractionConfig({ charEndTag: val })}
                             />
                         </div>
                     </div>
@@ -153,30 +145,20 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                     <div className="da-tag-affix-group">
                         <div className="da-tag-affix-item">
                             <span className="da-tag-affix-label">起始标记</span>
-                            <input
-                                type="text"
-                                className="da-input da-input--sm da-tag-affix-input"
+                            <TextInputControl
                                 value={ext.outfitStartTag}
                                 placeholder="<outfit>"
-                                onInput={(e) =>
-                                    updateExtractionConfig({
-                                        outfitStartTag: (e.currentTarget as HTMLInputElement).value,
-                                    })
-                                }
+                                inputClassName="da-input--sm da-tag-affix-input"
+                                onChange={(val) => updateExtractionConfig({ outfitStartTag: val })}
                             />
                         </div>
                         <div className="da-tag-affix-item">
                             <span className="da-tag-affix-label">结束标记</span>
-                            <input
-                                type="text"
-                                className="da-input da-input--sm da-tag-affix-input"
+                            <TextInputControl
                                 value={ext.outfitEndTag}
                                 placeholder="</outfit>"
-                                onInput={(e) =>
-                                    updateExtractionConfig({
-                                        outfitEndTag: (e.currentTarget as HTMLInputElement).value,
-                                    })
-                                }
+                                inputClassName="da-input--sm da-tag-affix-input"
+                                onChange={(val) => updateExtractionConfig({ outfitEndTag: val })}
                             />
                         </div>
                     </div>
@@ -235,15 +217,13 @@ export function ExtractionPanel(props: ExtractionPanelProps): VNode {
                     </div>
                 }
             >
-                <textarea
-                    className="da-textarea da-sandbox-textarea"
+                <TextareaControl
+                    className="da-sandbox-textarea"
                     rows={4}
                     value={sandboxText.value}
                     placeholder="粘贴包含 <character> 或 <outfit> 档案块的 AI 回复文本进行实时提取测试..."
-                    onInput={(e) => {
-                        sandboxText.value = (
-                            e.currentTarget as HTMLTextAreaElement
-                        ).value;
+                    onChange={(val) => {
+                        sandboxText.value = val;
                     }}
                 />
 

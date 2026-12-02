@@ -49,6 +49,8 @@ export interface ExtractedArchiveItem {
     description: string;
     /** 绑定的服装预设 ID 或名称列表（仅 kind === 'character' 有效） */
     boundOutfitIds: string[];
+    /** 可选参考图索引 ID（由提取确认弹窗上传或清除；未修改时为 undefined） */
+    avatarId?: string;
     /** 预置部位 Tags（角色含 16 项，服装含 10 项） */
     parts: Record<string, string>;
 }
@@ -452,6 +454,21 @@ function mergeTextField(existingVal: string, incomingVal: string, strategy: Arch
  * 3. `fill_empty`：仅填补已有档案中为空的说明、触发词与部位字段，保留用户已手动填写的内容；
  * 4. 别名列表无论何种合并策略均执行并集去重。
  */
+function resolveMergedAvatarId(
+    oldAvatarId: string,
+    incomingAvatarId: string | undefined,
+    strategy: ArchiveMergeStrategy
+): string {
+    if (incomingAvatarId === undefined) {
+        return oldAvatarId;
+    }
+    const cleanIncoming = incomingAvatarId.trim();
+    if (strategy === 'overwrite') {
+        return cleanIncoming;
+    }
+    return oldAvatarId.trim() ? oldAvatarId : cleanIncoming;
+}
+
 export function buildMergedArchivePreset(
     extracted: ExtractedArchiveItem,
     existingPreset: PresetItem<CharacterPresetData | OutfitPresetData> | undefined,
@@ -468,6 +485,7 @@ export function buildMergedArchivePreset(
         const asciiSlug = cleanName.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 24);
         const safeId = `${idPrefix}${asciiSlug ? `${asciiSlug}_` : ''}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
         const incomingTrigger = (extracted.trigger || '').trim();
+        const incomingAvatarId = (extracted.avatarId || '').trim();
 
         if (extracted.kind === 'character') {
             const data = normalizeCharacterData({
@@ -475,7 +493,7 @@ export function buildMergedArchivePreset(
                 aliases: extracted.aliases,
                 trigger: incomingTrigger,
                 description: extracted.description,
-                avatarId: '',
+                avatarId: incomingAvatarId,
                 boundOutfitIds: resolvedIncomingOutfitIds,
                 parts: { ...extracted.parts },
             });
@@ -493,7 +511,7 @@ export function buildMergedArchivePreset(
             aliases: extracted.aliases,
             description: extracted.description,
             trigger: incomingTrigger,
-            avatarId: '',
+            avatarId: incomingAvatarId,
             parts: { ...extracted.parts },
         });
         return {
@@ -521,6 +539,7 @@ export function buildMergedArchivePreset(
 
         const finalDescription = mergeTextField(oldChar.description, extracted.description, strategy);
         const finalTrigger = mergeTextField(oldChar.trigger, extracted.trigger, strategy);
+        const finalAvatarId = resolveMergedAvatarId(oldChar.avatarId, extracted.avatarId, strategy);
 
         const baseOutfits = existingOutfits
             ? resolveOutfitIdsFromRefs(oldChar.boundOutfitIds, existingOutfits)
@@ -535,6 +554,7 @@ export function buildMergedArchivePreset(
             aliases: mergeAliasString(finalName, oldChar.aliases, cleanName, extracted.aliases),
             trigger: finalTrigger,
             description: finalDescription,
+            avatarId: finalAvatarId,
             boundOutfitIds: mergedOutfits,
             parts: mergedParts,
         });
@@ -561,6 +581,7 @@ export function buildMergedArchivePreset(
 
     const finalDescription = mergeTextField(oldOutfit.description, extracted.description, strategy);
     const finalTrigger = mergeTextField(oldOutfit.trigger, extracted.trigger, strategy);
+    const finalAvatarId = resolveMergedAvatarId(oldOutfit.avatarId, extracted.avatarId, strategy);
 
     const nextOutfitData = normalizeOutfitData({
         ...oldOutfit,
@@ -568,6 +589,7 @@ export function buildMergedArchivePreset(
         aliases: mergeAliasString(finalName, oldOutfit.aliases, cleanName, extracted.aliases),
         description: finalDescription,
         trigger: finalTrigger,
+        avatarId: finalAvatarId,
         parts: mergedParts,
     });
 

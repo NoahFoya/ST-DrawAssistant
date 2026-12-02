@@ -9,13 +9,11 @@
 
 import type { VNode } from 'preact';
 import type { CharacterPresetData, OutfitPresetData, PresetItem } from '@types';
-import { useRef, useLayoutEffect } from 'preact/hooks';
 import {
     createPreactSettingsView,
     SegmentedControlView,
     type StatefulSettingsView,
 } from '../framework';
-import { bindDelegatedTagAutocomplete } from '../composite/tag-autocomplete';
 import { openSessionMaterialEditorModal } from '../modal/session-material-editor-modal';
 import {
     MaterialsState,
@@ -31,24 +29,10 @@ import { FormatPanel } from './materials/format-panel';
 
 export function MaterialsTab(props: { state: MaterialsState }): VNode {
     const { state } = props;
-    const containerRef = useRef<HTMLDivElement | null>(null);
     const currentTab = state.subTab.value;
 
-    useLayoutEffect(() => {
-        const el = containerRef.current;
-        if (!el) return;
-        const delegation = bindDelegatedTagAutocomplete(
-            el,
-            '.da-material-tag-textarea, .da-material-tag-input',
-            { mode: 'lexicon-only' }
-        );
-        return () => {
-            delegation.dispose();
-        };
-    }, []);
-
     return (
-        <div ref={containerRef} className="da-materials-view-container">
+        <div className="da-materials-view-container">
             <div className="da-subtab-nav-bar">
                 <SegmentedControlView
                     size="lg"

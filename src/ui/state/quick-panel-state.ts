@@ -21,7 +21,10 @@ import type {
     ThinkingDisplayMode,
 } from '@types';
 import type { Disposable } from '../types';
-import { reconcileOpenAIDimensionsForModel } from '../../domain';
+import {
+    buildSelectOptionsWithCurrent,
+    reconcileOpenAIDimensionsForModel,
+} from '../../domain';
 import {
     sessionMaterialStore,
     settingsStore,
@@ -44,29 +47,7 @@ export interface QuickPanelStateOptions {
     readonly onSettingsUpdated?: () => void;
 }
 
-/** 构建确保包含当前已选值的下拉选项列表 */
-export function buildSelectOptionsWithCurrent(
-    baseOptions: ReadonlyArray<QuickSelectOption>,
-    currentVal: string | undefined,
-    emptyPlaceholder?: string
-): QuickSelectOption[] {
-    const list: QuickSelectOption[] = [];
-    if (emptyPlaceholder !== undefined) {
-        list.push({ label: emptyPlaceholder, value: '' });
-    }
-    const seen = new Set<string>(list.map((o) => o.value));
-    for (const opt of baseOptions) {
-        if (!seen.has(opt.value)) {
-            seen.add(opt.value);
-            list.push({ label: opt.label, value: opt.value });
-        }
-    }
-    const trimmed = (currentVal || '').trim();
-    if (trimmed && !seen.has(trimmed)) {
-        list.unshift({ label: trimmed, value: trimmed });
-    }
-    return list;
-}
+export { buildSelectOptionsWithCurrent };
 
 export class QuickPanelState implements Disposable {
     public readonly activeTab = signal<QuickPanelTabId>('general');

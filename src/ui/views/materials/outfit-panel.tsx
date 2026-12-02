@@ -5,21 +5,10 @@
 import type { VNode } from 'preact';
 import type { Signal } from '@preact/signals';
 import type { OutfitPresetData, OutfitPartKey } from '@types';
-import { CardView } from '../../framework';
 import { PresetToolbar, type PresetActionType } from '../../composite';
 import type { PresetController } from '../../state';
-import {
-    OUTFIT_PAINT_TAGS_TOOLTIP,
-    OUTFIT_PART_DEFS,
-    OUTFIT_TRIGGER_TOOLTIP,
-    normalizeOutfitData,
-    computeOutfitTokenStats,
-} from '../../../pipeline/material-definitions';
-import {
-    OUTFIT_PART_GROUPS,
-    AvatarBox,
-    MaterialPartsManager,
-} from './material-types';
+import { normalizeOutfitData } from '../../../pipeline/material-definitions';
+import { MaterialProfileEditor } from './material-profile-editor';
 
 export interface OutfitPanelProps {
     outfitController: PresetController<OutfitPresetData>;
@@ -52,15 +41,6 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
     const isDirty = outfitController.isDirty.value;
     const dirtySet = outfitController.dirtyFields.value;
 
-    const updatePart = (partKey: OutfitPartKey, val: string) => {
-        outfitController.updateDraft('parts', {
-            ...draft.parts,
-            [partKey]: val,
-        });
-    };
-
-    const tokenStats = computeOutfitTokenStats(draft);
-
     return (
         <div className="da-material-subpanel">
             <div className="da-material-preset-bar">
@@ -73,133 +53,32 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                 />
             </div>
 
-            {/* 1. 基本属性卡片 */}
-            <CardView title="基本属性" dirty={isDirty}>
-                <div className="da-material-identity-layout">
-                    {/* 第一行：居中紧凑参考图 (3:4 比例，缩小尺寸居顶居中) */}
-                    <div className="da-material-avatar-center-wrap">
-                        <AvatarBox
-                            kind="outfit"
-                            avatarId={draft.avatarId}
-                            displayTitle={draft.name}
-                            avatarUrl={draft.avatarId ? avatarUrlsSignal.value[draft.avatarId] || '' : ''}
-                            onUploadAvatar={onUploadAvatar}
-                            onRemoveAvatar={onRemoveAvatar}
-                            onEnsureAvatarLoaded={onEnsureAvatarLoaded}
-                        />
-                    </div>
-
-                    {/* 第二行：名称与别名并排 */}
-                    <div className="da-material-identity-row-2">
-                        <div className="da-material-single-field">
-                            <label className="da-material-compact-label">
-                                名称 <span className="da-required-mark">*</span>
-                            </label>
-                            <input
-                                type="text"
-                                className="da-input da-material-title-input da-outfit-name-input"
-                                value={draft.name}
-                                placeholder="主调用名与显示名，如: 学院制服"
-                                onInput={(e) =>
-                                    outfitController.updateDraft(
-                                        'name',
-                                        (e.currentTarget as HTMLInputElement).value
-                                    )
-                                }
-                            />
-                        </div>
-
-                        <div className="da-material-single-field">
-                            <label className="da-material-compact-label">别名（以 | 分隔）</label>
-                            <input
-                                type="text"
-                                className="da-input da-material-title-input da-outfit-aliases-input"
-                                value={draft.aliases}
-                                placeholder="以 | 分隔，例如: school_uniform|制服"
-                                onInput={(e) =>
-                                    outfitController.updateDraft(
-                                        'aliases',
-                                        (e.currentTarget as HTMLInputElement).value
-                                    )
-                                }
-                            />
-                        </div>
-                    </div>
-
-                    {/* 第三行：服装描述全宽 */}
-                    <div className="da-material-single-field">
-                        <label className="da-material-compact-label">服装描述</label>
-                        <textarea
-                            className="da-material-description-textarea da-outfit-description-textarea"
-                            value={draft.description}
-                            placeholder="填写服装风格、面料剪裁与整体款式说明，会随素材通道发给 AI 参考..."
-                            onInput={(e) =>
-                                outfitController.updateDraft(
-                                    'description',
-                                    (e.currentTarget as HTMLTextAreaElement).value
-                                )
-                            }
-                        />
-                    </div>
-                </div>
-            </CardView>
-
-            {/* 2. 绘画标签卡片 (按主要服装与内衣、鞋袜与配饰自然分组) */}
-            <CardView
-                title="绘画标签"
-                tooltip={OUTFIT_PAINT_TAGS_TOOLTIP}
-                actions={
-                    <div className="da-card-header-stats">
-                        <span className="da-token-stat-pill">
-                            触发词: ~{tokenStats.trigger}
-                        </span>
-                        <span className="da-token-stat-pill">
-                            总体: ~{tokenStats.total}
-                        </span>
-                    </div>
-                }
-            >
-                <div className="da-material-tags-stack">
-                    {/* 服装专属触发词置顶全宽 */}
-                    <div className="da-material-single-field">
-                        <div className="da-material-compact-label-row">
-                            <label className="da-material-compact-label">服装触发词</label>
-                            <span
-                                className="da-help-icon"
-                                data-tooltip={OUTFIT_TRIGGER_TOOLTIP}
-                                role="button"
-                                tabIndex={0}
-                                aria-label="查看服装触发词填写规范"
-                            >
-                                ?
-                            </span>
-                        </div>
-                        <input
-                            type="text"
-                            className="da-input da-material-title-input da-outfit-trigger-input da-material-tag-input"
-                            value={draft.trigger}
-                            placeholder="例如: school_uniform, serafuku（通用或自设服饰无需专属标识，留空即可）"
-                            onInput={(e) =>
-                                outfitController.updateDraft(
-                                    'trigger',
-                                    (e.currentTarget as HTMLInputElement).value
-                                )
-                            }
-                        />
-                    </div>
-
-                    <MaterialPartsManager
-                        kind="outfit"
-                        groups={OUTFIT_PART_GROUPS}
-                        defs={OUTFIT_PART_DEFS}
-                        parts={draft.parts}
-                        expandedSignal={outfitGroupExpanded}
-                        dirtySet={dirtySet}
-                        onChangePart={updatePart}
-                        onValidationChange={onPartsValidationChange}
-                    />
-                </div>
-            </CardView>
+            <MaterialProfileEditor
+                kind="outfit"
+                draft={draft}
+                dirtySet={dirtySet}
+                nameInputClassName="da-outfit-name-input"
+                aliasesInputClassName="da-outfit-aliases-input"
+                descTextareaClassName="da-outfit-description-textarea"
+                triggerInputClassName="da-outfit-trigger-input"
+                groupExpandedSignal={outfitGroupExpanded}
+                avatar={{
+                    avatarId: draft.avatarId,
+                    displayTitle: draft.name,
+                    avatarUrl: draft.avatarId ? avatarUrlsSignal.value[draft.avatarId] || '' : '',
+                    onUploadAvatar,
+                    onRemoveAvatar,
+                    onEnsureAvatarLoaded,
+                }}
+                onChangeField={(field, val) => outfitController.updateDraft(field, val)}
+                onChangePart={(partKey, val) => {
+                    outfitController.updateDraft('parts', {
+                        ...draft.parts,
+                        [partKey as OutfitPartKey]: val,
+                    });
+                }}
+                onPartsValidationChange={onPartsValidationChange}
+            />
         </div>
     );
 }

@@ -14,6 +14,8 @@ import {
     SegmentedControlView,
     ButtonControl,
     BadgeView,
+    TextInputControl,
+    TextareaControl,
 } from '../../framework';
 import { PresetToolbar } from '../../composite';
 import type { PresetController } from '../../state';
@@ -330,36 +332,35 @@ export function FormatPanel(props: FormatPanelProps): VNode {
 
                                     {/* 中文功能说明 */}
                                     <div className="da-macro-desc-wrap">
-                                        <input
-                                            type="text"
-                                            className="da-input da-input--sm da-macro-desc-input"
+                                        <TextInputControl
                                             value={rule.description || ''}
+                                            inputClassName="da-input--sm da-macro-desc-input"
                                             placeholder={
                                                 isChar
                                                     ? '中文说明 (如: 半身构图，呈现上身、胸型与双手)'
                                                     : '中文说明 (如: 上身穿搭，头饰、上装与配饰)'
                                             }
-                                            onInput={(e) => {
-                                                const val = (e.currentTarget as HTMLInputElement).value;
+                                            onChange={(val) => {
                                                 updateRule(idx, { ...rule, description: val });
                                             }}
                                         />
                                     </div>
 
                                     {/* 只读部位计数 Badge */}
-                                    <span
-                                        className="da-badge da-badge--subtle"
-                                        title="当前包含部位数量"
-                                    >
-                                        {rule.targetParts.length} 部位
-                                    </span>
+                                    <BadgeView
+                                        text={`${rule.targetParts.length} 部位`}
+                                        variant="neutral"
+                                        className="da-badge--subtle"
+                                    />
 
-                                    <button
-                                        type="button"
-                                        className="da-btn da-btn--ghost da-btn--danger da-btn--sm da-macro-delete-btn"
-                                        title={`删除此${isChar ? '角色' : '服装'}宏`}
+                                    <ButtonControl
+                                        variant="ghost"
+                                        size="sm"
+                                        icon={ICONS.trash}
+                                        tooltip={`删除此${isChar ? '角色' : '服装'}宏`}
+                                        ariaLabel={`删除此${isChar ? '角色' : '服装'}宏`}
+                                        className="da-btn--icon da-btn--danger da-macro-delete-btn"
                                         onClick={() => deleteRule(idx)}
-                                        dangerouslySetInnerHTML={{ __html: ICONS.trash }}
                                     />
                                 </div>
 
@@ -564,15 +565,13 @@ export function FormatPanel(props: FormatPanelProps): VNode {
                         .map((cfg) => (
                             <div key={cfg.kind} className="da-format-template-section">
                                 <div className="da-format-editor-box">
-                                    <textarea
+                                    <TextareaControl
                                         id={cfg.textareaId}
-                                        className={`da-textarea da-format-editor-textarea ${cfg.textareaCls}`}
+                                        className={`da-format-editor-textarea ${cfg.textareaCls}`}
                                         rows={cfg.kind === 'macro' ? 2 : 5}
-                                        value={cfg.value}
+                                        value={cfg.value || ''}
                                         placeholder={cfg.placeholder}
-                                        onInput={(e) =>
-                                            cfg.updateValue((e.currentTarget as HTMLTextAreaElement).value)
-                                        }
+                                        onChange={(val) => cfg.updateValue(val)}
                                     />
                                     {isVariablesDrawerOpen.value && (
                                         <div className="da-format-editor-drawer">

@@ -86,6 +86,11 @@ export interface ExportSessionToGlobalOptions {
     readonly newName?: string;
 }
 
+export interface ExportMaterialToGlobalOptions extends ExportSessionToGlobalOptions {
+    /** 可选关联的已存会话条目 ID；仅当该条目存在于当前会话时同步刷新 `syncMeta` */
+    readonly linkedSessionId?: string;
+}
+
 export interface ExportSessionToGlobalResult {
     readonly globalId: string;
     readonly name: string;
@@ -795,35 +800,38 @@ export class SessionMaterialStore {
     }
 
     /**
-     * 当前会话 ➔ 全局预设库：将当前会话中的角色/服装档案导出为新全局预设，或覆盖写回至指定全局预设。
-     * 写回后保留当前会话中的档案副本与启用规则不删除，仅更新双向关联索引 `syncMeta`。
+     * 当前会话 / 编辑草稿 ➔ 全局预设库：将指定档案条目导出为新全局预设，或覆盖写回至指定全局预设。
+     * 不改写当前会话内档案本体；仅当 `options.linkedSessionId` 指向当前会话已存档案时更新 `syncMeta`。
      */
-    public exportSessionToGlobal(
+    public exportMaterialItemToGlobal(
         kind: 'character' | 'outfit',
-        sessionId: string,
-        options: ExportSessionToGlobalOptions = {}
+        sourceItem: PresetItem<CharacterPresetData | OutfitPresetData>,
+        options: ExportMaterialToGlobalOptions = {}
     ): ExportSessionToGlobalResult | null {
-        const cleanId = (sessionId || '').trim();
-        if (!cleanId || !this.globalPort) return null;
+        if (!this.globalPort) return null;
 
         const cur = this.getState();
         const storeKey = kind === 'character' ? 'sessionCharacters' : 'sessionOutfits';
-        const sessionItem = cur[storeKey][cleanId];
-        if (!sessionItem) return null;
+        const cleanSessionId = (options.linkedSessionId || sourceItem.id || '').trim();
+        const hasPersistedSession = Boolean(cleanSessionId && cleanSessionId in cur[storeKey]);
 
         const globalList =
             kind === 'character' ? this.globalPort.getCharacters() : this.globalPort.getOutfits();
-        const metaKey = buildSyncMetaKey(kind, cleanId);
+        const metaKey = cleanSessionId ? buildSyncMetaKey(kind, cleanSessionId) : '';
         const targetLookupId =
-            (options.targetGlobalId || '').trim() || cur.syncMeta?.[metaKey]?.globalId || cleanId;
-        const existingGlobalById = globalList.find((g) => g.id === targetLookupId);
+            (options.targetGlobalId || '').trim() ||
+            (metaKey ? cur.syncMeta?.[metaKey]?.globalId : undefined) ||
+            cleanSessionId;
+        const existingGlobalById = targetLookupId
+            ? globalList.find((g) => g.id === targetLookupId)
+            : undefined;
 
         const mode = options.mode ?? (existingGlobalById ? 'overwrite' : 'save_as_new');
         const targetExisting = mode === 'overwrite' ? existingGlobalById : undefined;
         const desiredRawName = (
             options.newName ||
-            sessionItem.name ||
-            sessionItem.data?.name ||
+            sourceItem.name ||
+            sourceItem.data?.name ||
             targetExisting?.name ||
             ''
         ).trim();
@@ -842,14 +850,15 @@ export class SessionMaterialStore {
             resultMode = 'updated';
         } else {
             const usedGlobalIds = new Set(globalList.map((g) => g.id));
-            targetGlobalId = usedGlobalIds.has(cleanId)
-                ? buildUniqueSessionId(kind, desiredRawName || 'synced', usedGlobalIds)
-                : cleanId;
+            targetGlobalId =
+                cleanSessionId && !usedGlobalIds.has(cleanSessionId)
+                    ? cleanSessionId
+                    : buildUniqueSessionId(kind, desiredRawName || 'synced', usedGlobalIds);
             finalName = resolveUniquePresetCopyName(desiredRawName, globalList);
             resultMode = 'created';
         }
 
-        const clonedData = structuredClone(sessionItem.data);
+        const clonedData = structuredClone(sourceItem.data);
         clonedData.name = finalName;
 
         if (kind === 'character') {
@@ -874,7 +883,7 @@ export class SessionMaterialStore {
         }
 
         const persistedItem = {
-            ...structuredClone(sessionItem),
+            ...structuredClone(sourceItem),
             id: targetGlobalId,
             name: finalName,
             data: clonedData,
@@ -886,25 +895,50 @@ export class SessionMaterialStore {
             this.globalPort.saveGlobalOutfit(persistedItem as PresetItem<OutfitPresetData>);
         }
 
-        const nextSyncMeta = { ...(cur.syncMeta || {}) };
-        nextSyncMeta[metaKey] = {
-            globalId: targetGlobalId,
-            syncedAt: now,
-        };
+        if (hasPersistedSession && metaKey) {
+            const nextSyncMeta = { ...(cur.syncMeta || {}) };
+            nextSyncMeta[metaKey] = {
+                globalId: targetGlobalId,
+                syncedAt: now,
+            };
 
-        this.commitState(
-            {
-                ...cur,
-                syncMeta: nextSyncMeta,
-            },
-            'material-synced'
-        );
+            this.commitState(
+                {
+                    ...cur,
+                    syncMeta: nextSyncMeta,
+                },
+                'material-synced'
+            );
+        }
 
         return {
             globalId: targetGlobalId,
             name: finalName,
             mode: resultMode,
         };
+    }
+
+    /**
+     * 当前会话 ➔ 全局预设库：将当前会话中的角色/服装档案导出为新全局预设，或覆盖写回至指定全局预设。
+     * 写回后保留当前会话中的档案副本与启用规则不删除，仅更新双向关联索引 `syncMeta`。
+     */
+    public exportSessionToGlobal(
+        kind: 'character' | 'outfit',
+        sessionId: string,
+        options: ExportSessionToGlobalOptions = {}
+    ): ExportSessionToGlobalResult | null {
+        const cleanId = (sessionId || '').trim();
+        if (!cleanId) return null;
+
+        const cur = this.getState();
+        const storeKey = kind === 'character' ? 'sessionCharacters' : 'sessionOutfits';
+        const sessionItem = cur[storeKey][cleanId];
+        if (!sessionItem) return null;
+
+        return this.exportMaterialItemToGlobal(kind, sessionItem, {
+            ...options,
+            linkedSessionId: cleanId,
+        });
     }
 
     /** 收集当前会话档案中引用的头像 ID（防止全局库回收仍被会话使用的头像） */

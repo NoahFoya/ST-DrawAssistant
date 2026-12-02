@@ -3,9 +3,7 @@
  */
 
 import type { VNode } from 'preact';
-import { useState } from 'preact/hooks';
 import type {
-    ActivationTriggerMode,
     CharacterPresetData,
     MaterialExtractionPresetData,
     MaterialFormatPresetData,
@@ -18,11 +16,10 @@ import {
     normalizeOutfitData,
 } from '../../../pipeline/material-definitions';
 import { getResolvedSessionMaterials } from '../../../store';
+import { SessionActivationList, SessionImportBar } from '../../composite';
 import {
-    ButtonControl,
     NumberInputControl,
     SelectControl,
-    SegmentedControlView,
     SwitchControl,
 } from '../../framework';
 import { QuickSection, QuickFormRow, type QuickPanelSubViewProps } from './quick-shared';
@@ -44,9 +41,6 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
         (s.presets?.characters as Array<PresetItem<CharacterPresetData>> | undefined) || [];
     const globalOutfits =
         (s.presets?.outfits as Array<PresetItem<OutfitPresetData>> | undefined) || [];
-
-    const [selectedGlobalCharId, setSelectedGlobalCharId] = useState<string>('');
-    const [selectedGlobalOutfitId, setSelectedGlobalOutfitId] = useState<string>('');
 
     const resolved = hasActiveChat
         ? getResolvedSessionMaterials(sessionState)
@@ -86,170 +80,50 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                                 onChange={(val) => state.updateSessionMaterialConfig({ scanDepth: val })}
                             />
                         </QuickFormRow>
-                        <div className="da-fqp-import-bar">
-                            <SelectControl
-                                value={selectedGlobalCharId}
-                                isPlaceholder={!selectedGlobalCharId}
-                                disabled={globalCharacters.length === 0}
-                                options={[
-                                    {
-                                        label:
-                                            globalCharacters.length === 0
-                                                ? '全局角色预设为空'
-                                                : '选择角色预设添加到当前会话...',
-                                        value: '',
-                                    },
-                                    ...globalCharacters.map((c) => ({
-                                        label: c.name || c.data?.name || c.id,
-                                        value: c.id,
-                                    })),
-                                ]}
-                                onChange={(val) => setSelectedGlobalCharId(val)}
-                            />
-                            <ButtonControl
-                                size="sm"
-                                variant="secondary"
-                                label="添加角色"
-                                disabled={!selectedGlobalCharId}
-                                onClick={() => {
-                                    if (!selectedGlobalCharId) return;
-                                    void state
-                                        .importGlobalPresetToSession('character', selectedGlobalCharId)
-                                        .then(() => setSelectedGlobalCharId(''));
-                                }}
-                            />
-                        </div>
-                        <div className="da-fqp-import-bar">
-                            <SelectControl
-                                value={selectedGlobalOutfitId}
-                                isPlaceholder={!selectedGlobalOutfitId}
-                                disabled={globalOutfits.length === 0}
-                                options={[
-                                    {
-                                        label:
-                                            globalOutfits.length === 0
-                                                ? '全局服装预设为空'
-                                                : '选择服装预设添加到当前会话...',
-                                        value: '',
-                                    },
-                                    ...globalOutfits.map((o) => ({
-                                        label: o.name || o.data?.name || o.id,
-                                        value: o.id,
-                                    })),
-                                ]}
-                                onChange={(val) => setSelectedGlobalOutfitId(val)}
-                            />
-                            <ButtonControl
-                                size="sm"
-                                variant="secondary"
-                                label="添加服装"
-                                disabled={!selectedGlobalOutfitId}
-                                onClick={() => {
-                                    if (!selectedGlobalOutfitId) return;
-                                    void state
-                                        .importGlobalPresetToSession('outfit', selectedGlobalOutfitId)
-                                        .then(() => setSelectedGlobalOutfitId(''));
-                                }}
-                            />
-                        </div>
+                        <SessionImportBar<CharacterPresetData>
+                            variant="compact"
+                            globalPresets={globalCharacters}
+                            emptyPlaceholder="全局角色预设为空"
+                            selectPlaceholder="选择角色预设添加到当前会话..."
+                            addButtonLabel="添加角色"
+                            onImport={(id) => state.importGlobalPresetToSession('character', id)}
+                        />
+                        <SessionImportBar<OutfitPresetData>
+                            variant="compact"
+                            globalPresets={globalOutfits}
+                            emptyPlaceholder="全局服装预设为空"
+                            selectPlaceholder="选择服装预设添加到当前会话..."
+                            addButtonLabel="添加服装"
+                            onImport={(id) => state.importGlobalPresetToSession('outfit', id)}
+                        />
                     </QuickSection>
 
                     <QuickSection title={`角色启用列表 (${resolved.characters.length})`}>
-                        {resolved.characters.length === 0 ? (
-                            <div className="da-fqp-empty">当前会话暂无角色，请从预设库添加或前往启用设置创建</div>
-                        ) : (
-                            resolved.characters.map((entry) => {
-                                const data = normalizeCharacterData(entry.item.data);
-                                const displayName = data.name || entry.item.name;
-                                const rule = entry.rule;
-                                const triggerMode: ActivationTriggerMode =
-                                    rule?.triggerMode === 'always' ? 'always' : 'keyword';
-                                return (
-                                    <div key={entry.id} className="da-fqp-item-row">
-                                        <div className="da-fqp-item-row__left">
-                                            <SwitchControl
-                                                value={Boolean(rule?.enabled)}
-                                                onChange={(val) =>
-                                                    state.updateSessionMaterialRule('character', entry.id, {
-                                                        enabled: val,
-                                                        triggerMode,
-                                                    })
-                                                }
-                                            />
-                                            <span
-                                                className="da-fqp-item-row__name"
-                                                title={displayName}
-                                            >
-                                                {displayName}
-                                            </span>
-                                        </div>
-                                        <div className="da-fqp-item-row__right">
-                                            <SegmentedControlView
-                                                value={triggerMode}
-                                                options={[
-                                                    { label: '关键词', value: 'keyword' },
-                                                    { label: '常驻', value: 'always' },
-                                                ]}
-                                                onChange={(val) =>
-                                                    state.updateSessionMaterialRule('character', entry.id, {
-                                                        triggerMode: val as ActivationTriggerMode,
-                                                    })
-                                                }
-                                            />
-                                        </div>
-                                    </div>
-                                );
-                            })
-                        )}
+                        <SessionActivationList<CharacterPresetData>
+                            variant="compact"
+                            entries={resolved.characters}
+                            emptyText="当前会话暂无角色，请从预设库添加或前往启用设置创建"
+                            getDisplayName={(entry) =>
+                                normalizeCharacterData(entry.item.data).name || entry.item.name
+                            }
+                            onUpdateRule={(id, patch) =>
+                                state.updateSessionMaterialRule('character', id, patch)
+                            }
+                        />
                     </QuickSection>
 
                     <QuickSection title={`服装启用列表 (${resolved.outfits.length})`}>
-                        {resolved.outfits.length === 0 ? (
-                            <div className="da-fqp-empty">当前会话暂无服装，请从预设库添加或前往启用设置创建</div>
-                        ) : (
-                            resolved.outfits.map((entry) => {
-                                const data = normalizeOutfitData(entry.item.data);
-                                const displayName = data.name || entry.item.name;
-                                const rule = entry.rule;
-                                const triggerMode: ActivationTriggerMode =
-                                    rule?.triggerMode === 'always' ? 'always' : 'keyword';
-                                return (
-                                    <div key={entry.id} className="da-fqp-item-row">
-                                        <div className="da-fqp-item-row__left">
-                                            <SwitchControl
-                                                value={Boolean(rule?.enabled)}
-                                                onChange={(val) =>
-                                                    state.updateSessionMaterialRule('outfit', entry.id, {
-                                                        enabled: val,
-                                                        triggerMode,
-                                                    })
-                                                }
-                                            />
-                                            <span
-                                                className="da-fqp-item-row__name"
-                                                title={displayName}
-                                            >
-                                                {displayName}
-                                            </span>
-                                        </div>
-                                        <div className="da-fqp-item-row__right">
-                                            <SegmentedControlView
-                                                value={triggerMode}
-                                                options={[
-                                                    { label: '关键词', value: 'keyword' },
-                                                    { label: '常驻', value: 'always' },
-                                                ]}
-                                                onChange={(val) =>
-                                                    state.updateSessionMaterialRule('outfit', entry.id, {
-                                                        triggerMode: val as ActivationTriggerMode,
-                                                    })
-                                                }
-                                            />
-                                        </div>
-                                    </div>
-                                );
-                            })
-                        )}
+                        <SessionActivationList<OutfitPresetData>
+                            variant="compact"
+                            entries={resolved.outfits}
+                            emptyText="当前会话暂无服装，请从预设库添加或前往启用设置创建"
+                            getDisplayName={(entry) =>
+                                normalizeOutfitData(entry.item.data).name || entry.item.name
+                            }
+                            onUpdateRule={(id, patch) =>
+                                state.updateSessionMaterialRule('outfit', id, patch)
+                            }
+                        />
                     </QuickSection>
                 </>
             )}

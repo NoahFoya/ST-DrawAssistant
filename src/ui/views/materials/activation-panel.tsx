@@ -3,7 +3,6 @@
  */
 
 import type { VNode } from 'preact';
-import { useState } from 'preact/hooks';
 import type { Signal } from '@preact/signals';
 import type {
     ActivationTriggerMode,
@@ -17,10 +16,8 @@ import {
     CardView,
     FormFieldView,
     NumberInputControl,
-    SelectControl,
-    SegmentedControlView,
-    SwitchControl,
 } from '../../framework';
+import { SessionActivationList, SessionImportBar } from '../../composite';
 import type { PresetController } from '../../state';
 import { getResolvedSessionMaterials, type ResolvedSessionMaterialItem } from '../../../store';
 
@@ -84,46 +81,16 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
         onDeleteSessionMaterial,
     } = props;
 
-    const [selectedGlobalId, setSelectedGlobalId] = useState<string>('');
-
     return (
         <CardView className="da-card--padded" title={title} subtitle={subtitle}>
-            <div className="da-activation-import-bar">
-                <div className="da-activation-import-bar__select">
-                    <SelectControl
-                        value={selectedGlobalId}
-                        isPlaceholder={!selectedGlobalId}
-                        disabled={globalPresets.length === 0}
-                        options={[
-                            {
-                                label:
-                                    globalPresets.length === 0
-                                        ? emptyPresetPlaceholder
-                                        : selectPlaceholder,
-                                value: '',
-                            },
-                            ...globalPresets.map((preset) => ({
-                                label: preset.name || preset.data?.name || preset.id,
-                                value: preset.id,
-                            })),
-                        ]}
-                        onChange={(val) => setSelectedGlobalId(val)}
-                    />
-                </div>
-                <div className="da-activation-import-bar__buttons">
-                    <ButtonControl
-                        size="sm"
-                        variant="secondary"
-                        label="添加至会话"
-                        disabled={!selectedGlobalId}
-                        tooltip="从全局预设库拷入或覆盖至当前聊天会话"
-                        onClick={() => {
-                            if (!selectedGlobalId) return;
-                            const targetId = selectedGlobalId;
-                            setSelectedGlobalId('');
-                            void onImportGlobalToSession(kind, targetId);
-                        }}
-                    />
+            <SessionImportBar<T>
+                globalPresets={globalPresets}
+                selectPlaceholder={selectPlaceholder}
+                emptyPlaceholder={emptyPresetPlaceholder}
+                addButtonLabel="添加至会话"
+                addButtonTooltip="从全局预设库拷入或覆盖至当前聊天会话"
+                onImport={(targetId) => onImportGlobalToSession(kind, targetId)}
+                extraButtons={
                     <ButtonControl
                         size="sm"
                         variant="primary"
@@ -131,89 +98,40 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
                         tooltip="仅在当前聊天会话新建独立档案，不直接写入全局预设库"
                         onClick={() => onOpenSessionEditor(kind, 'create')}
                     />
-                </div>
-            </div>
+                }
+            />
 
-            {entries.length === 0 ? (
-                <div className="da-empty-hint da-empty-hint--compact">{emptyText}</div>
-            ) : (
-                <div className="da-activation-list">
-                    {entries.map((entry) => {
-                        const enabled = Boolean(entry.rule?.enabled);
-                        const triggerMode: ActivationTriggerMode =
-                            entry.rule?.triggerMode === 'always' ? 'always' : 'keyword';
-                        const displayName = entry.item.name || '(未命名)';
+            <SessionActivationList<T>
+                entries={entries}
+                emptyText={emptyText}
+                onUpdateRule={(id, patch) => onUpdateRule(kind, id, patch)}
+                renderActions={(entry) => (
+                    <>
+                        <ButtonControl
+                            size="sm"
+                            variant="secondary"
+                            label="编辑"
+                            tooltip="在独立弹窗中编辑当前会话档案，不影响全局预设"
+                            onClick={() => onOpenSessionEditor(kind, 'edit', entry.item)}
+                        />
+                        <ButtonControl
+                            size="sm"
+                            variant="secondary"
+                            label="导出预设"
+                            tooltip="将当前会话档案导出或覆盖至全局预设库，并保留会话条目"
+                            onClick={() => void onExportSessionToGlobal(kind, entry.id)}
+                        />
+                        <ButtonControl
+                            size="sm"
+                            variant="danger"
+                            label="移除"
+                            tooltip="仅从当前聊天会话中移除此档案，不影响全局预设库"
+                            onClick={() => void onDeleteSessionMaterial(kind, entry.id)}
+                        />
+                    </>
+                )}
+            />
 
-                        return (
-                            <div key={entry.id} className="da-activation-item-block">
-                                <div className="da-activation-row">
-                                    <div className="da-activation-row__left">
-                                        <SwitchControl
-                                            value={enabled}
-                                            onChange={(checked) =>
-                                                onUpdateRule(kind, entry.id, {
-                                                    enabled: checked,
-                                                    triggerMode,
-                                                })
-                                            }
-                                        />
-                                        <span className="da-activation-name" title={displayName}>
-                                            {displayName}
-                                        </span>
-                                    </div>
-
-                                    <div className="da-activation-row__right">
-                                        <SegmentedControlView
-                                            size="sm"
-                                            value={triggerMode}
-                                            options={[
-                                                { value: 'keyword', label: '关键词' },
-                                                { value: 'always', label: '常驻' },
-                                            ]}
-                                            onChange={(val) =>
-                                                onUpdateRule(kind, entry.id, {
-                                                    triggerMode:
-                                                        val === 'always' ? 'always' : 'keyword',
-                                                })
-                                            }
-                                        />
-
-                                        <div className="da-activation-row__actions">
-                                            <ButtonControl
-                                                size="sm"
-                                                variant="secondary"
-                                                label="编辑"
-                                                tooltip="在独立弹窗中编辑当前会话档案，不影响全局预设"
-                                                onClick={() =>
-                                                    onOpenSessionEditor(kind, 'edit', entry.item)
-                                                }
-                                            />
-                                            <ButtonControl
-                                                size="sm"
-                                                variant="secondary"
-                                                label="导出预设"
-                                                tooltip="将当前会话档案导出或覆盖至全局预设库，并保留会话条目"
-                                                onClick={() =>
-                                                    void onExportSessionToGlobal(kind, entry.id)
-                                                }
-                                            />
-                                            <ButtonControl
-                                                size="sm"
-                                                variant="danger"
-                                                label="移除"
-                                                tooltip="仅从当前聊天会话中移除此档案，不影响全局预设库"
-                                                onClick={() =>
-                                                    void onDeleteSessionMaterial(kind, entry.id)
-                                                }
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-            )}
             {footerHint && <div className="da-activation-bound-hint">{footerHint}</div>}
         </CardView>
     );

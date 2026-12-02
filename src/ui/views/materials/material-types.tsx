@@ -24,7 +24,8 @@ import {
     DEFAULT_SANDBOX_SAMPLE,
     type MaterialsSubTab,
 } from '../../state/materials-state';
-import { SegmentedControlView } from '../../framework';
+import { BadgeView, SegmentedControlView, TextareaControl } from '../../framework';
+import { renderIcon } from '../../components/icons';
 import { lightboxModal } from '../../media/lightbox-modal';
 import { Toast } from '../../feedback/toast';
 
@@ -89,18 +90,18 @@ function renderFullWidthTagField(options: FullWidthTagFieldOptions): VNode {
                 </span>
             </div>
 
-            <textarea
-                className={`da-textarea da-material-tag-textarea${
-                    hasError ? ' is-invalid' : ''
-                }${options.extraClass ? ` ${options.extraClass}` : ''}`}
-                data-part-key={options.fieldKey}
+            <TextareaControl
+                className={`da-material-tag-textarea${
+                    options.extraClass ? ` ${options.extraClass}` : ''
+                }`}
+                dataPartKey={options.fieldKey}
                 rows={options.rows ?? 2}
                 value={options.value}
+                dirty={options.dirty}
+                invalid={hasError}
                 disabled={options.disabled}
                 placeholder={options.placeholder}
-                onInput={(e) =>
-                    options.onChange((e.currentTarget as HTMLTextAreaElement).value)
-                }
+                onChange={options.onChange}
             />
 
             {hasError && (
@@ -389,9 +390,12 @@ export function MaterialPartsManager<K extends string>(
                                 aria-expanded={isExpanded}
                                 onClick={() => toggleGroupExpanded(grp.id)}
                             >
-                                <span className="da-shot-group-accordion__arrow">
-                                    {isExpanded ? '▾' : '▸'}
-                                </span>
+                                <span
+                                    className="da-shot-group-accordion__arrow"
+                                    dangerouslySetInnerHTML={{
+                                        __html: renderIcon('chevronRight', 13),
+                                    }}
+                                />
                                 <span className="da-shot-group-accordion__label">
                                     {grp.label}
                                 </span>
@@ -402,9 +406,10 @@ export function MaterialPartsManager<K extends string>(
 
                             <div className="da-shot-group-accordion__right">
                                 {groupErrorCount > 0 && (
-                                    <span className="da-badge da-badge--error">
-                                        {groupErrorCount} 处错误
-                                    </span>
+                                    <BadgeView
+                                        text={`${groupErrorCount} 处错误`}
+                                        variant="danger"
+                                    />
                                 )}
                                 <SegmentedControlView
                                     size="sm"
