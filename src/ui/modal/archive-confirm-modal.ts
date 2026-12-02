@@ -103,11 +103,25 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
     }
 
     const store = options.store ?? settingsStore;
+    const hasSessionTarget = store.sessionMaterials.hasHostMetadataBacking();
     let isDisposed = false;
     let isSubmitting = false;
 
     const workingItems: ExtractedArchiveItem[] = structuredClone(options.items);
     const findConflictFor = (item: ExtractedArchiveItem) => {
+        if (hasSessionTarget) {
+            const state = store.sessionMaterials.getState();
+            if (item.kind === 'character') {
+                return findConflictingArchivePreset(
+                    item,
+                    Object.values(state.sessionCharacters)
+                );
+            }
+            return findConflictingArchivePreset(
+                item,
+                Object.values(state.sessionOutfits)
+            );
+        }
         if (item.kind === 'character') {
             return findConflictingArchivePreset(
                 item,
@@ -152,7 +166,9 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
 
     const subtitleEl = document.createElement('p');
     subtitleEl.className = 'da-archive-confirm-subtitle';
-    subtitleEl.textContent = '核对并编辑提取出的基础信息与全量部位标签，确认后导入或合并至素材库';
+    subtitleEl.textContent = hasSessionTarget
+        ? '核对并编辑提取出的基础信息与全量部位标签，确认后导入至当前聊天会话'
+        : '当前未打开聊天会话：核对并编辑提取档案，确认后将直接保存至全局预设库';
     titleGroup.appendChild(subtitleEl);
     header.appendChild(titleGroup);
 
@@ -250,7 +266,9 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
         // 更新冲突状态徽标与跳过样式
         if (hasConflict) {
             refs.statusBadgeEl.className = 'da-badge da-badge--warning';
-            refs.statusBadgeEl.textContent = `已存在同名预设: ${existing!.data?.name || existing!.name}`;
+            refs.statusBadgeEl.textContent = `${
+                hasSessionTarget ? '当前会话已存在同名档案' : '预设库已存在同名档案'
+            }: ${existing!.data?.name || existing!.name}`;
         } else if (batchDupIdx !== -1) {
             refs.statusBadgeEl.className = 'da-badge da-badge--warning';
             refs.statusBadgeEl.textContent = `与本批第 ${batchDupIdx + 1} 项重名`;
@@ -626,19 +644,37 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
     summaryText.className = 'da-archive-summary-text';
     footerLeft.appendChild(summaryText);
 
-    const autoActivateLabel = document.createElement('label');
-    autoActivateLabel.className = 'da-archive-auto-activate-label';
+    let autoActivateCheckbox: HTMLInputElement | null = null;
+    let alsoExportGlobalCheckbox: HTMLInputElement | null = null;
+    if (hasSessionTarget) {
+        const autoActivateLabel = document.createElement('label');
+        autoActivateLabel.className = 'da-archive-auto-activate-label';
 
-    const autoActivateCheckbox = document.createElement('input');
-    autoActivateCheckbox.type = 'checkbox';
-    autoActivateCheckbox.className = 'da-checkbox da-archive-auto-activate-checkbox';
-    autoActivateCheckbox.checked = true;
+        autoActivateCheckbox = document.createElement('input');
+        autoActivateCheckbox.type = 'checkbox';
+        autoActivateCheckbox.className = 'da-checkbox da-archive-auto-activate-checkbox';
+        autoActivateCheckbox.checked = true;
 
-    const autoActivateText = document.createElement('span');
-    autoActivateText.textContent = '导入后自动在当前会话中启用（关键词触发）';
-    autoActivateLabel.appendChild(autoActivateCheckbox);
-    autoActivateLabel.appendChild(autoActivateText);
-    footerLeft.appendChild(autoActivateLabel);
+        const autoActivateText = document.createElement('span');
+        autoActivateText.textContent = '导入后允许注入上下文（关键词触发）';
+        autoActivateLabel.appendChild(autoActivateCheckbox);
+        autoActivateLabel.appendChild(autoActivateText);
+        footerLeft.appendChild(autoActivateLabel);
+
+        const exportGlobalLabel = document.createElement('label');
+        exportGlobalLabel.className = 'da-archive-auto-activate-label';
+
+        alsoExportGlobalCheckbox = document.createElement('input');
+        alsoExportGlobalCheckbox.type = 'checkbox';
+        alsoExportGlobalCheckbox.className = 'da-checkbox da-archive-export-global-checkbox';
+        alsoExportGlobalCheckbox.checked = false;
+
+        const exportGlobalText = document.createElement('span');
+        exportGlobalText.textContent = '同时导出/覆盖至全局预设库';
+        exportGlobalLabel.appendChild(alsoExportGlobalCheckbox);
+        exportGlobalLabel.appendChild(exportGlobalText);
+        footerLeft.appendChild(exportGlobalLabel);
+    }
     footer.appendChild(footerLeft);
 
     const footerRight = document.createElement('div');
@@ -751,6 +787,46 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
 
                 const category = item.kind === 'character' ? 'characters' : 'outfits';
                 const existingPreset = findConflictFor(item);
+
+                if (hasSessionTarget) {
+                    const sessionState = store.sessionMaterials.getState();
+                    const existingOutfits =
+                        item.kind === 'character'
+                            ? Object.values(sessionState.sessionOutfits)
+                            : undefined;
+                    const merged = buildMergedArchivePreset(
+                        item,
+                        existingPreset,
+                        strategy,
+                        existingOutfits
+                    );
+                    const saved = store.sessionMaterials.upsertSessionMaterial(item.kind, merged, {
+                        enable: autoActivateCheckbox ? autoActivateCheckbox.checked : true,
+                        triggerMode: 'keyword',
+                    });
+                    if (alsoExportGlobalCheckbox?.checked) {
+                        const globalConflict =
+                            item.kind === 'character'
+                                ? findConflictingArchivePreset(
+                                      item,
+                                      store.getPresets<CharacterPresetData>('characters')
+                                  )
+                                : findConflictingArchivePreset(
+                                      item,
+                                      store.getPresets<OutfitPresetData>('outfits')
+                                  );
+                        const linkedGlobalId =
+                            sessionState.syncMeta?.[`${item.kind}:${saved.id}`]?.globalId ||
+                            globalConflict?.id;
+                        store.sessionMaterials.exportSessionToGlobal(item.kind, saved.id, {
+                            mode: linkedGlobalId ? 'overwrite' : 'save_as_new',
+                            targetGlobalId: linkedGlobalId,
+                        });
+                    }
+                    savedCount++;
+                    continue;
+                }
+
                 const existingOutfits =
                     item.kind === 'character'
                         ? store.getPresets<OutfitPresetData>('outfits')
@@ -761,15 +837,17 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
                     strategy,
                     existingOutfits
                 );
-                store.savePreset(category, merged, undefined, {
-                    autoActivateMaterial: autoActivateCheckbox.checked,
-                });
+                store.savePreset(category, merged);
                 savedCount++;
             }
 
             if (savedCount > 0) {
                 void promptInjector.scheduleSyncToHost();
-                Toast.success(`已成功保存 ${savedCount} 项角色/服装档案`);
+                Toast.success(
+                    hasSessionTarget
+                        ? `已成功导入 ${savedCount} 项档案至当前会话`
+                        : `已成功保存 ${savedCount} 项全局档案预设`
+                );
             }
             options.onConfirmed?.(savedCount);
             dispose();

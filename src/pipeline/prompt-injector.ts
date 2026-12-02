@@ -27,7 +27,7 @@ import type {
 import {
     settingsStore,
     sessionMaterialStore,
-    resolveEffectiveSessionMaterials,
+    getResolvedSessionMaterials,
     type SettingsStore,
     type DrawAssistantSettings,
 } from '../store';
@@ -357,15 +357,14 @@ function resolveBoundOutfitPresets(
  * 渲染单条角色或服装行模板，支持名称、别名、描述、专属服装与各部位变量展开。
  *
  * @remarks
- * 服装启用列表展示通用服装；角色绑定的服装为角色专属服装，
- * 在角色模板中通过 {{outfits}} 展开时使用相同的服装行模板渲染。
+ * 角色的专属服装与会话服装启用列表无互斥关系；只要角色条目包含 `boundOutfitIds`，
+ * 无论服装启用列表是否开启对应服装，均通过 `{{outfits}}` 一并展开渲染。
  */
 export function renderArchiveRowTemplate(
     template: string,
     data: CharacterPresetData | OutfitPresetData,
     allOutfitPresets: ReadonlyArray<{ id: string; name: string; data: OutfitPresetData }>,
-    outfitTemplate?: string,
-    includeBoundOutfits = true
+    outfitTemplate?: string
 ): string {
     const parts: Record<string, string> = data.parts || {};
     const isChar = 'boundOutfitIds' in data;
@@ -383,10 +382,9 @@ export function renderArchiveRowTemplate(
             tokenMap[def.key] = (parts[def.key] || '').trim();
         }
 
-        const boundOutfits =
-            includeBoundOutfits && Array.isArray(charData.boundOutfitIds)
-                ? resolveBoundOutfitPresets(charData.boundOutfitIds, allOutfitPresets)
-                : [];
+        const boundOutfits = Array.isArray(charData.boundOutfitIds)
+            ? resolveBoundOutfitPresets(charData.boundOutfitIds, allOutfitPresets)
+            : [];
 
         if (boundOutfits.length > 0) {
             const rowTpl = outfitTemplate || DEFAULT_FORMAT_TEMPLATES.outfitTemplate;
@@ -464,11 +462,7 @@ export function computeMaterialRenderedLists(options: {
         (hostContext?.chat as Array<{ mes?: string }> | undefined) ??
         [];
 
-    const resolvedPool = resolveEffectiveSessionMaterials({
-        globalCharacters: settings.presets.characters || [],
-        globalOutfits: settings.presets.outfits || [],
-        sessionState: sessionMaterials,
-    });
+    const resolvedPool = getResolvedSessionMaterials(sessionMaterials);
 
     const allCharPresets = resolvedPool.characters
         .map((entry) => ({
@@ -516,7 +510,6 @@ export function computeMaterialRenderedLists(options: {
         sessionMaterials.scanDepth >= 0
             ? Math.floor(sessionMaterials.scanDepth)
             : 2;
-    const includeBoundOutfits = sessionMaterials.includeBoundOutfits !== false;
     const rawRecentText = extractRecentChatText(chatMessages, scanDepth, settings);
     const lowerRecentText = rawRecentText.toLowerCase();
 
@@ -546,32 +539,11 @@ export function computeMaterialRenderedLists(options: {
         }
     }
 
-    // 当开启「关联服装同生共启」时，专属服装随所属角色展开，不重复混入通用服装列表；关闭时全部服装均可独立触发
-    const boundOutfitIdSet = new Set<string>();
-    if (includeBoundOutfits) {
-        for (const charPreset of allCharPresets) {
-            if (Array.isArray(charPreset.data.boundOutfitIds)) {
-                for (const rawId of charPreset.data.boundOutfitIds) {
-                    const id = (rawId || '').trim();
-                    if (id && allOutfitPresets.some((o) => o.id === id)) {
-                        boundOutfitIdSet.add(id);
-                    }
-                }
-            }
-        }
-    }
-
-    // 服装启用列表：开启同生共启时仅列举未绑定的通用服装；关闭同生共启时列举全部服装
+    // 服装启用列表独立评估全部当前会话服装（与角色专属 boundOutfitIds 无过滤互斥关系）
     const triggeredOutfits: OutfitPresetData[] = [];
     for (const outfitPreset of allOutfitPresets) {
-        if (includeBoundOutfits && boundOutfitIdSet.has(outfitPreset.id)) {
-            continue;
-        }
-
         const outfitData = outfitPreset.data;
-
         const rule = sessionMaterials.outfitRules?.[outfitPreset.id];
-
         if (!rule?.enabled) {
             continue;
         }
@@ -596,15 +568,13 @@ export function computeMaterialRenderedLists(options: {
     const effectiveCharTemplate =
         format.characterTemplate || DEFAULT_FORMAT_TEMPLATES.characterTemplate;
 
-    const hasBoundOutfits =
-        includeBoundOutfits &&
-        triggeredCharacters.some(
-            (charData) =>
-                Array.isArray(charData.boundOutfitIds) &&
-                charData.boundOutfitIds.some((id) =>
-                    allOutfitPresets.some((o) => o.id === (id || '').trim())
-                )
-        );
+    const hasBoundOutfits = triggeredCharacters.some(
+        (charData) =>
+            Array.isArray(charData.boundOutfitIds) &&
+            charData.boundOutfitIds.some((id) =>
+                allOutfitPresets.some((o) => o.id === (id || '').trim())
+            )
+    );
 
     const charactersText = triggeredCharacters
         .map((c) =>
@@ -612,8 +582,7 @@ export function computeMaterialRenderedLists(options: {
                 effectiveCharTemplate,
                 c,
                 allOutfitPresets,
-                effectiveOutfitTemplate,
-                includeBoundOutfits
+                effectiveOutfitTemplate
             )
         )
         .join('\n\n---\n\n');

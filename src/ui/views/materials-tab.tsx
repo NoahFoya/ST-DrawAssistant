@@ -3,11 +3,12 @@
  *
  * @remarks
  * 纯声明式 Preact JSX 视图骨架，完整业务逻辑与信号状态托管于 `MaterialsState` (`src/ui/state/materials-state.ts`)：
- * 1. 角色管理 / 服装管理 / 启用设置 / 解析设置 / 变量与宏管理 五子页签；
+ * 1. 角色管理 / 服装管理 / 解析设置 / 变量与宏管理 / 启用设置 五子页签；
  * 2. 通过 `useEffect` 为本地标签编辑框绑定/释放委托式自动联想浮层。
  */
 
 import type { VNode } from 'preact';
+import type { CharacterPresetData, OutfitPresetData, PresetItem } from '@types';
 import { useRef, useLayoutEffect } from 'preact/hooks';
 import {
     createPreactSettingsView,
@@ -15,10 +16,12 @@ import {
     type StatefulSettingsView,
 } from '../framework';
 import { bindDelegatedTagAutocomplete } from '../composite/tag-autocomplete';
+import { openSessionMaterialEditorModal } from '../modal/session-material-editor-modal';
 import {
     MaterialsState,
     type MaterialsSubTab,
 } from '../state/materials-state';
+import { getResolvedSessionMaterials } from '../../store';
 import { promptInjector } from '../../pipeline/prompt-injector';
 import { CharacterPanel } from './materials/character-panel';
 import { OutfitPanel } from './materials/outfit-panel';
@@ -53,9 +56,9 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                     options={[
                         { label: '角色管理', value: 'characters' },
                         { label: '服装管理', value: 'outfits' },
-                        { label: '启用设置', value: 'activation' },
                         { label: '解析设置', value: 'extraction' },
                         { label: '变量与宏管理', value: 'format' },
+                        { label: '启用设置', value: 'activation' },
                     ]}
                     onChange={(val) => {
                         state.subTab.value = val as MaterialsSubTab;
@@ -102,21 +105,54 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                     charController={state.charController}
                     outfitController={state.outfitController}
                     sessionMaterialSignal={state.sessionMaterialSignal}
+                    hasActiveChat={state.hasActiveChatSignal.value}
                     onUpdateSessionConfig={(patch) => state.updateSessionMaterialConfig(patch)}
                     onUpdateSessionRule={(kind, id, patch) =>
                         state.updateSessionMaterialRule(kind, id, patch)
                     }
-                    onPullGlobalToSession={(kind, globalId) =>
-                        state.pullGlobalMaterialToSession(kind, globalId)
+                    onImportGlobalToSession={(kind, globalId) =>
+                        state.importGlobalPresetToSession(kind, globalId)
                     }
-                    onPushSessionToGlobal={(kind, sessionId, mode) =>
-                        state.pushSessionMaterialToGlobal(kind, sessionId, mode)
+                    onOpenSessionEditor={(kind, mode, item) => {
+                        const sessionState = state.sessionMaterialSignal.value;
+                        const sessionOutfits = getResolvedSessionMaterials(sessionState).outfits.map(
+                            (entry) => entry.item
+                        );
+                        const globalPresets =
+                            kind === 'character'
+                                ? state.charController.fetchPresetsList()
+                                : state.outfitController.fetchPresetsList();
+                        const linkedGlobalId = item?.id
+                            ? sessionState.syncMeta?.[`${kind}:${item.id}`]?.globalId
+                            : undefined;
+
+                        openSessionMaterialEditorModal({
+                            kind,
+                            mode,
+                            initialItem: item as
+                                | PresetItem<CharacterPresetData | OutfitPresetData>
+                                | undefined,
+                            sessionOutfits,
+                            globalPresets,
+                            linkedGlobalId,
+                            avatarUrlsSignal: state.avatarUrlsSignal,
+                            onEnsureAvatarLoaded: (avatarId) => state.ensureAvatarLoaded(avatarId),
+                            onUploadAvatar: (file) => state.uploadStandaloneAvatar(file),
+                            onReleaseUnusedAvatar: (avatarId) => state.releaseUnusedAvatar(avatarId),
+                            onSave: (draftItem) => state.saveSessionMaterialItem(kind, draftItem),
+                            onExportToGlobal: (draftItem, targetGlobalId) =>
+                                state.exportSessionMaterialDraftToGlobal(
+                                    kind,
+                                    draftItem,
+                                    targetGlobalId
+                                ),
+                        });
+                    }}
+                    onExportSessionToGlobal={(kind, sessionId) =>
+                        state.exportSessionMaterialToGlobal(kind, sessionId)
                     }
-                    onDeleteSessionOnly={(kind, sessionId) =>
+                    onDeleteSessionMaterial={(kind, sessionId) =>
                         state.deleteSessionOnlyMaterial(kind, sessionId)
-                    }
-                    onSyncAllGlobalsToSession={(options) =>
-                        state.syncAllGlobalsToCurrentSession(options)
                     }
                 />
             )}

@@ -24,7 +24,6 @@ import type {
     CharacterPresetData,
     OutfitPresetData,
     MaterialLibraryConfig,
-    ActivationTriggerMode,
     ThinkingDisplayMode,
     ImageDisplayMode,
     PromptInjectionConfig,
@@ -152,17 +151,6 @@ export interface ResetPartialOptions {
     readonly loaderOptions?: LoadStaticPresetsOptions;
 }
 
-/** 保存预设附加控制项 */
-export interface SavePresetOptions {
-    /**
-     * 针对角色或服装预设：是否将其同步开启于当前聊天会话中。
-     * 缺省行为：新建素材默认自动加入当前会话（`true`），修改既有素材保持原会话状态不变（`false`）。
-     */
-    readonly autoActivateMaterial?: boolean;
-    /** 自动加入当前会话时的初始触发模式（默认 `'keyword'`） */
-    readonly defaultTriggerMode?: ActivationTriggerMode;
-}
-
 /** 生图参数预设解析选项 */
 export interface ResolveDrawingPresetOptions {
     /** 显式指定的生图参数预设 ID */
@@ -266,34 +254,13 @@ export class SettingsStore {
         });
         this.sessionMaterials = new SessionMaterialStore();
         this.presetRepo = new PresetRepository(this.repository, {
-            onAutoActivateMaterial: (kind, materialId, defaultTriggerMode) => {
-                this.sessionMaterials.setRule(kind, materialId, {
-                    enabled: true,
-                    triggerMode: defaultTriggerMode,
-                });
-            },
-            onGlobalMaterialsChanged: () => {
-                const validCharIds = new Set(
-                    this.presetRepo.getPresets<CharacterPresetData>('characters').map((c) => c.id)
-                );
-                const validOutfitIds = new Set(
-                    this.presetRepo.getPresets<OutfitPresetData>('outfits').map((o) => o.id)
-                );
-                this.sessionMaterials.pruneMissingGlobalRefs(validCharIds, validOutfitIds);
-            },
             collectExtraUsedAvatars: () => this.sessionMaterials.collectReferencedAvatarIds(),
         });
         this.sessionMaterials.setGlobalPort({
             getCharacters: () => this.presetRepo.getPresets<CharacterPresetData>('characters'),
             getOutfits: () => this.presetRepo.getPresets<OutfitPresetData>('outfits'),
-            saveGlobalCharacter: (item, autoActivate = false) =>
-                this.presetRepo.savePreset('characters', item, undefined, {
-                    autoActivateMaterial: autoActivate,
-                }),
-            saveGlobalOutfit: (item, autoActivate = false) =>
-                this.presetRepo.savePreset('outfits', item, undefined, {
-                    autoActivateMaterial: autoActivate,
-                }),
+            saveGlobalCharacter: (item) => this.presetRepo.savePreset('characters', item),
+            saveGlobalOutfit: (item) => this.presetRepo.savePreset('outfits', item),
         });
         this.lifecycle = new PresetLifecycle(this.repository, this.presetRepo);
         this.signals = this.repository.signals;
@@ -370,10 +337,9 @@ export class SettingsStore {
     public savePreset<T = Record<string, unknown>>(
         category: PresetCategory,
         item: PresetItem<T>,
-        providerType?: string,
-        options?: SavePresetOptions
+        providerType?: string
     ): void {
-        this.presetRepo.savePreset<T>(category, item, providerType, options);
+        this.presetRepo.savePreset<T>(category, item, providerType);
     }
 
     public deletePreset(category: PresetCategory, id: string, providerType?: string): boolean {

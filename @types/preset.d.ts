@@ -384,17 +384,15 @@ export interface SessionMaterialState {
     readonly version: 1;
     /** 关键词动态匹配时扫描最近聊天消息条数（默认 2；设为 0 表示不扫描聊天消息） */
     scanDepth: number;
-    /** 角色触发时是否自动连带激活其绑定的关联服装（默认 true） */
-    includeBoundOutfits: boolean;
-    /** 角色启用规则字典（键为角色 ID：全局角色 ID 或会话独占角色 ID） */
+    /** 会话角色启用规则字典（键为会话角色 ID） */
     characterRules: Record<string, MaterialItemActivationRule>;
-    /** 通用服装启用规则字典（键为服装 ID：全局服装 ID 或会话独占服装 ID） */
+    /** 会话服装启用规则字典（键为会话服装 ID） */
     outfitRules: Record<string, MaterialItemActivationRule>;
-    /** 会话内演进覆盖或仅本会话新增的角色档案快照字典（键为角色 ID） */
+    /** 当前会话独立管理的角色档案字典（键为会话角色 ID） */
     sessionCharacters: Record<string, PresetItem<CharacterPresetData>>;
-    /** 会话内演进覆盖或仅本会话新增的服装档案快照字典（键为服装 ID） */
+    /** 当前会话独立管理的服装档案字典（键为会话服装 ID） */
     sessionOutfits: Record<string, PresetItem<OutfitPresetData>>;
-    /** 双向同步元信息索引（键为 `character:<id>` 或 `outfit:<id>`） */
+    /** 与全局预设库的导入/导出关联索引（键为 `character:<id>` 或 `outfit:<id>`） */
     syncMeta?: Record<string, SessionMaterialSyncMeta>;
 }
 

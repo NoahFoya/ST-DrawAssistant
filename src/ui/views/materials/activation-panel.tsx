@@ -1,84 +1,71 @@
 /**
- * 素材管理 - 当前会话启用设置与双向同步子面板。
+ * 素材管理 - 当前聊天会话角色/服装启用与编辑面板。
  */
 
 import type { VNode } from 'preact';
+import { useState } from 'preact/hooks';
 import type { Signal } from '@preact/signals';
 import type {
     ActivationTriggerMode,
     CharacterPresetData,
     OutfitPresetData,
+    PresetItem,
     SessionMaterialState,
 } from '@types';
 import {
-    BadgeView,
     ButtonControl,
     CardView,
     FormFieldView,
     NumberInputControl,
+    SelectControl,
     SegmentedControlView,
     SwitchControl,
 } from '../../framework';
 import type { PresetController } from '../../state';
-import { isHostContextAvailable } from '../../../host';
-import { matchesOutfitId, splitKeywordTokens } from '../../../pipeline/material-definitions';
-import {
-    resolveEffectiveSessionMaterials,
-    sessionMaterialStore,
-    type ResolvedSessionMaterialItem,
-} from '../../../store';
+import { splitKeywordTokens } from '../../../pipeline/material-definitions';
+import { getResolvedSessionMaterials, type ResolvedSessionMaterialItem } from '../../../store';
 
 export interface ActivationPanelProps {
     charController: PresetController<CharacterPresetData>;
     outfitController: PresetController<OutfitPresetData>;
     sessionMaterialSignal: Signal<SessionMaterialState>;
-    onUpdateSessionConfig: (patch: {
-        scanDepth?: number;
-        includeBoundOutfits?: boolean;
-    }) => void;
+    hasActiveChat: boolean;
+    onUpdateSessionConfig: (patch: { scanDepth?: number }) => void;
     onUpdateSessionRule: (
         kind: 'character' | 'outfit',
         materialId: string,
         patch: { enabled?: boolean; triggerMode?: ActivationTriggerMode }
     ) => void;
-    onPullGlobalToSession: (kind: 'character' | 'outfit', globalId: string) => void;
-    onPushSessionToGlobal: (
+    onImportGlobalToSession: (kind: 'character' | 'outfit', globalId: string) => Promise<void> | void;
+    onOpenSessionEditor: (
         kind: 'character' | 'outfit',
-        sessionId: string,
-        mode?: 'overwrite' | 'save_as_new'
+        mode: 'create' | 'edit',
+        item?: PresetItem<CharacterPresetData | OutfitPresetData>
     ) => void;
-    onDeleteSessionOnly: (kind: 'character' | 'outfit', sessionId: string) => Promise<void>;
-    onSyncAllGlobalsToSession: (options?: {
-        enableMissing?: boolean;
-        refreshOverrides?: boolean;
-    }) => void;
+    onExportSessionToGlobal: (kind: 'character' | 'outfit', sessionId: string) => Promise<void> | void;
+    onDeleteSessionMaterial: (kind: 'character' | 'outfit', sessionId: string) => Promise<void> | void;
 }
 
-interface ActivationListCardProps<T> {
+interface ActivationListCardProps<T extends CharacterPresetData | OutfitPresetData> {
     kind: 'character' | 'outfit';
     title: string;
     subtitle: string;
     emptyText: string;
     entries: ResolvedSessionMaterialItem<T>[];
+    globalPresets: ReadonlyArray<PresetItem<T>>;
+    selectPlaceholder: string;
+    emptyPresetPlaceholder: string;
+    createButtonLabel: string;
     extraMetaForItem?: (entry: ResolvedSessionMaterialItem<T>) => string | null;
     footerHint?: string;
     onUpdateRule: ActivationPanelProps['onUpdateSessionRule'];
-    onPullGlobalToSession: ActivationPanelProps['onPullGlobalToSession'];
-    onPushSessionToGlobal: ActivationPanelProps['onPushSessionToGlobal'];
-    onDeleteSessionOnly: ActivationPanelProps['onDeleteSessionOnly'];
+    onImportGlobalToSession: ActivationPanelProps['onImportGlobalToSession'];
+    onOpenSessionEditor: ActivationPanelProps['onOpenSessionEditor'];
+    onExportSessionToGlobal: ActivationPanelProps['onExportSessionToGlobal'];
+    onDeleteSessionMaterial: ActivationPanelProps['onDeleteSessionMaterial'];
 }
 
-function renderOriginBadge(origin: ResolvedSessionMaterialItem<unknown>['origin']): VNode | null {
-    if (origin === 'override') {
-        return <BadgeView variant="info" text="会话已改" />;
-    }
-    if (origin === 'session') {
-        return <BadgeView variant="primary" text="会话独占" />;
-    }
-    return null;
-}
-
-function ActivationListCard<T extends { aliases?: string }>(
+function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
     props: ActivationListCardProps<T>
 ): VNode {
     const {
@@ -87,16 +74,68 @@ function ActivationListCard<T extends { aliases?: string }>(
         subtitle,
         emptyText,
         entries,
+        globalPresets,
+        selectPlaceholder,
+        emptyPresetPlaceholder,
+        createButtonLabel,
         extraMetaForItem,
         footerHint,
         onUpdateRule,
-        onPullGlobalToSession,
-        onPushSessionToGlobal,
-        onDeleteSessionOnly,
+        onImportGlobalToSession,
+        onOpenSessionEditor,
+        onExportSessionToGlobal,
+        onDeleteSessionMaterial,
     } = props;
+
+    const [selectedGlobalId, setSelectedGlobalId] = useState<string>('');
 
     return (
         <CardView className="da-card--padded" title={title} subtitle={subtitle}>
+            <div className="da-activation-import-bar">
+                <div className="da-activation-import-bar__select">
+                    <SelectControl
+                        value={selectedGlobalId}
+                        disabled={globalPresets.length === 0}
+                        options={[
+                            {
+                                label:
+                                    globalPresets.length === 0
+                                        ? emptyPresetPlaceholder
+                                        : selectPlaceholder,
+                                value: '',
+                            },
+                            ...globalPresets.map((preset) => ({
+                                label: preset.name || preset.data?.name || preset.id,
+                                value: preset.id,
+                            })),
+                        ]}
+                        onChange={(val) => setSelectedGlobalId(val)}
+                    />
+                </div>
+                <div className="da-activation-import-bar__buttons">
+                    <ButtonControl
+                        size="sm"
+                        variant="secondary"
+                        label="添加至会话"
+                        disabled={!selectedGlobalId}
+                        tooltip="从全局预设库拷入或覆盖至当前聊天会话"
+                        onClick={() => {
+                            if (!selectedGlobalId) return;
+                            const targetId = selectedGlobalId;
+                            setSelectedGlobalId('');
+                            void onImportGlobalToSession(kind, targetId);
+                        }}
+                    />
+                    <ButtonControl
+                        size="sm"
+                        variant="primary"
+                        label={createButtonLabel}
+                        tooltip="仅在当前聊天会话新建独立档案，不直接写入全局预设库"
+                        onClick={() => onOpenSessionEditor(kind, 'create')}
+                    />
+                </div>
+            </div>
+
             {entries.length === 0 ? (
                 <div className="da-empty-hint da-empty-hint--compact">{emptyText}</div>
             ) : (
@@ -109,7 +148,7 @@ function ActivationListCard<T extends { aliases?: string }>(
                         const extraMeta = extraMetaForItem?.(entry);
 
                         return (
-                            <div key={`${entry.origin}:${entry.id}`} className="da-activation-item-block">
+                            <div key={entry.id} className="da-activation-item-block">
                                 <div className="da-activation-row">
                                     <div className="da-activation-row__left">
                                         <SwitchControl
@@ -130,7 +169,6 @@ function ActivationListCard<T extends { aliases?: string }>(
                                                 </span>
                                             )}
                                         </span>
-                                        {renderOriginBadge(entry.origin)}
                                         {extraMeta && (
                                             <span className="da-activation-meta-note">{extraMeta}</span>
                                         )}
@@ -152,79 +190,35 @@ function ActivationListCard<T extends { aliases?: string }>(
                                             }
                                         />
 
-                                        {(entry.origin === 'override' || entry.origin === 'session') && (
-                                            <div className="da-activation-row__actions">
-                                                {entry.origin === 'override' && (
-                                                    <>
-                                                        <ButtonControl
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            label="写回全局"
-                                                            tooltip="将当前会话中对此档案的改动同步覆盖到全局素材库"
-                                                            onClick={() =>
-                                                                onPushSessionToGlobal(
-                                                                    kind,
-                                                                    entry.id,
-                                                                    'overwrite'
-                                                                )
-                                                            }
-                                                        />
-                                                        <ButtonControl
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            label="拉取全局"
-                                                            tooltip="放弃当前会话覆写，重新拉取全局素材库最新基线"
-                                                            onClick={() =>
-                                                                onPullGlobalToSession(kind, entry.id)
-                                                            }
-                                                        />
-                                                    </>
-                                                )}
-
-                                                {entry.origin === 'session' && (
-                                                    <>
-                                                        {entry.syncMeta?.globalId ? (
-                                                            <ButtonControl
-                                                                size="sm"
-                                                                variant="ghost"
-                                                                label="同步至全局"
-                                                                tooltip="将该会话档案写回关联的全局档案；若原全局档案已删除则会重新建档"
-                                                                onClick={() =>
-                                                                    onPushSessionToGlobal(
-                                                                        kind,
-                                                                        entry.id,
-                                                                        'overwrite'
-                                                                    )
-                                                                }
-                                                            />
-                                                        ) : (
-                                                            <ButtonControl
-                                                                size="sm"
-                                                                variant="ghost"
-                                                                label="加入全局"
-                                                                tooltip="将该会话独占档案保存到全局素材库，便于后续其他聊天复用"
-                                                                onClick={() =>
-                                                                    onPushSessionToGlobal(
-                                                                        kind,
-                                                                        entry.id,
-                                                                        'save_as_new'
-                                                                    )
-                                                                }
-                                                            />
-                                                        )}
-                                                        <ButtonControl
-                                                            size="sm"
-                                                            variant="danger"
-                                                            label="移除"
-                                                            tooltip="仅从当前聊天会话中移除此独占档案，不影响其他聊天"
-                                                            onClick={() =>
-                                                                onDeleteSessionOnly(kind, entry.id)
-                                                            }
-                                                        />
-                                                    </>
-                                                )}
-                                            </div>
-                                        )}
+                                        <div className="da-activation-row__actions">
+                                            <ButtonControl
+                                                size="sm"
+                                                variant="ghost"
+                                                label="编辑"
+                                                tooltip="在独立弹窗中编辑当前会话档案，不影响全局预设"
+                                                onClick={() =>
+                                                    onOpenSessionEditor(kind, 'edit', entry.item)
+                                                }
+                                            />
+                                            <ButtonControl
+                                                size="sm"
+                                                variant="ghost"
+                                                label="导出预设"
+                                                tooltip="将当前会话档案导出或覆盖至全局预设库，并保留会话条目"
+                                                onClick={() =>
+                                                    void onExportSessionToGlobal(kind, entry.id)
+                                                }
+                                            />
+                                            <ButtonControl
+                                                size="sm"
+                                                variant="danger"
+                                                label="移除"
+                                                tooltip="仅从当前聊天会话中移除此档案，不影响全局预设库"
+                                                onClick={() =>
+                                                    void onDeleteSessionMaterial(kind, entry.id)
+                                                }
+                                            />
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -242,97 +236,60 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
         charController,
         outfitController,
         sessionMaterialSignal,
+        hasActiveChat,
         onUpdateSessionConfig,
         onUpdateSessionRule,
-        onPullGlobalToSession,
-        onPushSessionToGlobal,
-        onDeleteSessionOnly,
-        onSyncAllGlobalsToSession,
+        onImportGlobalToSession,
+        onOpenSessionEditor,
+        onExportSessionToGlobal,
+        onDeleteSessionMaterial,
     } = props;
 
-    const sessionState = sessionMaterialSignal.value;
-    const globalCharacters = charController.presets.value;
+    if (!hasActiveChat) {
+        return (
+            <div className="da-activation-panel">
+                <CardView
+                    className="da-card--padded"
+                    title="当前会话启用设置"
+                    subtitle="角色启用与服装启用按 SillyTavern 聊天记录隔离管理"
+                >
+                    <div className="da-empty-hint da-activation-no-chat-hint">
+                        当前未打开聊天会话。请先进入任意 SillyTavern 聊天记录，再读取、添加或调整当前会话的角色与服装；全局「角色管理」与「服装管理」仍可照常维护预设模板。
+                    </div>
+                </CardView>
+            </div>
+        );
+    }
+
+    const globalChars = charController.presets.value;
     const globalOutfits = outfitController.presets.value;
-    const resolved = resolveEffectiveSessionMaterials({
-        globalCharacters,
-        globalOutfits,
-        sessionState,
-    });
+    const sessionState = sessionMaterialSignal.value;
 
-    const inHost = isHostContextAvailable();
-    const hasHostMetadata = sessionMaterialStore.hasHostMetadataBacking();
-    const activeChatId = sessionMaterialStore.getActiveChatId();
-    const statusBadge = hasHostMetadata
-        ? { variant: 'success' as const, text: '当前聊天已隔离绑定' }
-        : inHost
-          ? {
-                variant: 'warning' as const,
-                text: activeChatId ? '宿主缺少元数据（暂存内存）' : '未打开聊天（暂存内存）',
-            }
-          : { variant: 'neutral' as const, text: '本地会话隔离' };
-    const overrideCount =
-        resolved.characters.filter((c) => c.origin === 'override').length +
-        resolved.outfits.filter((o) => o.origin === 'override').length;
-    const sessionOnlyCount =
-        resolved.characters.filter((c) => c.origin === 'session').length +
-        resolved.outfits.filter((o) => o.origin === 'session').length;
+    const resolved = getResolvedSessionMaterials(sessionState);
 
-    const includeBoundOutfits = sessionState.includeBoundOutfits !== false;
-    const allBoundOutfitIds: string[] = [];
+    const outfitOwnersMap = new Map<string, string[]>();
     for (const c of resolved.characters) {
         for (const bid of c.item.data?.boundOutfitIds || []) {
-            if (bid && bid.trim()) {
-                allBoundOutfitIds.push(bid.trim());
+            const cleanBid = (bid || '').trim();
+            if (!cleanBid) continue;
+            const list = outfitOwnersMap.get(cleanBid) || [];
+            if (!list.includes(c.item.name)) {
+                list.push(c.item.name);
             }
+            outfitOwnersMap.set(cleanBid, list);
         }
     }
-    const isBoundOutfit = (entry: ResolvedSessionMaterialItem<OutfitPresetData>): boolean =>
-        matchesOutfitId(allBoundOutfitIds, entry.id);
-
-    const visibleOutfits = includeBoundOutfits
-        ? resolved.outfits.filter((o) => !isBoundOutfit(o))
-        : resolved.outfits;
-    const hiddenBoundCount = includeBoundOutfits
-        ? resolved.outfits.length - visibleOutfits.length
-        : 0;
 
     return (
-        <div className="da-material-subpanel">
+        <div className="da-activation-panel">
             <CardView
-                title="当前会话启用设置"
-                subtitle="启用规则与会话衍生档案直接保存在当前聊天的酒馆元数据中，切换或删除聊天自动跟随隔离。"
-                titleBadges={
-                    <>
-                        <BadgeView variant={statusBadge.variant} text={statusBadge.text} />
-                        {overrideCount > 0 && (
-                            <BadgeView variant="info" text={`会话已改 ${overrideCount}`} />
-                        )}
-                        {sessionOnlyCount > 0 && (
-                            <BadgeView variant="primary" text={`会话独占 ${sessionOnlyCount}`} />
-                        )}
-                    </>
-                }
-                actions={
-                    <div className="da-activation-sync-bar">
-                        <ButtonControl
-                            size="sm"
-                            variant="secondary"
-                            label="同步全局新增"
-                            tooltip="将全局素材库中尚未加入本会话的角色与服装按关键词触发纳入当前会话；已修改项保持不变"
-                            onClick={() =>
-                                onSyncAllGlobalsToSession({
-                                    enableMissing: true,
-                                    refreshOverrides: false,
-                                })
-                            }
-                        />
-                    </div>
-                }
+                className="da-card--padded"
+                title="当前会话设置"
+                subtitle="以下设置仅保存在当前聊天记录元数据中。开关仅决定是否将该条目注入上下文，未启用的会话条目仍可在对话中通过 $名称-宏-状态$ 直接调用。"
             >
                 <FormFieldView
                     label="扫描近 N 层对话"
-                    width="w-120"
-                    tooltip="设置触发「关键词」时向前检索最近几层对话消息。设为 0 表示仅注入设为「常驻」的角色与服装。"
+                    tooltip="自动检测最近 N 条聊天消息中出现的角色或服装名称/别名（设为 0 则仅保留常驻条目）。"
                 >
                     <NumberInputControl
                         value={sessionState.scanDepth ?? 2}
@@ -342,63 +299,50 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
                         onChange={(val) => onUpdateSessionConfig({ scanDepth: val })}
                     />
                 </FormFieldView>
-
-                <FormFieldView
-                    label="角色关联服装同生共启"
-                    width="w-toggle"
-                    tooltip="开启后，当某个角色在本会话触发注入时，该角色绑定的专属服装档案也会自动随角色一并注入。"
-                >
-                    <SwitchControl
-                        value={includeBoundOutfits}
-                        onChange={(checked) =>
-                            onUpdateSessionConfig({ includeBoundOutfits: checked })
-                        }
-                    />
-                </FormFieldView>
             </CardView>
 
-            <ActivationListCard
+            <ActivationListCard<CharacterPresetData>
                 kind="character"
-                title="角色启用列表"
-                subtitle="选择在本会话中参与上下文识别或常驻注入的角色；支持会话修改写回全局或拉取全局覆盖。"
-                emptyText="当前还没有角色档案，请先在「角色管理」子页签创建、提取或导入角色。"
+                title={`角色启用列表 (${resolved.characters.length})`}
+                subtitle="角色启用并触发注入时，其绑定的服装会一并放入角色的 {{outfits}} 中注入，无需在服装列表额外启用。"
+                emptyText="当前会话暂无角色档案。可从上方全局角色预设添加到会话，或点击「+ 新建会话角色」。"
                 entries={resolved.characters}
+                globalPresets={globalChars}
+                selectPlaceholder="选择全局角色预设添加到当前会话..."
+                emptyPresetPlaceholder="全局角色预设库为空"
+                createButtonLabel="+ 新建会话角色"
                 extraMetaForItem={(entry) => {
-                    const count = entry.item.data?.boundOutfitIds?.length ?? 0;
-                    return count > 0 ? `绑定 ${count} 套服装` : null;
+                    const boundCount = (entry.item.data?.boundOutfitIds || []).filter((id) =>
+                        Boolean(id && id.trim())
+                    ).length;
+                    return boundCount > 0 ? `绑定 ${boundCount} 套服装` : null;
                 }}
                 onUpdateRule={onUpdateSessionRule}
-                onPullGlobalToSession={onPullGlobalToSession}
-                onPushSessionToGlobal={onPushSessionToGlobal}
-                onDeleteSessionOnly={onDeleteSessionOnly}
+                onImportGlobalToSession={onImportGlobalToSession}
+                onOpenSessionEditor={onOpenSessionEditor}
+                onExportSessionToGlobal={onExportSessionToGlobal}
+                onDeleteSessionMaterial={onDeleteSessionMaterial}
             />
 
-            <ActivationListCard
+            <ActivationListCard<OutfitPresetData>
                 kind="outfit"
-                title={includeBoundOutfits ? '通用服装启用列表' : '全部服装启用列表'}
-                subtitle={
-                    includeBoundOutfits
-                        ? '已绑定至具体角色的专属服装将随角色一并启用；此处仅管理未绑定角色的通用服装。'
-                        : '当前已关闭「角色关联服装同生共启」，所有服装均可在此独立控制在本会话的启用与同步。'
-                }
-                emptyText={
-                    resolved.outfits.length === 0
-                        ? '当前还没有服装档案，请先在「服装管理」子页签创建、提取或导入服装。'
-                        : '全部服装均已绑定到具体角色，将随对应角色在聊天中被触发或常驻启用。'
-                }
-                entries={visibleOutfits}
-                extraMetaForItem={(entry) =>
-                    !includeBoundOutfits && isBoundOutfit(entry) ? '已绑定角色' : null
-                }
-                footerHint={
-                    hiddenBoundCount > 0
-                        ? `另有 ${hiddenBoundCount} 套角色绑定专属服装将随所属角色同步触发；如需单独开关，可关闭上方「角色关联服装同生共启」。`
-                        : undefined
-                }
+                title={`服装启用列表 (${resolved.outfits.length})`}
+                subtitle="独立管理当前会话服装是否注入「服装启用列表」上下文。未被单独启用的绑定服装，只要关联角色被启用注入，仍会随角色一并注入。"
+                emptyText="当前会话暂无服装档案。可从上方全局服装预设添加到会话，或点击「+ 新建会话服装」。"
+                entries={resolved.outfits}
+                globalPresets={globalOutfits}
+                selectPlaceholder="选择全局服装预设添加到当前会话..."
+                emptyPresetPlaceholder="全局服装预设库为空"
+                createButtonLabel="+ 新建会话服装"
+                extraMetaForItem={(entry) => {
+                    const owners = outfitOwnersMap.get(entry.id) || [];
+                    return owners.length > 0 ? `已绑至 ${owners.join('、')}` : null;
+                }}
                 onUpdateRule={onUpdateSessionRule}
-                onPullGlobalToSession={onPullGlobalToSession}
-                onPushSessionToGlobal={onPushSessionToGlobal}
-                onDeleteSessionOnly={onDeleteSessionOnly}
+                onImportGlobalToSession={onImportGlobalToSession}
+                onOpenSessionEditor={onOpenSessionEditor}
+                onExportSessionToGlobal={onExportSessionToGlobal}
+                onDeleteSessionMaterial={onDeleteSessionMaterial}
             />
         </div>
     );

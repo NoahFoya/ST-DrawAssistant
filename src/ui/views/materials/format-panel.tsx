@@ -166,8 +166,7 @@ export function FormatPanel(props: FormatPanelProps): VNode {
             template || '',
             sampleCharData,
             [sampleOutfitPreset],
-            fmt.outfitTemplate,
-            true
+            fmt.outfitTemplate
         );
 
     const renderOutfitPreview = (template: string) =>

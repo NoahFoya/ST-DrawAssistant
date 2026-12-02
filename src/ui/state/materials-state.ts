@@ -11,6 +11,7 @@ import type {
     MaterialExtractionPresetData,
     MaterialFormatPresetData,
     MaterialMacroRule,
+    PresetItem,
     SessionMaterialState,
 } from '@types';
 import type { Disposable } from '../types';
@@ -30,7 +31,12 @@ import {
     validatePresetPayloadForCategory,
 } from '../../domain';
 import { presetTransferService } from '../../pipeline/preset-transfer-service';
-import { sessionMaterialStore, settingsStore } from '../../store/settings-store';
+import {
+    getResolvedSessionMaterials,
+    sessionMaterialStore,
+    settingsStore,
+    type ImportGlobalToSessionResult,
+} from '../../store';
 import { eventBus } from '../../util/event-bus';
 import {
     createBlobObjectUrl,
@@ -98,6 +104,9 @@ export class MaterialsState implements Disposable {
     );
     public readonly sessionMaterialSignal = signal<SessionMaterialState>(
         sessionMaterialStore.getState()
+    );
+    public readonly hasActiveChatSignal = signal<boolean>(
+        sessionMaterialStore.hasHostMetadataBacking()
     );
     public readonly sandboxText = signal<string>(DEFAULT_SANDBOX_SAMPLE);
 
@@ -352,6 +361,7 @@ export class MaterialsState implements Disposable {
         this.unlistenSessionMaterials = eventBus.on('session-materials:updated', () => {
             if (this.disposed) return;
             this.sessionMaterialSignal.value = sessionMaterialStore.getState();
+            this.hasActiveChatSignal.value = sessionMaterialStore.hasHostMetadataBacking();
             this.syncVisibleAvatars();
         });
 
@@ -372,6 +382,7 @@ export class MaterialsState implements Disposable {
         }
         this.materialConfigSignal.value = settingsStore.get('materialConfig');
         this.sessionMaterialSignal.value = sessionMaterialStore.getState();
+        this.hasActiveChatSignal.value = sessionMaterialStore.hasHostMetadataBacking();
         this.syncVisibleAvatars();
     }
 
@@ -524,6 +535,16 @@ export class MaterialsState implements Disposable {
             });
     }
 
+    public releaseUnusedAvatar(avatarId: string): void {
+        this.releaseAvatarIfUnused(avatarId);
+    }
+
+    public async uploadStandaloneAvatar(file: File): Promise<string> {
+        const newAvatarId = await materialImageStorage.saveAvatar(file);
+        this.ensureAvatarLoaded(newAvatarId);
+        return newAvatarId;
+    }
+
     private releaseAvatarIfUnused(avatarId: string): void {
         const cleanId = (avatarId || '').trim();
         if (!cleanId || this.hasAvatarReference(cleanId)) {
@@ -580,10 +601,11 @@ export class MaterialsState implements Disposable {
         return candidate;
     }
 
-    public updateSessionMaterialConfig(patch: {
-        scanDepth?: number;
-        includeBoundOutfits?: boolean;
-    }): void {
+    public hasActiveChatSession(): boolean {
+        return sessionMaterialStore.hasHostMetadataBacking();
+    }
+
+    public updateSessionMaterialConfig(patch: { scanDepth?: number }): void {
         sessionMaterialStore.updateConfig(patch);
         void promptInjector.scheduleSyncToHost();
     }
@@ -597,29 +619,185 @@ export class MaterialsState implements Disposable {
         void promptInjector.scheduleSyncToHost();
     }
 
-    public pullGlobalMaterialToSession(kind: 'character' | 'outfit', globalId: string): void {
-        if (sessionMaterialStore.pullGlobalToSession(kind, globalId)) {
-            void promptInjector.scheduleSyncToHost();
-            Toast.show('已从全局素材库同步最新基线到当前会话', { level: 'success' });
+    public async importGlobalPresetToSession(
+        kind: 'character' | 'outfit',
+        globalId: string
+    ): Promise<void> {
+        const res = await importGlobalPresetToSessionWithPrompt(kind, globalId);
+        if (res && !this.disposed) {
+            this.syncVisibleAvatars();
         }
     }
 
-    public pushSessionMaterialToGlobal(
+    public async saveSessionMaterialItem(
         kind: 'character' | 'outfit',
-        sessionId: string,
-        mode: 'overwrite' | 'save_as_new' = 'overwrite'
-    ): void {
-        const res = sessionMaterialStore.pushSessionToGlobal(kind, sessionId, { mode });
-        if (!res) return;
-        if (!this.charController.isDirty.value) this.charController.reloadFromStore();
-        if (!this.outfitController.isDirty.value) this.outfitController.reloadFromStore();
+        item: PresetItem<CharacterPresetData | OutfitPresetData>
+    ): Promise<boolean> {
+        const cleanName = (item.name || item.data?.name || '').trim();
+        if (!cleanName) {
+            Toast.show(kind === 'character' ? '角色名称不能为空' : '服装名称不能为空', {
+                level: 'warning',
+            });
+            return false;
+        }
+
+        const cur = sessionMaterialStore.getState();
+        const existingMap = kind === 'character' ? cur.sessionCharacters : cur.sessionOutfits;
+        const nameKey = normalizePresetNameKey(cleanName);
+        const dup = Object.values(existingMap).some(
+            (p) =>
+                p.id !== item.id &&
+                normalizePresetNameKey(p.name || p.data?.name || '') === nameKey
+        );
+        if (dup) {
+            Toast.show(
+                kind === 'character' ? '当前会话已存在同名角色' : '当前会话已存在同名服装',
+                { level: 'warning' }
+            );
+            return false;
+        }
+
+        const prevAvatarId = (item.id && existingMap[item.id]?.data?.avatarId) || '';
+        let preparedItem = item;
+        if (kind === 'character') {
+            preparedItem = this.ensureSessionBoundOutfitsImported(
+                item as PresetItem<CharacterPresetData>
+            );
+        }
+
+        const saved = sessionMaterialStore.upsertSessionMaterial(kind, preparedItem);
+        const nextAvatarId = saved.data?.avatarId || '';
+        if (prevAvatarId && prevAvatarId !== nextAvatarId) {
+            this.releaseAvatarIfUnused(prevAvatarId);
+        }
+        if (nextAvatarId) {
+            this.ensureAvatarLoaded(nextAvatarId);
+        }
         void promptInjector.scheduleSyncToHost();
         Toast.show(
-            res.mode === 'updated'
-                ? `已将「${res.name}」会话修改同步写回全局库`
-                : `已将「${res.name}」另存并纳入全局素材库`,
+            item.id
+                ? `已保存当前会话档案「${saved.name}」`
+                : `已在当前会话新建档案「${saved.name}」`,
             { level: 'success' }
         );
+        return true;
+    }
+
+    private ensureSessionBoundOutfitsImported(
+        charItem: PresetItem<CharacterPresetData>
+    ): PresetItem<CharacterPresetData> {
+        const boundIds = charItem.data?.boundOutfitIds || [];
+        if (boundIds.length === 0) {
+            return charItem;
+        }
+        const sessionOutfits = sessionMaterialStore.getState().sessionOutfits;
+        const globalOutfits = settingsStore.getPresets<OutfitPresetData>('outfits');
+        const nextBound: string[] = [];
+        for (const rawId of boundIds) {
+            const cleanBid = (rawId || '').trim();
+            if (!cleanBid) continue;
+            if (cleanBid in sessionOutfits) {
+                if (!nextBound.includes(cleanBid)) nextBound.push(cleanBid);
+                continue;
+            }
+            if (globalOutfits.some((o) => o.id === cleanBid)) {
+                const imported = sessionMaterialStore.importGlobalToSession('outfit', cleanBid, {
+                    enable: false,
+                });
+                if (imported && !nextBound.includes(imported.sessionId)) {
+                    nextBound.push(imported.sessionId);
+                }
+            }
+        }
+        return {
+            ...charItem,
+            data: {
+                ...charItem.data,
+                boundOutfitIds: nextBound,
+            },
+        };
+    }
+
+    public async exportSessionMaterialDraftToGlobal(
+        kind: 'character' | 'outfit',
+        item: PresetItem<CharacterPresetData | OutfitPresetData>,
+        targetGlobalId?: string
+    ): Promise<boolean> {
+        const savedOk = await this.saveSessionMaterialItem(kind, item);
+        if (!savedOk) return false;
+        const sessionId =
+            item.id ||
+            getResolvedSessionMaterials(sessionMaterialStore.getState())[
+                kind === 'character' ? 'characters' : 'outfits'
+            ].find(
+                (entry) =>
+                    normalizePresetNameKey(entry.item.name) ===
+                    normalizePresetNameKey(item.name)
+            )?.id;
+        if (!sessionId) return false;
+
+        const res = sessionMaterialStore.exportSessionToGlobal(kind, sessionId, {
+            mode: targetGlobalId ? 'overwrite' : 'save_as_new',
+            targetGlobalId,
+        });
+        if (!res) return false;
+        this.reloadGlobalControllers();
+        Toast.show(
+            res.mode === 'updated'
+                ? `已覆盖全局预设「${res.name}」`
+                : `已另存为全局预设「${res.name}」`,
+            { level: 'success' }
+        );
+        return true;
+    }
+
+    public async exportSessionMaterialToGlobal(
+        kind: 'character' | 'outfit',
+        sessionId: string
+    ): Promise<void> {
+        const cur = sessionMaterialStore.getState();
+        const sessionItem =
+            kind === 'character' ? cur.sessionCharacters[sessionId] : cur.sessionOutfits[sessionId];
+        if (!sessionItem) return;
+
+        const linkedGlobalId = cur.syncMeta?.[`${kind}:${sessionId}`]?.globalId;
+        const globalList =
+            kind === 'character'
+                ? settingsStore.getPresets<CharacterPresetData>('characters')
+                : settingsStore.getPresets<OutfitPresetData>('outfits');
+        const linkedGlobal = linkedGlobalId
+            ? globalList.find((g) => g.id === linkedGlobalId)
+            : undefined;
+
+        let mode: 'overwrite' | 'save_as_new' = 'save_as_new';
+        if (linkedGlobal) {
+            const choice = await ConfirmDialog.choose({
+                title: '导出至全局预设库',
+                message: `当前会话档案曾自全局预设「${linkedGlobal.name}」导入，您希望如何保存至全局预设库？`,
+                primaryText: `覆盖「${linkedGlobal.name}」`,
+                secondaryText: '另存为新预设',
+                cancelText: '取消',
+            });
+            if (choice === null || this.disposed) return;
+            mode = choice === 'primary' ? 'overwrite' : 'save_as_new';
+        }
+
+        const res = sessionMaterialStore.exportSessionToGlobal(kind, sessionId, { mode });
+        if (!res || this.disposed) return;
+        this.reloadGlobalControllers();
+        Toast.show(
+            res.mode === 'updated'
+                ? `已覆盖全局预设「${res.name}」`
+                : `已导出至全局预设库「${res.name}」`,
+            { level: 'success' }
+        );
+    }
+
+    private reloadGlobalControllers(): void {
+        if (!this.charController.isDirty.value) this.charController.reloadFromStore();
+        else this.charController.refreshPresets();
+        if (!this.outfitController.isDirty.value) this.outfitController.reloadFromStore();
+        else this.outfitController.refreshPresets();
     }
 
     public async deleteSessionOnlyMaterial(
@@ -632,9 +810,21 @@ export class MaterialsState implements Disposable {
                 ? cur.sessionCharacters[sessionId]
                 : cur.sessionOutfits[sessionId];
         if (!entry) return;
+
+        const boundOwners =
+            kind === 'outfit'
+                ? Object.values(cur.sessionCharacters)
+                      .filter((c) => (c.data?.boundOutfitIds || []).some((id) => id.trim() === sessionId))
+                      .map((c) => c.name)
+                : [];
+        const boundHint =
+            boundOwners.length > 0
+                ? `\n同时将解除「${boundOwners.join('、')}」对该服装的绑定。`
+                : '';
+
         const confirmed = await ConfirmDialog.confirm({
-            title: '移除会话独占档案',
-            message: `确定从当前会话移除「${entry.name || sessionId}」吗？该档案尚未收入全局素材库，移除后仅影响当前聊天。`,
+            title: kind === 'character' ? '从当前会话移除角色' : '从当前会话移除服装',
+            message: `确定从当前聊天会话移除「${entry.name || sessionId}」吗？仅影响当前会话，不影响全局预设库。${boundHint}`,
             confirmText: '移除',
             isDanger: true,
         });
@@ -648,16 +838,6 @@ export class MaterialsState implements Disposable {
             void promptInjector.scheduleSyncToHost();
             Toast.show('已从当前会话移除该档案', { level: 'info' });
         }
-    }
-
-    public syncAllGlobalsToCurrentSession(options?: {
-        enableMissing?: boolean;
-        refreshOverrides?: boolean;
-    }): void {
-        const res = sessionMaterialStore.syncAllGlobalsToSession(options);
-        void promptInjector.scheduleSyncToHost();
-        const notice = formatSessionSyncResultToast(res);
-        Toast.show(notice.message, { level: notice.level });
     }
 
     public async handleMaterialToolbarAction(
@@ -1150,16 +1330,72 @@ export class MaterialsState implements Disposable {
     }
 }
 
-/** 格式化「同步全局新增到当前会话」结果提示文案（供素材面板与悬浮球快捷面板复用） */
-export function formatSessionSyncResultToast(res: {
-    readonly addedRules: number;
-    readonly refreshedOverrides: number;
-}): { readonly message: string; readonly level: 'info' | 'success' } {
-    if (res.addedRules === 0 && res.refreshedOverrides === 0) {
-        return { message: '当前会话已与全局素材库保持一致', level: 'info' };
+/**
+ * 交互式从全局预设库导入或覆盖到当前会话（若会话内存在同源或同名条目则确认覆盖或另存副本）。
+ */
+export async function importGlobalPresetToSessionWithPrompt(
+    kind: 'character' | 'outfit',
+    globalId: string
+): Promise<ImportGlobalToSessionResult | null> {
+    const cleanId = (globalId || '').trim();
+    if (!cleanId) return null;
+
+    const globalItem =
+        kind === 'character'
+            ? settingsStore.getPreset<CharacterPresetData>('characters', cleanId)
+            : settingsStore.getPreset<OutfitPresetData>('outfits', cleanId);
+    if (!globalItem) return null;
+
+    const cur = sessionMaterialStore.getState();
+    const sessionMap = kind === 'character' ? cur.sessionCharacters : cur.sessionOutfits;
+    const nameKey = normalizePresetNameKey(globalItem.name || globalItem.data?.name || '');
+
+    const linkedEntry = Object.entries(cur.syncMeta || {}).find(
+        ([k, meta]) =>
+            k.startsWith(`${kind}:`) &&
+            meta.globalId === cleanId &&
+            k.slice(kind.length + 1) in sessionMap
+    );
+    const existingMatch =
+        (linkedEntry ? sessionMap[linkedEntry[0].slice(kind.length + 1)] : undefined) ||
+        sessionMap[cleanId] ||
+        Object.values(sessionMap).find(
+            (item) => normalizePresetNameKey(item.name || item.data?.name || '') === nameKey
+        );
+
+    let mode: 'add' | 'overwrite' = 'add';
+    let targetSessionId: string | undefined;
+    if (existingMatch) {
+        const choice = await ConfirmDialog.choose({
+            title: kind === 'character' ? '导入角色到当前会话' : '导入服装到当前会话',
+            message: `当前会话已存在「${existingMatch.name}」，是否用全局预设「${globalItem.name}」覆盖更新，或添加为新副本？`,
+            primaryText: '覆盖已有',
+            secondaryText: '添加副本',
+            cancelText: '取消',
+        });
+        if (choice === null) return null;
+        if (choice === 'primary') {
+            mode = 'overwrite';
+            targetSessionId = existingMatch.id;
+        }
     }
-    const parts: string[] = [];
-    if (res.addedRules > 0) parts.push(`补充启用 ${res.addedRules} 项全局素材`);
-    if (res.refreshedOverrides > 0) parts.push(`刷新 ${res.refreshedOverrides} 项全局基线`);
-    return { message: `双向同步完成：${parts.join('，')}`, level: 'success' };
+
+    const res = sessionMaterialStore.importGlobalToSession(kind, cleanId, {
+        mode,
+        targetSessionId,
+    });
+    if (!res) return null;
+
+    void promptInjector.scheduleSyncToHost();
+    const bundledHint =
+        res.bundledOutfitCount > 0
+            ? `（已附带拷入 ${res.bundledOutfitCount} 套绑定服装）`
+            : '';
+    Toast.show(
+        res.mode === 'overwritten'
+            ? `已用预设覆盖当前会话「${res.name}」${bundledHint}`
+            : `已将「${res.name}」添加到当前会话${bundledHint}`,
+        { level: 'success' }
+    );
+    return res;
 }

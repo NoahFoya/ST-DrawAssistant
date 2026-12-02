@@ -13,7 +13,6 @@ import type { PromptChannelId, PresetCategory, PromptInjectionConfig } from '@ty
 import { CardView, BadgeView, ButtonControl, SwitchControl, SelectControl } from '../framework';
 import { computePromptInjections } from '../../pipeline/prompt-injector';
 import {
-    sessionMaterialStore,
     settingsStore,
     type DrawAssistantSettings,
 } from '../../store/settings-store';
@@ -77,7 +76,6 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
     const settings = props.getSettingsSnapshot
         ? props.getSettingsSnapshot()
         : settingsStore.getSettings();
-    const includeBoundOutfits = sessionMaterialStore.getState().includeBoundOutfits !== false;
 
     // 计算实际提示词注入结果（本地折叠/复制交互不重复触发重算）
     const computed = useMemo(
@@ -593,14 +591,9 @@ export function PromptsPreviewPanel(props: PromptsPreviewPanelProps): VNode {
                                 <div className="da-subsection-header">
                                     <span
                                         className="da-subsection-title"
-                                        title={
-                                            includeBoundOutfits
-                                                ? '通用服装启用列表：列举任意角色均可启用的通用服装；专属服装已在对应角色中绑定展开'
-                                                : '全部服装启用列表：已关闭「角色关联服装同生共启」，此处包含全部独立触发的服装档案'
-                                        }
+                                        title="服装启用列表：展示当前会话中已启用且命中触发条件的服装档案（角色关联的专属服装会随对应角色自动一并注入）"
                                     >
-                                        服装启用列表 (
-                                        {includeBoundOutfits ? '通用服装' : '全部服装'}，命中{' '}
+                                        服装启用列表 (命中{' '}
                                         {
                                             computed.materialLists.matchedOutfitNames
                                                 .length

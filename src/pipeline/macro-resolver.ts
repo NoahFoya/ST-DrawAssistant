@@ -24,7 +24,7 @@ import type {
 import {
     settingsStore,
     sessionMaterialStore,
-    resolveEffectiveSessionMaterials,
+    getResolvedSessionMaterials,
     type DrawAssistantSettings,
 } from '../store';
 import {
@@ -221,22 +221,16 @@ function analyzeMaterialSuffixes(
 }
 
 /**
- * 从配置快照与当前会话素材隔离层构建角色与服装的统一宏条目检索表。
+ * 从当前会话素材池构建角色与服装的统一宏条目检索表（严格隔离，不访问全局预设库；无论会话内是否启用注入均参与构建）。
  */
 export function buildMacroPresetEntries(
-    settings?: Partial<DrawAssistantSettings>,
+    _settings?: Partial<DrawAssistantSettings>,
     sessionMaterials?: SessionMaterialState
 ): MacroPresetEntry[] {
-    if (!settings?.presets) {
-        return [];
-    }
-
     const entries: MacroPresetEntry[] = [];
-    const resolvedPool = resolveEffectiveSessionMaterials({
-        globalCharacters: settings.presets.characters || [],
-        globalOutfits: settings.presets.outfits || [],
-        sessionState: sessionMaterials ?? sessionMaterialStore.getState(),
-    });
+    const resolvedPool = getResolvedSessionMaterials(
+        sessionMaterials ?? sessionMaterialStore.getState()
+    );
 
     for (const resolvedChar of resolvedPool.characters) {
         const item = resolvedChar.item;

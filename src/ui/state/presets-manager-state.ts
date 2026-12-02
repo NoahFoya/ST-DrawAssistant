@@ -726,8 +726,7 @@ export class PresetsManagerState implements Disposable {
                     data: nextData,
                     updatedAt: Date.now(),
                 },
-                entry.provider,
-                { autoActivateMaterial: false }
+                entry.provider
             );
             this.afterPresetsMutated(new Set([entry.category]));
             Toast.show(`已重命名预设: ${newName}`, { level: 'success' });
@@ -808,8 +807,7 @@ export class PresetsManagerState implements Disposable {
                     data: clonedData,
                     updatedAt: Date.now(),
                 },
-                entry.provider,
-                { autoActivateMaterial: entry.category === 'characters' || entry.category === 'outfits' }
+                entry.provider
             );
             this.afterPresetsMutated(new Set([entry.category]));
             Toast.show(`已复制预设: ${targetName}`, { level: 'success' });
@@ -1108,8 +1106,7 @@ export class PresetsManagerState implements Disposable {
                         data: finalData,
                         updatedAt: Date.now(),
                     },
-                    targetProvider,
-                    { autoActivateMaterial: false }
+                    targetProvider
                 );
                 if (targetCategory === 'outfits' && candidate.sourceId) {
                     importedOutfitIdMap?.set(candidate.sourceId, newId);

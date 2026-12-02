@@ -31,8 +31,7 @@ import { AssetSyncCoordinator } from '../../pipeline/asset-sync-coordinator';
 import { promptInjector } from '../../pipeline/prompt-injector';
 import { hostRegexService } from '../../pipeline/host-regex-service';
 import { eventBus } from '../../util/event-bus';
-import { Toast } from '../feedback/toast';
-import { formatSessionSyncResultToast } from './materials-state';
+import { importGlobalPresetToSessionWithPrompt } from './materials-state';
 
 export type QuickPanelTabId = 'general' | 'provider' | 'prompts' | 'materials';
 
@@ -81,6 +80,9 @@ export class QuickPanelState implements Disposable {
     public readonly sessionMaterialSignal = signal<SessionMaterialState>(
         sessionMaterialStore.getState()
     );
+    public readonly hasActiveChatSignal = signal<boolean>(
+        sessionMaterialStore.hasHostMetadataBacking()
+    );
 
     private unlistenSettings: (() => void) | null = null;
     private unlistenSessionMaterials: (() => void) | null = null;
@@ -93,12 +95,15 @@ export class QuickPanelState implements Disposable {
         });
         this.unlistenSessionMaterials = eventBus.on('session-materials:updated', () => {
             this.sessionMaterialSignal.value = sessionMaterialStore.getState();
+            this.hasActiveChatSignal.value = sessionMaterialStore.hasHostMetadataBacking();
             options.onSettingsUpdated?.();
         });
     }
 
     public syncFromStore(): void {
         this.settingsSignal.value = settingsStore.getSettings();
+        this.sessionMaterialSignal.value = sessionMaterialStore.getState();
+        this.hasActiveChatSignal.value = sessionMaterialStore.hasHostMetadataBacking();
     }
 
     public setActiveTab(tab: QuickPanelTabId): void {
@@ -323,10 +328,7 @@ export class QuickPanelState implements Disposable {
         void promptInjector.scheduleSyncToHost();
     }
 
-    public updateSessionMaterialConfig(patch: {
-        scanDepth?: number;
-        includeBoundOutfits?: boolean;
-    }): void {
+    public updateSessionMaterialConfig(patch: { scanDepth?: number }): void {
         sessionMaterialStore.updateConfig(patch);
         void promptInjector.scheduleSyncToHost();
     }
@@ -340,14 +342,11 @@ export class QuickPanelState implements Disposable {
         void promptInjector.scheduleSyncToHost();
     }
 
-    public syncAllGlobalsToCurrentSession(): void {
-        const res = sessionMaterialStore.syncAllGlobalsToSession({
-            enableMissing: true,
-            refreshOverrides: false,
-        });
-        void promptInjector.scheduleSyncToHost();
-        const notice = formatSessionSyncResultToast(res);
-        Toast.show(notice.message, { level: notice.level });
+    public async importGlobalPresetToSession(
+        kind: 'character' | 'outfit',
+        globalId: string
+    ): Promise<void> {
+        await importGlobalPresetToSessionWithPrompt(kind, globalId);
     }
 
     public updateActiveExtractionData(

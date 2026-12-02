@@ -7,7 +7,6 @@
  */
 
 import type {
-    ActivationTriggerMode,
     DrawingPresetData,
     PresetCategory,
     PresetItem,
@@ -24,7 +23,6 @@ import { type SettingsRepository } from './settings-repository';
 import type {
     DrawAssistantSettings,
     ResolveDrawingPresetOptions,
-    SavePresetOptions,
 } from './settings-store';
 
 export const ALL_PROVIDERS: readonly ProviderType[] = [
@@ -319,12 +317,6 @@ export function pruneCharacterOutfitRefs<TChar extends PresetItem<{ boundOutfitI
 }
 
 export interface PresetRepositoryCallbacks {
-    readonly onAutoActivateMaterial?: (
-        kind: 'character' | 'outfit',
-        materialId: string,
-        defaultTriggerMode: ActivationTriggerMode
-    ) => void;
-    readonly onGlobalMaterialsChanged?: () => void;
     readonly collectExtraUsedAvatars?: () => Set<string>;
 }
 
@@ -378,8 +370,7 @@ export class PresetRepository {
     public savePreset<T = Record<string, unknown>>(
         category: PresetCategory,
         item: PresetItem<T>,
-        providerType?: string,
-        options?: SavePresetOptions
+        providerType?: string
     ): void {
         const timestampedItem: PresetItem<T> = {
             ...item,
@@ -410,7 +401,7 @@ export class PresetRepository {
         } else {
             const currentList = this.getPresets<T>(category);
             const isMaterialArchive = category === 'characters' || category === 'outfits';
-            const { nextList, existedBefore, savedId, savedItem } = upsertPresetItem(
+            const { nextList, savedId, savedItem } = upsertPresetItem(
                 currentList,
                 timestampedItem,
                 isMaterialArchive
@@ -443,27 +434,13 @@ export class PresetRepository {
                 this.reconcileCharacterBoundOutfitRef(savedItem.name, savedId);
             }
 
-            if (isMaterialArchive) {
-                if (previousAvatarId && previousAvatarId !== nextAvatarId) {
-                    this.cleanupUnusedMaterialAvatars([previousAvatarId]);
-                }
-                const shouldAutoActivate = options?.autoActivateMaterial ?? !existedBefore;
-                if (shouldAutoActivate) {
-                    this.callbacks?.onAutoActivateMaterial?.(
-                        category === 'characters' ? 'character' : 'outfit',
-                        savedId,
-                        options?.defaultTriggerMode ?? 'keyword'
-                    );
-                }
+            if (isMaterialArchive && previousAvatarId && previousAvatarId !== nextAvatarId) {
+                this.cleanupUnusedMaterialAvatars([previousAvatarId]);
             }
         }
 
         eventBus.emit('settings:updated', { key: `presets.${category}`, value: emittedItem });
         this.repo.saveToHost();
-    }
-
-    public notifyGlobalMaterialsChanged(): void {
-        this.callbacks?.onGlobalMaterialsChanged?.();
     }
 
     private reconcileCharacterBoundOutfitRef(outfitName: string, outfitId: string): void {
@@ -612,10 +589,6 @@ export class PresetRepository {
             },
         });
         const pointerReconciled = this.reconcileActivePresetPointers();
-
-        if (category === 'characters' || category === 'outfits') {
-            this.notifyGlobalMaterialsChanged();
-        }
 
         if (removedAvatarId) {
             this.cleanupUnusedMaterialAvatars([removedAvatarId]);

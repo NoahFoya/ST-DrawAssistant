@@ -1031,10 +1031,6 @@ export class PresetLifecycle {
         this.presets.reconcileActivePresetPointers(next);
         this.repo.replaceRaw(next, { forceAllSlices: true });
 
-        if (options.outfitPresets || options.characterPresets) {
-            this.presets.notifyGlobalMaterialsChanged();
-        }
-
         if (candidateRecycleAvatars.length > 0) {
             this.presets.cleanupUnusedMaterialAvatars(candidateRecycleAvatars);
         }
@@ -1378,9 +1374,6 @@ export class PresetLifecycle {
             };
             this.presets.reconcileActivePresetPointers(next);
             this.repo.replaceRaw(next);
-            if (removedCharIds?.size || removedOutfitIds?.size) {
-                this.presets.notifyGlobalMaterialsChanged();
-            }
             if (candidateAvatarIds.length > 0) {
                 this.presets.cleanupUnusedMaterialAvatars(candidateAvatarIds);
             }
