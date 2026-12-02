@@ -46,7 +46,7 @@
     transition: border-color 0.14s var(--da-ease), box-shadow 0.14s var(--da-ease), background-color 0.14s var(--da-ease);
 }
 
-.da-select:hover:not(:disabled) {
+.da-select:hover:where(:not(:disabled)) {
     border-color: rgba(var(--da-accent-rgb), 0.45);
     background-color: var(--da-bg-input-hover);
 }
@@ -71,17 +71,21 @@
 
 /* 2. 表单状态联动 (未保存修改 / 校验错误) */
 /* 未保存修改态：琥珀色高亮，提示存在与基准快照不一致的变更 */
+.st-da-root .da-select.is-dirty,
+.da-modal-backdrop .da-select.is-dirty,
 .da-select.is-dirty {
-    border-color: var(--da-color-warn) !important;
-    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.25) !important;
+    border-color: var(--da-color-warn);
+    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.25);
 }
 
 /* 校验错误态：红色高亮提示格式或选项不可用 */
+.st-da-root .da-select.is-invalid,
+.da-modal-backdrop .da-select.is-invalid,
 .da-select.is-invalid {
-    border-color: var(--da-color-error) !important;
-    background-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.08) !important;
+    border-color: var(--da-color-error);
+    background-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.08);
     color: var(--da-color-error);
-    box-shadow: 0 0 0 1px var(--da-color-error), 0 0 8px rgba(var(--da-color-error-rgb, 244, 63, 94), 0.25) !important;
+    box-shadow: 0 0 0 1px var(--da-color-error), 0 0 8px rgba(var(--da-color-error-rgb, 244, 63, 94), 0.25);
 }
 
 /* 3. 原生选项菜单 (option / optgroup) 排版 */
@@ -126,7 +130,7 @@
     min-width: 0;
     max-width: 100%;
     flex: 1 1 auto;
-    padding-right: 28px !important;
+    padding-right: 28px;
     text-overflow: ellipsis;
     white-space: nowrap;
     overflow: hidden;
@@ -150,19 +154,19 @@
 
 /* 当 wrapper 内部已有定制内联 SVG 箭头时，消除 select 自身的背景图标，避免双箭头重叠 */
 .da-select-wrapper:has(.da-select__arrow) .da-select {
-    background-image: none !important;
+    background-image: none;
 }
 
 .da-select-wrapper.is-dirty .da-select,
 .da-select-wrapper.da-select-wrapper--dirty .da-select {
-    border-color: var(--da-color-warn) !important;
-    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb), 0.25) !important;
+    border-color: var(--da-color-warn);
+    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb), 0.25);
 }
 
 .da-select-wrapper.is-invalid .da-select {
-    border-color: var(--da-color-error) !important;
-    background-color: rgba(var(--da-color-error-rgb, 239, 68, 68), 0.06) !important;
-    box-shadow: 0 0 0 1px var(--da-color-error) !important;
+    border-color: var(--da-color-error);
+    background-color: rgba(var(--da-color-error-rgb, 239, 68, 68), 0.06);
+    box-shadow: 0 0 0 1px var(--da-color-error);
 }
 
 .da-select-wrapper.da-select-wrapper--disabled,
@@ -214,14 +218,14 @@
 }
 
 .da-searchable-select.is-dirty .da-searchable-select__trigger {
-    border-color: var(--da-color-warn) !important;
-    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb), 0.25) !important;
+    border-color: var(--da-color-warn);
+    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb), 0.25);
 }
 
 .da-searchable-select.is-invalid .da-searchable-select__trigger {
-    border-color: var(--da-color-error) !important;
-    background-color: rgba(var(--da-color-error-rgb, 239, 68, 68), 0.06) !important;
-    box-shadow: 0 0 0 1px var(--da-color-error) !important;
+    border-color: var(--da-color-error);
+    background-color: rgba(var(--da-color-error-rgb, 239, 68, 68), 0.06);
+    box-shadow: 0 0 0 1px var(--da-color-error);
 }
 
 .da-searchable-select__value {

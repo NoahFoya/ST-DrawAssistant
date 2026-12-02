@@ -166,11 +166,12 @@
     flex: 0 1 80px;
 }
 
+.da-form-row .da-form-row__control.da-slot--w-toggle,
 .da-slot--w-toggle {
     width: 46px;
     min-width: 46px;
     max-width: 46px;
-    flex: 0 0 46px !important;
+    flex: 0 0 46px;
 }
 
 /* 4. 字段标签组单行横向排布 (.da-field-label-group) */
@@ -180,8 +181,8 @@
     flex-direction: row;
     align-items: center;
     gap: 6px;
-    flex: 0 0 auto !important;
-    min-width: max-content !important;
+    flex: 0 0 auto;
+    min-width: max-content;
     user-select: none;
     box-sizing: border-box;
 }
@@ -192,11 +193,11 @@
     font-weight: 500;
     color: var(--da-text-primary);
     line-height: 1.35;
-    white-space: nowrap !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
-    max-width: none !important;
-    flex-shrink: 0 !important;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+    max-width: none;
+    flex-shrink: 0;
 }
 
 .da-field-required {

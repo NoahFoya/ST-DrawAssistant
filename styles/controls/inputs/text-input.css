@@ -34,7 +34,7 @@
     text-align: left;
 }
 
-.da-input:hover:not(:disabled) {
+.da-input:hover:where(:not(:disabled)) {
     border-color: rgba(var(--da-accent-rgb), 0.45);
     background: var(--da-bg-input-hover);
 }
@@ -59,21 +59,25 @@
 
 /* 2. 表单状态联动 (未保存修改 / 校验错误) */
 /* 未保存修改态：琥珀色边框提示 */
+.st-da-root .da-input.is-dirty,
+.da-modal-backdrop .da-input.is-dirty,
 .da-input.is-dirty,
 .da-input-wrapper.is-dirty .da-input,
 .da-input-wrapper.da-input-wrapper--dirty .da-input {
-    border-color: var(--da-color-warn) !important;
-    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.25) !important;
+    border-color: var(--da-color-warn);
+    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.25);
 }
 
 /* 错误校验态：红色高亮提示格式异常 */
+.st-da-root .da-input.is-invalid,
+.da-modal-backdrop .da-input.is-invalid,
 .da-input.is-invalid,
 .da-input-wrapper.is-invalid .da-input,
 .da-number-input.is-invalid {
-    border-color: var(--da-color-error) !important;
-    background-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.08) !important;
+    border-color: var(--da-color-error);
+    background-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.08);
     color: var(--da-color-error);
-    box-shadow: 0 0 0 1px var(--da-color-error), 0 0 8px rgba(var(--da-color-error-rgb, 244, 63, 94), 0.25) !important;
+    box-shadow: 0 0 0 1px var(--da-color-error), 0 0 8px rgba(var(--da-color-error-rgb, 244, 63, 94), 0.25);
 }
 
 .da-input-wrapper.da-input-wrapper--disabled .da-input {
@@ -103,7 +107,7 @@
     transition: border-color 0.14s var(--da-ease), box-shadow 0.14s var(--da-ease), background-color 0.14s var(--da-ease);
 }
 
-.da-number-input:hover:not(.da-number-input--disabled) {
+.da-number-input:hover:where(:not(.da-number-input--disabled)) {
     border-color: rgba(var(--da-accent-rgb), 0.45);
     background: var(--da-bg-input-hover);
 }
@@ -121,10 +125,12 @@
     background: var(--da-bg-subtle, rgba(255, 255, 255, 0.03));
 }
 
+.st-da-root .da-number-input.is-dirty,
+.da-modal-backdrop .da-number-input.is-dirty,
 .da-number-input.is-dirty,
 .da-number-input.da-number-input--dirty {
-    border-color: var(--da-color-warn) !important;
-    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb), 0.25) !important;
+    border-color: var(--da-color-warn);
+    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb), 0.25);
 }
 
 .da-number-input__btn {

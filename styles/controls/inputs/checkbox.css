@@ -100,6 +100,27 @@ input[type="checkbox"].da-checkbox:disabled {
     cursor: not-allowed;
 }
 
+.da-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--da-font-size-xs, 12px);
+    color: var(--da-text-secondary);
+    cursor: pointer;
+    user-select: none;
+    line-height: 1.4;
+    transition: color 0.14s var(--da-ease);
+}
+
+.da-checkbox-label:hover:not(.is-disabled) {
+    color: var(--da-text-primary);
+}
+
+.da-checkbox-label.is-disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .st-da-root input[type="checkbox"].da-checkbox,
     .da-modal-backdrop input[type="checkbox"].da-checkbox,

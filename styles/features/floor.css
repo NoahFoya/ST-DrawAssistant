@@ -28,6 +28,7 @@
     align-items: center;
 }
 
+.st-da-root .da-floor-action-btn,
 .da-floor-action-btn {
     display: inline-flex;
     align-items: center;
@@ -44,16 +45,20 @@
     transition: all 0.2s var(--da-ease, ease);
 }
 
+.st-da-root .da-floor-action-btn:hover,
 .da-floor-action-btn:hover {
     background: var(--da-surface-card-hover, rgba(255, 255, 255, 0.14));
     border-color: var(--da-accent-color);
     transform: translateY(-1px);
 }
 
+.st-da-root .da-floor-action-btn:active,
 .da-floor-action-btn:active {
     transform: translateY(0) scale(0.97);
 }
 
+.st-da-root .da-floor-action-btn--pending,
+.st-da-root .da-floor-action-btn[data-state="pending"],
 .da-floor-action-btn--pending,
 .da-floor-action-btn[data-state="pending"] {
     color: var(--da-accent-color);
@@ -61,6 +66,8 @@
     border-color: var(--da-border-highlight, rgba(var(--da-accent-rgb, 129, 140, 248), 0.45));
 }
 
+.st-da-root .da-floor-action-btn--generating,
+.st-da-root .da-floor-action-btn[data-state="generating"],
 .da-floor-action-btn--generating,
 .da-floor-action-btn[data-state="generating"] {
     color: var(--da-accent-color, #818cf8);
@@ -71,6 +78,8 @@
     cursor: pointer;
 }
 
+.st-da-root .da-floor-action-btn--generating:hover,
+.st-da-root .da-floor-action-btn[data-state="generating"]:hover,
 .da-floor-action-btn--generating:hover,
 .da-floor-action-btn[data-state="generating"]:hover {
     background: rgba(var(--da-accent-rgb, 129, 140, 248), 0.22);
@@ -78,17 +87,20 @@
     box-shadow: 0 0 16px rgba(var(--da-accent-rgb, 129, 140, 248), 0.35);
 }
 
+.st-da-root .da-floor-action-btn--error,
 .da-floor-action-btn--error {
     border-color: var(--da-color-error);
     color: var(--da-color-error);
 }
 
+.st-da-root .da-floor-action-btn--done,
 .da-floor-action-btn--done {
     opacity: 0.85;
     border-color: var(--da-accent-color);
     color: var(--da-text-secondary);
 }
 
+.st-da-root .da-floor-action-btn--done:hover,
 .da-floor-action-btn--done:hover {
     opacity: 1;
     color: var(--da-text-primary);
@@ -189,6 +201,7 @@
 }
 
 /* 默认折叠模式下的控制按钮与收起态 */
+.st-da-root .da-floor-image-collapse-toggle,
 .da-floor-image-collapse-toggle {
     display: none;
     align-items: center;
@@ -206,6 +219,7 @@
     transition: background-color 0.18s var(--da-ease, ease), border-color 0.18s var(--da-ease, ease), color 0.18s var(--da-ease, ease);
 }
 
+.st-da-root .da-floor-image-collapse-toggle:hover,
 .da-floor-image-collapse-toggle:hover {
     color: var(--da-text-primary);
     background: var(--da-surface-card-hover, rgba(255, 255, 255, 0.14));
@@ -286,6 +300,7 @@
     pointer-events: auto;
 }
 
+.st-da-root .da-floor-image__action-btn,
 .da-floor-image__action-btn {
     display: inline-flex;
     align-items: center;
@@ -301,15 +316,18 @@
     transition: all 0.15s ease;
 }
 
+.st-da-root .da-floor-image__action-btn:hover,
 .da-floor-image__action-btn:hover {
     background: var(--da-bg-hover);
     color: var(--da-accent-color);
 }
 
+.st-da-root .da-floor-image__action-btn:active,
 .da-floor-image__action-btn:active {
     transform: scale(0.9);
 }
 
+.st-da-root .da-floor-image__action-btn.is-active,
 .da-floor-image__action-btn.is-active {
     color: var(--da-color-fav);
 }
@@ -744,19 +762,20 @@
 }
 
 /* 宏轻量高亮色值（有效绿、无效红） */
-.da-macro--valid {
-    color: var(--da-color-success, #10b981) !important;
+.da-action-panel .da-macro--valid {
+    color: var(--da-color-success, #10b981);
     font-weight: 600;
 }
 
-.da-macro--invalid {
-    color: var(--da-color-error) !important;
+.da-action-panel .da-macro--invalid {
+    color: var(--da-color-error);
     font-weight: 600;
 }
 
 /* 楼层微调面板通过编辑器内文字高亮标识宏状态，隐藏底部状态胶囊栏 */
+.st-da-root .da-action-panel .da-macro-status-bar,
 .da-action-panel .da-macro-status-bar {
-    display: none !important;
+    display: none;
 }
 
 .da-action-panel__footer {

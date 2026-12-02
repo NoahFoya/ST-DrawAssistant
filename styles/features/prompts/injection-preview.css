@@ -1,0 +1,418 @@
+/**
+ * 提示词独立注入预览与四通道就绪状态样式 (PromptsPreviewPanel)。
+ *
+ * @remarks
+ * 涵盖：四通道启用开关行、未启用警告横幅、时序注入段落块、可折叠触发条目清单与移动端适配。
+ */
+
+.da-prompts-preview-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+}
+
+/* 提示词通道预设启用表单列表 (与通用设置 FormField 体系 100% 风格一致) */
+.da-channel-enable-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    padding: 12px 16px;
+    box-sizing: border-box;
+}
+
+.da-channel-form-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 48px;
+    padding: 10px 16px;
+    border-radius: var(--da-radius-md, 8px);
+    background: var(--da-bg-input, rgba(255, 255, 255, 0.04));
+    border: 1px solid var(--da-border-color);
+    transition: all 0.16s var(--da-ease);
+    gap: 16px;
+    box-sizing: border-box;
+}
+
+.da-channel-form-row:hover {
+    background-color: var(--da-bg-card-hover);
+    border-color: var(--da-border-highlight);
+    box-shadow: var(--da-shadow-sm);
+}
+
+.da-channel-form-row.is-enabled {
+    background-color: var(--da-bg-card);
+    border-color: rgba(var(--da-accent-rgb), 0.45);
+    box-shadow: var(--da-shadow-sm), 0 0 10px rgba(var(--da-accent-rgb), 0.08);
+}
+
+.da-channel-form-row.is-inactive {
+    opacity: 0.88;
+    background-color: var(--da-bg-surface-subtle);
+}
+
+.da-channel-form-row.is-inactive .da-channel-title {
+    color: var(--da-text-secondary);
+}
+
+.da-channel-form-row.is-inactive .da-channel-preset-select .da-select,
+.da-channel-form-row.is-inactive .da-channel-preset-select select {
+    color: var(--da-text-secondary);
+}
+
+/* 左侧通道信息组与状态指示灯 */
+.da-channel-info-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.da-channel-status-dot {
+    width: 8px;
+    height: 8px;
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    transition: background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.da-channel-status-dot.dot--green {
+    background: var(--da-color-success, #10b981);
+    box-shadow: 0 0 6px rgba(var(--da-color-success-rgb), 0.5);
+}
+
+.da-channel-status-dot.dot--gray {
+    background: var(--da-text-muted, rgba(128, 128, 128, 0.4));
+    opacity: 0.6;
+}
+
+.da-channel-title {
+    font-size: var(--da-font-size-base, 13.5px);
+    font-weight: 600;
+    color: var(--da-text-primary);
+    white-space: nowrap;
+}
+
+/* 右侧组合控件区（绑定预设标准选择框 + 启停开关） */
+.da-channel-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    flex: 0 0 auto;
+}
+
+.da-channel-preset-select-wrap {
+    display: inline-flex;
+    align-items: center;
+    width: 240px;
+}
+
+.da-channel-preset-select {
+    width: 240px;
+    min-width: 240px;
+}
+
+.da-channel-preset-select .da-select,
+.da-channel-preset-select select {
+    width: 100%;
+    height: 32px;
+    font-size: 12.5px;
+}
+
+.da-channel-enable-toggle {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.da-channel-item-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.da-channel-suboption-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 16px 8px 34px;
+    border-radius: var(--da-radius-sm, 6px);
+    background: var(--da-bg-surface-subtle, rgba(255, 255, 255, 0.02));
+    border: 1px dashed var(--da-border-subtle, var(--da-border-color));
+}
+
+.da-channel-item-wrap.is-inactive .da-channel-suboption-row {
+    opacity: 0.72;
+}
+
+.da-channel-suboption-info {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.da-channel-suboption-text {
+    font-size: 12.5px;
+    color: var(--da-text-secondary);
+}
+
+/* 小屏与移动端自适应 */
+@media (max-width: 640px) {
+    .da-channel-form-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 10px 14px;
+    }
+
+    .da-channel-controls {
+        width: 100%;
+        justify-content: space-between;
+        gap: 10px;
+    }
+
+    .da-channel-preset-select-wrap {
+        flex: 1 1 auto;
+        width: auto;
+        min-width: 0;
+    }
+
+    .da-channel-preset-select {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
+.da-preview-summary-badges {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* 发送给 AI 的注入段落块 */
+.da-injection-paragraphs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.da-timeline-block-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.da-paragraph-block {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--da-radius-sm, 6px);
+    background: var(--da-bg-card);
+    border: 1px solid var(--da-border-color);
+    overflow: hidden;
+}
+
+.da-paragraph-block__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    background: var(--da-bg-input);
+    border-bottom: 1px solid var(--da-border-color);
+}
+
+.da-paragraph-block__header--clickable {
+    cursor: pointer;
+    user-select: none;
+}
+
+.da-paragraph-block__header--clickable:hover {
+    background: var(--da-bg-hover);
+}
+
+.da-paragraph-block__tags {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.da-paragraph-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 4px;
+}
+
+.da-paragraph-badge--pos {
+    background: rgba(var(--da-accent-rgb), 0.18);
+    color: var(--da-accent-color);
+    border: 1px solid rgba(var(--da-accent-rgb), 0.3);
+}
+
+.da-paragraph-badge--role {
+    background: var(--da-color-workflow-accent-subtle);
+    color: var(--da-color-workflow-accent);
+    border: 1px solid rgba(var(--da-node-prompt-rgb, 192, 132, 252), 0.3);
+}
+
+.da-paragraph-desc {
+    font-size: 11.5px;
+    color: var(--da-text-secondary, #94a3b8);
+}
+
+.da-paragraph-code {
+    margin: 0;
+    padding: 10px 12px;
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--da-text-primary, #f1f5f9);
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: transparent;
+}
+
+/* 通道未开启提示条（位于各子通道编辑页预设工具栏上方，间距由父容器 gap: 12px 统一控制） */
+.da-channel-disabled-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: var(--da-radius-sm, 6px);
+    background: rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.12);
+    border: 1px solid rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.35);
+    color: var(--da-text-primary);
+    font-size: 12px;
+}
+
+/* 注入预览顶部操作组、可折叠段落头部与触发条目清单 */
+.da-preview-actions-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.da-paragraph-caret {
+    font-size: 11px;
+    color: var(--da-text-secondary);
+    width: 12px;
+    text-align: center;
+}
+
+.da-paragraph-triggered-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    background: var(--da-bg-surface-subtle);
+    border-bottom: 1px solid var(--da-border-color);
+}
+
+.da-triggered-entry-item {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--da-radius-sm, 4px);
+    background: var(--da-bg-card);
+    border: 1px solid var(--da-border-subtle, var(--da-border-color));
+    overflow: hidden;
+}
+
+.da-triggered-entry-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+    flex-wrap: wrap;
+}
+
+.da-triggered-entry-row:hover {
+    background: var(--da-bg-hover);
+}
+
+.da-triggered-entry-caret {
+    font-size: 10px;
+    color: var(--da-text-secondary);
+}
+
+.da-triggered-channel-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: rgba(var(--da-accent-rgb), 0.14);
+    color: var(--da-accent-color);
+}
+
+.da-triggered-entry-name {
+    font-weight: 500;
+    color: var(--da-text-primary);
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.da-trigger-reason-badge {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.da-trigger-reason-badge--always {
+    background: rgba(var(--da-color-success-rgb, 16, 185, 129), 0.14);
+    color: var(--da-color-success);
+}
+
+.da-trigger-reason-badge--kw {
+    background: rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.16);
+    color: var(--da-color-warn);
+}
+
+.da-triggered-entry-order {
+    font-size: 10.5px;
+    color: var(--da-text-muted, var(--da-text-secondary));
+}
+
+.da-triggered-entry-pre {
+    margin: 0;
+    padding: 8px 10px;
+    font-family: inherit;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--da-text-secondary);
+    background: var(--da-bg-input);
+    border-top: 1px dashed var(--da-border-color);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+@media (max-width: 768px) {
+    .da-channel-disabled-banner {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .da-preview-actions-group {
+        flex-wrap: wrap;
+    }
+
+    .da-trigger-reason-badge {
+        max-width: 100%;
+        white-space: normal;
+        word-break: break-word;
+    }
+}

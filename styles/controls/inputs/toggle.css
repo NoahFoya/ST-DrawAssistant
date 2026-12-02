@@ -67,7 +67,7 @@
     transition: transform 0.18s var(--da-ease-spring), background-color 0.15s ease;
 }
 
-.da-switch:hover:not(.is-disabled):not(.da-switch--disabled) .da-switch__track {
+.da-switch:hover:where(:not(.is-disabled):not(.da-switch--disabled)) .da-switch__track {
     border-color: rgba(var(--da-accent-rgb), 0.45);
 }
 
@@ -98,10 +98,12 @@
 
 /* 5. 表单状态联动 (未保存修改 / 禁用) */
 /* 未保存修改态 */
+.st-da-root .da-switch.is-dirty .da-switch__track,
+.st-da-root .da-switch.da-switch--dirty .da-switch__track,
 .da-switch.is-dirty .da-switch__track,
 .da-switch.da-switch--dirty .da-switch__track {
-    border-color: var(--da-color-warn) !important;
-    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 6px rgba(var(--da-color-warn-rgb), 0.25) !important;
+    border-color: var(--da-color-warn);
+    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 6px rgba(var(--da-color-warn-rgb), 0.25);
 }
 
 /* 禁用态 */

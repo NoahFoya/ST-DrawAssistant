@@ -167,26 +167,6 @@
     padding-right: 28px;
 }
 
-.da-lexicon-search-clear-btn {
-    position: absolute;
-    right: 8px;
-    top: 50%;
-    transform: translateY(-50%);
-    background: transparent;
-    border: none;
-    color: var(--da-text-secondary);
-    cursor: pointer;
-    font-size: 11px;
-    padding: 2px 4px;
-    line-height: 1;
-    border-radius: 50%;
-    transition: color 0.15s ease;
-}
-
-.da-lexicon-search-clear-btn:hover {
-    color: var(--da-text-primary);
-}
-
 .da-lexicon-batch-box {
     display: flex;
     flex-direction: column;

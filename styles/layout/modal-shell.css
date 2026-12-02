@@ -124,91 +124,7 @@ html.da-has-active-modal body {
     -webkit-backdrop-filter: blur(var(--da-blur-modal, 20px));
 }
 
-.da-reset-factory-panel {
-    width: min(680px, calc(var(--da-vvw, 100vw) - 24px));
-    max-height: calc(var(--da-vvh, 100dvh) - 24px);
-    display: flex;
-    flex-direction: column;
-    background: var(--da-bg-modal, #1e1e2e);
-    border: 1px solid var(--da-border-color);
-    border-radius: var(--da-radius-modal, 16px);
-    box-shadow: var(--da-shadow-modal);
-    overflow: hidden;
-    box-sizing: border-box;
-    animation: da-modal-slide-in 0.2s var(--da-ease);
-}
-
-.da-reset-factory-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px 20px;
-    border-bottom: 1px solid var(--da-border-color);
-    background: var(--da-bg-surface-subtle);
-    flex-shrink: 0;
-}
-
-.da-reset-factory-title-group {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-}
-
-.da-reset-factory-title {
-    font-size: var(--da-font-size-md, 15px);
-    font-weight: 600;
-    color: var(--da-text-primary);
-    margin: 0;
-}
-
-.da-reset-factory-subtitle {
-    font-size: var(--da-font-size-xs, 12px);
-    color: var(--da-text-secondary);
-    line-height: 1.45;
-}
-
-.da-reset-factory-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--da-radius-sm, 6px);
-    background: transparent;
-    border: none;
-    color: var(--da-text-secondary);
-    cursor: pointer;
-    transition: background-color 0.15s var(--da-ease), color 0.15s var(--da-ease);
-    flex-shrink: 0;
-    padding: 0;
-}
-
-.da-reset-factory-close:hover {
-    background: var(--da-bg-hover);
-    color: var(--da-text-primary);
-}
-
-.da-reset-factory-close:focus-visible {
-    outline: none;
-    box-shadow: var(--da-focus-visible-ring, 0 0 0 2px var(--da-bg-primary), 0 0 0 4px var(--da-accent-color));
-}
-
-.da-reset-factory-body {
-    padding: 16px 20px;
-    overflow-y: auto;
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    min-height: 0;
-    overscroll-behavior: contain;
-}
-
-.da-reset-factory-body > * {
-    flex-shrink: 0;
-}
-
+/* 4. 恢复出厂设置弹窗局部内容样式 (外层遮罩/面板/顶底栏继承自 .da-submodal-*) */
 .da-reset-factory-toolbar {
     display: flex;
     align-items: center;
@@ -228,40 +144,13 @@ html.da-has-active-modal body {
     font-size: var(--da-font-size-xs, 0.78rem);
 }
 
-.da-reset-factory-group {
-    padding: 14px 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    background: var(--da-bg-card, rgba(255, 255, 255, 0.03));
-    border: 1px solid var(--da-border-color, rgba(255, 255, 255, 0.07));
-    border-radius: var(--da-radius-md, 10px);
-}
-
-.da-reset-factory-group__header {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.da-reset-factory-group__title {
-    font-size: var(--da-font-size-sm, 0.86rem);
-    font-weight: 600;
-    color: var(--da-text-primary, #ffffff);
-}
-
-.da-reset-factory-group__subtitle {
-    font-size: var(--da-font-size-xs, 0.74rem);
-    color: var(--da-text-secondary, rgba(255, 255, 255, 0.5));
-}
-
 .da-reset-factory-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: 8px;
 }
 
-.da-reset-factory-option {
+.da-reset-factory-panel .da-reset-factory-option {
     display: flex;
     align-items: flex-start;
     gap: 8px;
@@ -272,7 +161,7 @@ html.da-has-active-modal body {
     transition: background-color 0.15s ease;
 }
 
-.da-reset-factory-option:hover {
+.da-reset-factory-panel .da-reset-factory-option:hover {
     background-color: var(--da-bg-hover, rgba(255, 255, 255, 0.05));
 }
 
@@ -304,29 +193,9 @@ html.da-has-active-modal body {
     line-height: 1.35;
 }
 
-.da-reset-factory-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px 20px;
-    border-top: 1px solid var(--da-border-color, rgba(255, 255, 255, 0.08));
-    background: var(--da-bg-modal, #18191f);
-    flex-shrink: 0;
-}
-
-.da-reset-factory-footer__left {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+.da-reset-factory-count {
     font-size: var(--da-font-size-xs, 0.78rem);
     color: var(--da-text-secondary, rgba(255, 255, 255, 0.5));
-}
-
-.da-reset-factory-footer__right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
 }
 
 /* 5. 统一浮动菜单层 (.da-floating-popover) 与移动端底部 Action Sheet (.da-floating-sheet)
@@ -544,6 +413,22 @@ html.da-has-active-modal body {
     animation: da-modal-slide-in 0.2s var(--da-ease);
 }
 
+.da-submodal-panel--sm {
+    width: min(460px, calc(var(--da-vvw, 100vw) - 24px));
+}
+
+.da-submodal-panel--md {
+    width: min(680px, calc(var(--da-vvw, 100vw) - 24px));
+}
+
+.da-submodal-panel--lg {
+    width: min(800px, calc(var(--da-vvw, 100vw) - 24px));
+}
+
+.da-submodal-panel--xl {
+    width: min(860px, calc(var(--da-vvw, 100vw) - 24px));
+}
+
 .da-submodal-header {
     display: flex;
     align-items: flex-start;
@@ -559,7 +444,15 @@ html.da-has-active-modal body {
     display: flex;
     flex-direction: column;
     gap: 3px;
+    flex: 1 1 auto;
     min-width: 0;
+}
+
+.da-submodal-header__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
 }
 
 .da-submodal-title {
@@ -575,38 +468,6 @@ html.da-has-active-modal body {
     font-size: var(--da-font-size-xs, 12px);
     color: var(--da-text-secondary);
     line-height: 1.45;
-}
-
-.st-da-root .da-submodal-close,
-.da-submodal-header .da-submodal-close {
-    width: 28px;
-    height: 28px;
-    min-width: 28px;
-    padding: 0;
-    border-radius: var(--da-radius-sm, 6px);
-    background: transparent;
-    border: none;
-    color: var(--da-text-secondary);
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    box-shadow: none;
-    transition: background-color 0.15s var(--da-ease), color 0.15s var(--da-ease);
-}
-
-.st-da-root .da-submodal-close:hover,
-.da-submodal-header .da-submodal-close:hover {
-    background: var(--da-bg-hover);
-    border-color: transparent;
-    color: var(--da-text-primary);
-}
-
-.st-da-root .da-submodal-close:focus-visible,
-.da-submodal-header .da-submodal-close:focus-visible {
-    outline: none;
-    box-shadow: var(--da-focus-visible-ring, 0 0 0 2px var(--da-bg-primary), 0 0 0 4px var(--da-accent-color));
 }
 
 .da-submodal-body {

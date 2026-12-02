@@ -1,0 +1,505 @@
+/**
+ * 素材提示词渲染格式、一体式模板编辑器与宏规则配置样式。
+ *
+ * @remarks
+ * 涵盖：单行渲染模板与变量胶囊、双列实时预览网格、一体化行模板编辑器、
+ * 宏规则折叠面板（键名输入组、部位选择芯片组）与移动端适配。
+ */
+
+/* 提示词单行渲染模板精炼布局 (Format Template) */
+.da-format-template-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+}
+
+.da-format-templates-body {
+    margin-top: 14px;
+}
+
+.da-format-var-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 2px 0;
+}
+
+.da-format-var-bar + .da-format-var-bar {
+    margin-top: 6px;
+}
+
+.da-format-var-bar__hint {
+    font-size: 11.5px;
+    color: var(--da-text-secondary);
+    font-weight: 500;
+    user-select: none;
+    margin-right: 2px;
+}
+
+.da-format-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+    font-family: var(--da-font-mono, monospace);
+    color: var(--da-accent-color);
+    background: var(--da-bg-surface-subtle);
+    border: 1px solid var(--da-border-color);
+    border-radius: 4px;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.12s var(--da-ease);
+}
+
+.da-format-pill-btn:hover {
+    background: var(--da-bg-hover);
+    border-color: var(--da-accent-color);
+}
+
+.da-format-pill-btn__label {
+    font-size: 10.5px;
+    color: var(--da-text-secondary);
+    font-family: var(--da-font-family);
+}
+
+.da-format-pill-btn--part {
+    background: var(--da-bg-surface-subtle);
+    border-color: var(--da-border-color);
+    color: var(--da-text-secondary);
+}
+
+.da-format-pill-btn--part:hover {
+    background: rgba(var(--da-accent-rgb), 0.12);
+    border-color: var(--da-accent-color);
+    color: var(--da-accent-color);
+}
+
+/* 实时渲染预览双列网格 (.da-format-preview-grid) */
+.da-format-preview-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+@media (max-width: 768px) {
+    .da-format-preview-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+}
+
+.da-format-preview-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.da-format-preview-col__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.da-format-preview-col__title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--da-text-secondary);
+}
+
+.da-format-preview-col__content {
+    padding: 12px 14px;
+    background: var(--da-bg-surface-subtle);
+    border: 1px solid var(--da-border-color);
+    border-radius: var(--da-radius-md, 8px);
+    font-family: var(--da-font-mono, monospace);
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--da-text-primary);
+    word-break: normal;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    min-height: 58px;
+    box-sizing: border-box;
+}
+
+.da-format-preview-col__content--macros {
+    white-space: pre-wrap;
+    word-break: normal;
+    overflow-wrap: anywhere;
+    font-family: var(--da-font-mono, monospace);
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--da-text-secondary);
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.da-card-header-stats {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* 一体化行模板编辑器复合容器 */
+.da-format-editor-box {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--da-border-color);
+    border-radius: var(--da-radius-md, 8px);
+    background: var(--da-bg-input);
+    overflow: hidden;
+    transition: border-color var(--da-duration-fast) var(--da-ease);
+}
+
+.da-format-editor-box:focus-within {
+    border-color: var(--da-border-highlight, rgba(129, 140, 248, 0.45));
+}
+
+.st-da-root .da-format-editor-box .da-textarea.da-format-editor-textarea,
+.da-format-editor-box .da-textarea.da-format-editor-textarea {
+    width: 100%;
+    min-height: 58px;
+    resize: vertical;
+    padding: 10px 12px 12px;
+    font-family: var(--da-font-mono, monospace);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--da-text-primary);
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    box-sizing: border-box;
+}
+
+/* 变量抽屉展开区域 */
+.da-format-editor-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    background: var(--da-bg-secondary);
+    border-top: 1px solid var(--da-border-color);
+    animation: da-fadein 0.14s var(--da-ease);
+}
+
+/* 编辑器底部操作栏 */
+.da-format-editor-footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 10px;
+    background: var(--da-bg-surface-subtle);
+    border-top: 1px solid var(--da-border-color);
+}
+
+.da-format-var-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    line-height: 1.25;
+    font-family: var(--da-font-family);
+    color: var(--da-text-secondary);
+    background: transparent;
+    border: none;
+    border-radius: var(--da-radius-sm, 4px);
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.15s var(--da-ease);
+}
+
+.da-format-var-toggle-btn:hover {
+    color: var(--da-accent-color);
+    background: var(--da-bg-hover, rgba(129, 140, 248, 0.08));
+}
+
+.da-format-var-toggle-btn__count {
+    font-size: 10.5px;
+    opacity: 0.8;
+    font-family: var(--da-font-mono, monospace);
+}
+
+/* 宏规则配置列表 (Macro Rules Accordion & Soft-UI Tokens) */
+.da-macro-unified-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.da-macro-unified-toolbar__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.da-macro-accordion-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.da-macro-accordion-item {
+    border-radius: var(--da-radius-md, 10px);
+    background: var(--da-bg-secondary);
+    border: 1px solid var(--da-border-color);
+    transition: border-color var(--da-duration-fast) var(--da-ease), box-shadow var(--da-duration-fast) var(--da-ease);
+    overflow: hidden;
+}
+
+.da-macro-accordion-item:hover {
+    border-color: var(--da-border-card-hover, rgba(129, 140, 248, 0.38));
+}
+
+.da-macro-accordion-item.is-expanded {
+    border-color: var(--da-border-highlight, rgba(129, 140, 248, 0.45));
+    background: var(--da-bg-card);
+}
+
+.da-macro-accordion-item.has-error {
+    border-color: var(--da-color-error, #f43f5e);
+}
+
+.da-macro-accordion-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+}
+
+.da-macro-accordion-header > .da-badge {
+    margin-left: auto;
+}
+
+.da-macro-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--da-text-secondary);
+    cursor: pointer;
+    border-radius: var(--da-radius-sm, 6px);
+    transition: transform var(--da-duration-fast) var(--da-ease), color var(--da-duration-fast) var(--da-ease);
+    flex-shrink: 0;
+}
+
+.da-macro-expand-btn:hover {
+    color: var(--da-text-primary);
+    background: var(--da-bg-hover);
+}
+
+.da-macro-expand-btn svg {
+    transition: transform var(--da-duration-fast) var(--da-ease);
+}
+
+.da-macro-expand-btn.is-expanded svg {
+    transform: rotate(90deg);
+}
+
+.da-macro-key-group {
+    display: inline-flex;
+    align-items: stretch;
+    height: 28px;
+    border: 1px solid var(--da-border-color);
+    border-radius: var(--da-radius-sm, 6px);
+    background: var(--da-bg-input);
+    overflow: hidden;
+    flex-shrink: 0;
+    transition: border-color var(--da-duration-fast) var(--da-ease), box-shadow var(--da-duration-fast) var(--da-ease);
+}
+
+.da-macro-key-group:focus-within {
+    border-color: var(--da-accent-color);
+    box-shadow: 0 0 0 2px rgba(var(--da-accent-rgb), 0.2);
+}
+
+.da-macro-key-group.is-invalid {
+    border-color: var(--da-color-error);
+    background: var(--da-color-error-subtle, rgba(var(--da-color-error-rgb, 244, 63, 94), 0.08));
+}
+
+.da-macro-key-prefix,
+.da-macro-key-suffix {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 6px;
+    font-family: var(--da-font-mono, monospace);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--da-text-secondary);
+    background: var(--da-bg-surface-subtle);
+    user-select: none;
+    flex-shrink: 0;
+}
+
+.da-macro-key-prefix {
+    border-right: 1px solid var(--da-border-color);
+}
+
+.da-macro-key-suffix {
+    border-left: 1px solid var(--da-border-color);
+}
+
+.st-da-root .da-macro-key-group input.da-macro-key-input,
+.da-macro-key-group input.da-macro-key-input {
+    width: 90px;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    outline: none;
+    background: transparent;
+    padding: 0 6px;
+    font-family: var(--da-font-mono, monospace);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 26px;
+    color: var(--da-text-primary);
+    text-align: left;
+    box-shadow: none;
+    box-sizing: border-box;
+}
+
+.da-macro-desc-wrap {
+    flex: 1 1 100%;
+    order: 4;
+    padding-left: 32px;
+    min-width: 0;
+}
+
+.st-da-root .da-macro-desc-wrap .da-input.da-macro-desc-input,
+.da-macro-desc-wrap .da-input.da-macro-desc-input {
+    width: 100%;
+    height: 28px;
+    border-radius: var(--da-radius-sm, 6px);
+    font-size: 12px;
+    text-align: left;
+}
+
+.da-macro-accordion-header .da-btn.da-macro-delete-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.da-macro-validation-error {
+    padding: 2px 12px 6px 44px;
+    font-size: 11.5px;
+    color: var(--da-color-error, #f43f5e);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.da-macro-accordion-body {
+    padding: 10px 14px 12px 44px;
+    border-top: 1px solid var(--da-separator, rgba(255, 255, 255, 0.04));
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--da-bg-input);
+}
+
+[data-theme-mode="light"] .da-macro-accordion-body {
+    background: var(--da-bg-secondary);
+}
+
+.da-macro-part-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.da-macro-part-group__label {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--da-text-secondary);
+}
+
+.da-macro-part-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.da-macro-part-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    border-radius: var(--da-radius-sm, 6px);
+    background: var(--da-bg-secondary);
+    border: 1px solid var(--da-border-color);
+    color: var(--da-text-secondary);
+    cursor: pointer;
+    transition: all var(--da-duration-fast) var(--da-ease);
+    user-select: none;
+    line-height: 1.4;
+}
+
+.da-macro-part-chip:hover {
+    border-color: var(--da-border-card-hover, rgba(129, 140, 248, 0.38));
+    color: var(--da-text-primary);
+}
+
+.da-macro-part-chip:focus-visible {
+    outline: none;
+    box-shadow: var(--da-focus-visible-ring, 0 0 0 2px var(--da-bg-primary), 0 0 0 4px var(--da-accent-color));
+}
+
+.da-macro-part-chip:active {
+    transform: scale(0.96);
+}
+
+.da-macro-part-chip.is-active {
+    background: var(--da-accent-color, #818cf8);
+    color: var(--da-text-on-accent, #ffffff);
+    border-color: var(--da-accent-color, #818cf8);
+    box-shadow: 0 0 8px rgba(var(--da-accent-rgb, 129, 140, 248), 0.35);
+}
+
+@media (max-width: 640px) {
+    .da-macro-accordion-header {
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px 10px;
+    }
+
+    .da-macro-desc-wrap {
+        flex: 1 1 100%;
+        min-width: 0;
+        padding-left: 0;
+        order: 4;
+    }
+
+    .da-macro-accordion-header .da-btn.da-macro-delete-btn {
+        margin-left: 0;
+    }
+
+    .da-macro-accordion-body {
+        padding: 10px 12px;
+    }
+
+    .da-macro-validation-error {
+        padding: 2px 12px 6px 12px;
+    }
+}

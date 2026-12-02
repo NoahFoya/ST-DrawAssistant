@@ -385,7 +385,7 @@
     margin-top: 4px;
 }
 
-.da-media-card__error-btn {
-    padding: 2px 8px !important;
-    font-size: 10px !important;
+.da-media-card__error-actions .da-btn.da-media-card__error-btn {
+    padding: 2px 8px;
+    font-size: 10px;
 }

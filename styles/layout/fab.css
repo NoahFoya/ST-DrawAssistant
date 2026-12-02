@@ -778,13 +778,14 @@
     font-size: 12px;
 }
 
-.da-fqp-row__control .da-select {
+.st-da-root .da-fqp-row__control .da-select-wrapper .da-select,
+.st-da-root .da-fqp-row__control .da-select {
     width: 100%;
     max-width: 100%;
     min-width: 0;
     height: 28px;
     font-size: 12px;
-    padding-right: 26px !important;
+    padding-right: 26px;
 }
 
 .da-fqp-subhint {
@@ -859,14 +860,15 @@
     min-width: 0;
 }
 
-.da-fqp-channel-select .da-select-wrapper,
-.da-fqp-channel-select .da-select {
+.st-da-root .da-fqp-channel-select .da-select-wrapper,
+.st-da-root .da-fqp-channel-select .da-select-wrapper .da-select,
+.st-da-root .da-fqp-channel-select .da-select {
     width: 100%;
     min-width: 0;
     max-width: 100%;
     height: 28px;
     font-size: 12px;
-    padding-right: 26px !important;
+    padding-right: 26px;
 }
 
 /* 词条与角色/服装启用列表折叠组与单行 */
@@ -948,16 +950,6 @@
 
 .da-fqp-item-row__right {
     flex: 0 0 auto;
-}
-
-.da-fqp-item-row__right .da-segmented {
-    height: 25px;
-}
-
-.da-fqp-item-row__right .da-segmented__item {
-    padding: 0 7px;
-    font-size: 11px;
-    height: 21px;
 }
 
 .da-fqp-empty {

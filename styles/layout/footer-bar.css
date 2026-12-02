@@ -125,6 +125,6 @@
 }
 
 /* 浅色模式下去除状态圆点外发光 */
-[data-theme-mode="light"] .da-status-dot {
-    box-shadow: none !important;
+[data-theme-mode="light"] .da-footer-bar .da-status-dot {
+    box-shadow: none;
 }

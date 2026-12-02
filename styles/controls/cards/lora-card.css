@@ -65,13 +65,14 @@
     border-style: dashed;
 }
 
-.da-lora-chip.is-missing {
-    border-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.6) !important;
-    background: var(--da-color-error-subtle, rgba(244, 63, 94, 0.12)) !important;
+.da-lora-chip.is-missing,
+.da-lora-chip.is-missing:hover {
+    border-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.6);
+    background: var(--da-color-error-subtle, rgba(244, 63, 94, 0.12));
 }
 
 .da-lora-chip.is-missing .da-lora-chip__dot {
-    background: var(--da-color-error, #f43f5e) !important;
+    background: var(--da-color-error, #f43f5e);
 }
 
 .da-lora-chip__main {
@@ -361,9 +362,10 @@
     border-color: rgba(var(--da-accent-rgb), 0.4);
 }
 
-.da-lora-item.is-missing {
-    border-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.5) !important;
-    background: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.04) !important;
+.da-lora-item.is-missing,
+.da-lora-item.is-missing:hover {
+    border-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.5);
+    background: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.04);
 }
 
 .da-lora-item__missing-dot {

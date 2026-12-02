@@ -65,52 +65,52 @@
 }
 
 /* 成功 / 就绪 / 在线状态 */
-.da-badge--success {
-    background: rgba(var(--da-color-success-rgb), 0.15) !important;
-    border-color: rgba(var(--da-color-success-rgb), 0.35) !important;
-    color: var(--da-color-success) !important;
+.da-badge.da-badge--success {
+    background: rgba(var(--da-color-success-rgb), 0.15);
+    border-color: rgba(var(--da-color-success-rgb), 0.35);
+    color: var(--da-color-success);
 }
 
 /* 品牌强调 / 活跃状态 */
-.da-badge--primary {
-    background: rgba(var(--da-accent-rgb), 0.15) !important;
-    border-color: rgba(var(--da-accent-rgb), 0.35) !important;
-    color: var(--da-accent-color) !important;
+.da-badge.da-badge--primary {
+    background: rgba(var(--da-accent-rgb), 0.15);
+    border-color: rgba(var(--da-accent-rgb), 0.35);
+    color: var(--da-accent-color);
 }
 
 /* 信息提示状态 */
-.da-badge--info {
-    background: rgba(var(--da-color-info-rgb), 0.15) !important;
-    border-color: rgba(var(--da-color-info-rgb), 0.35) !important;
-    color: var(--da-color-info) !important;
+.da-badge.da-badge--info {
+    background: rgba(var(--da-color-info-rgb), 0.15);
+    border-color: rgba(var(--da-color-info-rgb), 0.35);
+    color: var(--da-color-info);
 }
 
 /* 次级弱化 / 离线 / 默认状态 */
-.da-badge--neutral {
+.da-badge.da-badge--neutral {
     background: var(--da-bg-input);
     border-color: var(--da-border-color);
     color: var(--da-text-secondary);
 }
 
 /* 轻量半透明计数标签 */
-.da-badge--subtle {
+.da-badge.da-badge--subtle {
     background: var(--da-bg-subtle);
     border-color: var(--da-border-color);
     color: var(--da-text-secondary);
 }
 
 /* 警告 / 待处理 / 连通延迟告警 */
-.da-badge--warning {
-    background: rgba(var(--da-color-warn-rgb), 0.15) !important;
-    color: var(--da-color-warn) !important;
-    border: 1px solid rgba(var(--da-color-warn-rgb), 0.35) !important;
+.da-badge.da-badge--warning {
+    background: rgba(var(--da-color-warn-rgb), 0.15);
+    color: var(--da-color-warn);
+    border: 1px solid rgba(var(--da-color-warn-rgb), 0.35);
 }
 
 /* 异常 / 错误告警 */
-.da-badge--danger {
-    background: rgba(var(--da-color-error-rgb), 0.15) !important;
-    color: var(--da-color-error) !important;
-    border: 1px solid rgba(var(--da-color-error-rgb), 0.35) !important;
+.da-badge.da-badge--danger {
+    background: rgba(var(--da-color-error-rgb), 0.15);
+    color: var(--da-color-error);
+    border: 1px solid rgba(var(--da-color-error-rgb), 0.35);
 }
 
 /* 浅色模式下去除彩色发光投影 */

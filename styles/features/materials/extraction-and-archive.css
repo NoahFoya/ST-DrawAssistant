@@ -1,0 +1,319 @@
+/**
+ * 素材提取标签规则、沙盒测试与档案即时入库确认弹窗样式。
+ *
+ * @remarks
+ * 涵盖：档案即时确认弹窗 (.da-archive-*)、标签起止标记输入组 (.da-tag-affix-*)、
+ * 提取沙盒测试卡片与解析结果列表 (.da-sandbox-*)。
+ */
+
+/* 档案即时确认弹窗 (.da-archive-confirm-*)
+   外层遮罩、面板尺寸、顶栏与底栏由 ModalShell (.da-submodal-*) 统一提供，此处仅保留业务内容与策略条样式。 */
+.da-archive-confirm-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--da-border-color);
+    background: var(--da-bg-secondary);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    flex-shrink: 0;
+}
+
+.da-archive-confirm-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--da-radius-sm, 6px);
+    border: 1px solid var(--da-border-color);
+    background: var(--da-bg-input);
+    color: var(--da-text-secondary);
+    font-size: 12.5px;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.da-archive-confirm-tab:hover {
+    color: var(--da-text-primary);
+    border-color: rgba(var(--da-accent-rgb), 0.35);
+}
+
+.da-archive-confirm-tab.is-active {
+    background: rgba(var(--da-accent-rgb), 0.14);
+    border-color: rgba(var(--da-accent-rgb), 0.5);
+    color: var(--da-text-primary);
+    font-weight: 500;
+}
+
+.da-archive-confirm-tab__name {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.da-archive-confirm-tab__state {
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-weight: 500;
+}
+
+.da-archive-confirm-tab__state.is-new {
+    color: var(--da-color-success);
+    background: rgba(var(--da-color-success-rgb), 0.14);
+}
+
+.da-archive-confirm-tab__state.is-conflict {
+    color: var(--da-color-warn);
+    background: rgba(var(--da-color-warn-rgb), 0.15);
+}
+
+.da-archive-confirm-tab__state.is-skipped {
+    color: var(--da-text-muted, var(--da-text-secondary));
+    background: var(--da-bg-secondary);
+}
+
+.da-archive-tab-pane {
+    display: none;
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: 14px;
+}
+
+.da-archive-tab-pane.is-active {
+    display: flex;
+}
+
+.da-archive-tab-pane.is-skipped {
+    opacity: 0.52;
+}
+
+.da-archive-meta-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px 16px;
+}
+
+.da-archive-item-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: var(--da-radius-md, 10px);
+    background: var(--da-bg-surface-subtle);
+    border: 1px solid var(--da-border-color);
+    flex-shrink: 0;
+}
+
+.da-archive-confirm-card__badges {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.da-archive-strategy-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.da-archive-strategy-label {
+    font-size: 12px;
+    color: var(--da-text-secondary);
+    white-space: nowrap;
+}
+
+.da-archive-strategy-select-wrap {
+    width: auto;
+    min-width: 168px;
+}
+
+.da-archive-strategy-select {
+    width: auto;
+    min-width: 168px;
+    flex: 0 0 auto;
+    height: 30px;
+    font-size: 12.5px;
+    text-align: left;
+    text-align-last: left;
+}
+
+.da-archive-strategy-select:focus:not(:focus-visible) {
+    box-shadow: none;
+    border-color: var(--da-border-color);
+}
+
+.da-archive-footer-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.da-archive-footer-checks {
+    display: flex;
+    align-items: center;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+}
+
+.da-archive-summary-text {
+    font-size: 12px;
+    color: var(--da-text-secondary);
+}
+
+@media (max-width: 640px) {
+    .da-archive-confirm-tabs {
+        padding-left: 14px;
+        padding-right: 14px;
+    }
+
+    .da-archive-item-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .da-archive-strategy-wrap {
+        justify-content: space-between;
+    }
+}
+
+/* 提取标签起止标记输入组 (Tag Affix Group) */
+.da-tag-affix-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+}
+
+@media (max-width: 520px) {
+    .da-tag-affix-group {
+        grid-template-columns: 1fr;
+    }
+}
+
+.da-tag-affix-item {
+    display: flex;
+    align-items: center;
+    border-radius: var(--da-radius-sm, 6px);
+    background: var(--da-bg-input);
+    border: 1px solid var(--da-border-color);
+    overflow: hidden;
+    transition: border-color var(--da-duration-fast) var(--da-ease);
+}
+
+.da-tag-affix-item:focus-within {
+    border-color: var(--da-border-focus, var(--da-accent-color));
+}
+
+.da-tag-affix-label {
+    padding: 0 8px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--da-text-secondary);
+    background: var(--da-bg-subtle, rgba(var(--da-accent-rgb, 129, 140, 248), 0.06));
+    border-right: 1px solid var(--da-border-subtle, var(--da-border-color));
+    white-space: nowrap;
+    user-select: none;
+    line-height: 28px;
+}
+
+.st-da-root .da-tag-affix-item .da-input.da-tag-affix-input,
+.da-tag-affix-item .da-input.da-tag-affix-input {
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    padding: 4px 8px;
+    flex: 1;
+    min-width: 60px;
+    font-family: var(--da-font-mono, monospace);
+    font-size: 12px;
+    color: var(--da-text-primary);
+}
+
+/* 档案提取测试组件 */
+.da-sandbox-textarea {
+    font-family: var(--da-font-mono, monospace);
+    font-size: 11.5px;
+    line-height: 1.5;
+    resize: vertical;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.da-sandbox-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.da-empty-hint--compact {
+    margin-top: 6px;
+    padding: 10px 12px;
+}
+
+.da-sandbox-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    margin-top: 10px;
+}
+
+.da-sandbox-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 12px;
+    border-radius: var(--da-radius-sm, 6px);
+    background: var(--da-bg-input);
+    border: 1px solid var(--da-border-color);
+    font-size: 12px;
+}
+
+.da-sandbox-item__header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.da-sandbox-item__name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--da-text-primary);
+}
+
+.da-sandbox-item__aliases {
+    font-size: 11.5px;
+    color: var(--da-text-muted);
+}
+
+.da-sandbox-item__body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--da-text-secondary);
+    font-size: 11.5px;
+}
+
+.da-sandbox-item__line {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    word-break: break-word;
+}
+
+.da-sandbox-item__label {
+    color: var(--da-text-muted);
+    flex-shrink: 0;
+}

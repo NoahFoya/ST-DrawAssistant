@@ -163,6 +163,7 @@ select.da-quick-theme-select option {
     min-width: 26px;
     min-height: 26px;
     padding: 0;
+    flex-shrink: 0;
     border-radius: var(--da-radius-sm, 4px);
     border: 1px solid var(--da-border-color);
     background: var(--da-bg-subtle, rgba(255, 255, 255, 0.04));
@@ -175,6 +176,12 @@ select.da-quick-theme-select option {
     font-weight: 600;
     line-height: 1;
     transition: background 0.18s var(--da-ease), color 0.18s var(--da-ease), border-color 0.18s var(--da-ease), transform 0.15s var(--da-ease-spring);
+}
+
+.da-modal-help-btn:focus-visible,
+.da-modal-close-btn:focus-visible {
+    outline: none;
+    box-shadow: var(--da-focus-visible-ring, 0 0 0 2px var(--da-bg-primary), 0 0 0 4px var(--da-accent-color));
 }
 
 .da-modal-help-btn:hover {

@@ -53,16 +53,17 @@
     min-width: 140px;
 }
 
-.da-preset-select-wrapper.is-dirty .da-select {
-    border-color: var(--da-color-warn) !important;
-    box-shadow: 0 0 0 1px rgba(var(--da-color-warn-rgb), 0.3) !important;
+.da-preset-toolbar .da-preset-select-wrapper.is-dirty .da-select {
+    border-color: var(--da-color-warn);
+    box-shadow: 0 0 0 1px rgba(var(--da-color-warn-rgb), 0.3);
 }
 
 .da-preset-select-wrapper .da-select-wrapper,
+.da-preset-select-wrapper .da-select-wrapper .da-select,
 .da-preset-select-wrapper .da-select {
-    width: 100% !important;
-    max-width: none !important;
-    flex: 1 1 auto !important;
+    width: 100%;
+    max-width: none;
+    flex: 1 1 auto;
     height: 32px;
 }
 
@@ -92,7 +93,7 @@
     box-sizing: border-box;
 }
 
-.da-preset-toolbar-right .da-btn--icon:hover:not(:disabled) {
+.da-preset-toolbar-right .da-btn--icon:hover:where(:not(:disabled)) {
     background: var(--da-bg-hover);
     color: var(--da-text-primary);
     border-color: var(--da-border-highlight);
@@ -123,10 +124,11 @@
 }
 
 /* 未保存修改状态高亮：当预设配置有变动且未持久化时，保存按钮切换为警示色高亮，提醒用户保存 */
-.da-preset-toolbar-right .da-btn--icon.da-preset-btn--save.is-dirty {
-    background: var(--da-color-warn) !important;
-    border-color: var(--da-color-warn) !important;
-    color: var(--da-bg-canvas, #07080d) !important;
+.da-preset-toolbar-right .da-btn--icon.da-preset-btn--save.is-dirty,
+.da-preset-toolbar-right .da-btn--icon.da-preset-btn--save.is-dirty:hover:where(:not(:disabled)) {
+    background: var(--da-color-warn);
+    border-color: var(--da-color-warn);
+    color: var(--da-bg-canvas, #07080d);
     font-weight: 600;
     box-shadow: 0 0 8px rgba(var(--da-color-warn-rgb), 0.4);
     animation: da-pulse-dirty 1.6s ease-in-out infinite;

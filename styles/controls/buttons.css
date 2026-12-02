@@ -66,7 +66,8 @@
 }
 
 /* Secondary 次要按钮：半透明低对比度底色 */
-.da-btn--secondary {
+.st-da-root .da-btn--secondary,
+.da-btn.da-btn--secondary {
     background: var(--da-bg-subtle);
     border-color: var(--da-border-color);
     color: var(--da-text-primary);
@@ -100,13 +101,15 @@
 }
 
 /* Danger 危险按钮：警示红半透明背景与红边框，用于清空与删除操作 */
-.da-btn--danger {
+.st-da-root .da-btn--danger,
+.da-btn.da-btn--danger {
     background: rgba(var(--da-color-error-rgb), 0.12);
     border-color: rgba(var(--da-color-error-rgb), 0.35);
     color: var(--da-color-error);
 }
 
-.da-btn--danger:hover {
+.st-da-root .da-btn--danger:hover,
+.da-btn.da-btn--danger:hover {
     background: rgba(var(--da-color-error-rgb), 0.2);
     box-shadow: 0 0 8px rgba(var(--da-color-error-rgb), 0.2);
 }

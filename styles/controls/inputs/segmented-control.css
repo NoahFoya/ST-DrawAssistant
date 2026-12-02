@@ -104,3 +104,16 @@
     font-weight: 600;
     border-radius: calc(var(--da-radius-md, 8px) - 2px);
 }
+
+/* 小号 26px 分段选择器（用于卡片内联操作栏与快捷浮层紧凑行） */
+.da-segmented--sm {
+    height: 26px;
+    padding: 2px;
+}
+
+.da-segmented--sm .da-segmented__item {
+    height: 20px;
+    min-height: 20px;
+    padding: 0 8px;
+    font-size: var(--da-font-size-xs, 11.5px);
+}

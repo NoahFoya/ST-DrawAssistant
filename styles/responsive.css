@@ -4,7 +4,7 @@
  * @remarks
  * 1. 集中维护：集中维护基于视口宽度与输入指针特性的响应式覆盖规则。
  * 2. 默认形态：基础组件样式声明桌面默认形态，减少碎片化媒体查询。
- * 3. 覆盖层级：媒体查询内的属性覆盖允许针对性提高优先级以实现响应式断点控制。
+ * 3. 层叠顺序：本表位于样式总入口最后一层 (Layer 5)，通过对齐或提高复合选择器权重覆盖桌面基准，避免内部 `!important`。
  */
 
 /* 1. 平板与中等屏幕适配 (max-width: 900px)
@@ -48,118 +48,114 @@
         border: none;
     }
 
-    .da-blueprint-header,
-    .da-blueprint-toolbar {
-        padding: 10px 12px !important;
-        gap: 8px !important;
+    .da-blueprint-container .da-blueprint-header,
+    .da-blueprint-container .da-blueprint-toolbar {
+        padding: 10px 12px;
+        gap: 8px;
     }
 
-    .da-blueprint-search-wrapper {
-        max-width: none !important;
-        flex: 1 1 100% !important;
+    .da-blueprint-container .da-blueprint-search-wrapper {
+        max-width: none;
+        flex: 1 1 100%;
     }
 
     /* 工作区容器由横向双列转为纵向单列流式堆叠，解除横向固定尺寸限制 */
-    .da-blueprint-workspace {
-        flex-direction: column !important;
+    .da-blueprint-container .da-blueprint-workspace {
+        flex-direction: column;
     }
 
     /* 节点画布区域占据上半部 45% 弹性高度，保障最小 200px 交互操作空间 */
-    .da-blueprint-canvas-wrapper {
-        flex: 1 1 45% !important;
-        min-height: 200px !important;
-        padding: 10px !important;
+    .da-blueprint-workspace .da-blueprint-canvas-wrapper {
+        flex: 1 1 45%;
+        min-height: 200px;
+        padding: 10px;
     }
 
     /* 属性检视面板位于下半部占据 55% 视高；
        解除桌面端 max-width: 40vw 限制，保证小屏垂直布局下完整占满容器宽度 */
-    .da-blueprint-inspector-panel {
-        width: 100% !important;
-        max-width: none !important;
-        min-width: 0 !important;
-        flex: 1 1 55% !important;
-        border-left: none !important;
-        border-top: 1px solid var(--da-border-color) !important;
-        padding: 12px !important;
+    .da-blueprint-workspace .da-blueprint-inspector-panel {
+        width: 100%;
+        max-width: none;
+        min-width: 0;
+        flex: 1 1 55%;
+        border-left: none;
+        border-top: 1px solid var(--da-border-color);
+        padding: 12px;
     }
 
     /* 底部操作条应用 safe-area-inset-bottom 边距，避免触控按钮被移动端手势条遮挡 */
-    .da-blueprint-footer {
+    .da-blueprint-container .da-blueprint-footer {
         padding-bottom: max(10px, env(safe-area-inset-bottom));
     }
 
-    /* 图像详情与元数据查看器弹窗自适应尺寸 */
-    .da-inspect-modal {
-        width: calc(var(--da-vvw) - 24px);
-        max-height: calc(var(--da-vvh) - 24px);
-        border-radius: var(--da-radius-modal, 16px);
-    }
-
     /* 详情主体网格由左右双列（1fr 340px）切换为纵向单列流式堆叠 */
+    .da-modal-body .da-inspect-body,
     .da-inspect-body {
-        grid-template-columns: 1fr !important;
-        gap: 14px !important;
-        padding: 12px !important;
+        grid-template-columns: 1fr;
+        gap: 14px;
+        padding: 12px;
     }
 
     /* 视觉提升：在单列排布下利用 order: -1 将生成图像预览提升至最顶部，
        使用户打开详情即刻直观检阅生成成果，再向下滑动查阅详细参数 */
-    .da-inspect-col-visual {
+    .da-inspect-body .da-inspect-col-visual {
         order: -1;
     }
 
     /* 生成参数表格由双列网格降为单列流动，防止参数名与取值横向截断 */
-    .da-inspect-params-matrix {
-        grid-template-columns: 1fr !important;
+    .da-inspect-param-section .da-inspect-params-matrix,
+    .da-inspect-body .da-inspect-params-matrix {
+        grid-template-columns: 1fr;
     }
 
     /* 预览视窗在移动端限制最大高度为 280px，留出首屏下半部空间提示下方存在元数据 */
-    .da-inspect-preview-box {
-        max-height: 280px !important;
+    .da-inspect-body .da-inspect-preview-box {
+        max-height: 280px;
     }
 
     /* 大号二级子页标签条在平板及更窄视口（含 641px）约束宽度并启用横向滑动，防止 5 子页撑出内容区 */
-    .da-segmented--lg {
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        box-sizing: border-box !important;
-        height: auto !important;
-        min-height: 36px !important;
-        overflow-x: auto !important;
+    .da-segmented.da-segmented--lg {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        height: auto;
+        min-height: 36px;
+        overflow-x: auto;
         scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
         scroll-padding-inline: 10px;
     }
 
-    .da-segmented--lg::-webkit-scrollbar {
+    .da-segmented.da-segmented--lg::-webkit-scrollbar {
         display: none;
     }
 
-    .da-segmented--lg .da-segmented__item {
-        flex: 1 0 auto !important;
-        padding: 0 9px !important;
+    .da-segmented.da-segmented--lg .da-segmented__item {
+        flex: 1 0 auto;
+        padding: 0 9px;
     }
 }
 
 /* 2.5 中等分栏平板适配 (641px - 900px)
    保持侧边栏分栏同时允许长标签温和折行，避免挤压右侧 240px 控件溢出所属卡片 */
 @media (min-width: 641px) and (max-width: 900px) {
+    .st-da-root .da-form-row,
     .da-form-row {
         gap: var(--da-space-sm, 8px);
     }
 
-    .da-form-row .da-field-label-group,
-    .st-da-root .da-form-row .da-field-label-group {
-        flex: 1 1 auto !important;
-        min-width: 0 !important;
+    .st-da-root .da-form-row .da-field-label-group,
+    .da-form-row .da-field-label-group {
+        flex: 1 1 auto;
+        min-width: 0;
     }
 
-    .da-form-row .da-field-label,
-    .st-da-root .da-form-row .da-field-label {
-        white-space: normal !important;
+    .st-da-root .da-form-row .da-field-label,
+    .da-form-row .da-field-label {
+        white-space: normal;
         word-break: break-word;
-        flex-shrink: 1 !important;
+        flex-shrink: 1;
     }
 
     .da-form-row .da-slot--w-240,
@@ -179,12 +175,13 @@
    表单行由水平两端对齐转为垂直列布局，标签置顶，控件撑满整行。 */
 @media (max-width: 640px) {
     /* 移动端基础字阶微调，保障触控屏舒适阅读密度 */
-    :root, .st-da-root {
-        --da-font-size-xs: 11px !important;
-        --da-font-size-sm: 12px !important;
-        --da-font-size-base: 13.5px !important;
-        --da-font-size-md: 14.5px !important;
-        --da-font-size-lg: 16px !important;
+    :root,
+    .st-da-root {
+        --da-font-size-xs: 11px;
+        --da-font-size-sm: 12px;
+        --da-font-size-base: 13.5px;
+        --da-font-size-md: 14.5px;
+        --da-font-size-lg: 16px;
     }
 
     /* 主弹窗主体撑满可视视口，清除边框与圆角，最大化小屏显示利用率 */
@@ -231,47 +228,11 @@
         white-space: nowrap;
     }
 
-    /* 次级弹窗在移动端限宽限高与页脚折行适配（外层保持居中与可视区域边距） */
-    .da-reset-factory-panel,
-    .da-workflow-format-modal,
-    .da-archive-confirm-panel {
-        width: calc(var(--da-vvw) - 24px);
-        max-height: calc(var(--da-vvh) - 24px);
-    }
-
-    .da-archive-confirm-header {
-        padding: 12px 14px;
-    }
-
-    .da-archive-confirm-tabs {
-        padding: 8px 14px;
-    }
-
-    .da-archive-confirm-body {
-        padding: 12px 14px 16px;
-    }
-
-    .da-archive-confirm-footer {
-        padding: 10px 14px;
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .da-archive-footer-right {
-        width: 100%;
-        justify-content: flex-end;
-    }
-
-    .da-reset-factory-footer {
-        flex-wrap: wrap !important;
-        gap: 8px !important;
-        padding: 10px 14px !important;
-    }
-
     /* 统计看板指标网格双列等分排列 */
+    .st-da-root .da-stat-grid,
     .da-stat-grid {
-        grid-template-columns: repeat(2, 1fr) !important;
-        gap: 8px !important;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
     }
 
     /*
@@ -281,30 +242,42 @@
      * 3. 控件区域清除 margin-left: auto，改为靠左自然流动并撑满整行；
      * 4. 内部输入框、下拉框、数值步进器与分段器统一满宽。
      */
+    .st-da-root .da-form-row,
     .da-form-row {
-        flex-direction: column !important;
-        align-items: stretch !important;
-        gap: var(--da-space-xs, 4px) !important;
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--da-space-xs, 4px);
     }
 
+    .st-da-root .da-form-row .da-field-label-group,
     .da-form-row .da-field-label-group {
-        width: 100% !important;
-        max-width: 100% !important;
-        flex: 0 0 auto !important;
-        min-width: 0 !important;
+        width: 100%;
+        max-width: 100%;
+        flex: 0 0 auto;
+        min-width: 0;
     }
 
+    .st-da-root .da-form-row .da-form-row__control,
+    .st-da-root .da-form-row .da-slot--w-240,
+    .st-da-root .da-form-row .da-slot--w-120,
     .da-form-row .da-form-row__control,
     .da-form-row .da-slot--w-240,
     .da-form-row .da-slot--w-120 {
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        flex: 1 1 auto !important;
-        margin-left: 0 !important;
-        justify-content: flex-start !important;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        flex: 1 1 auto;
+        margin-left: 0;
+        justify-content: flex-start;
     }
 
+    .st-da-root .da-form-row .da-input,
+    .st-da-root .da-form-row .da-select,
+    .st-da-root .da-form-row .da-select-wrapper,
+    .st-da-root .da-form-row .da-segmented,
+    .st-da-root .da-form-row .da-dimension-picker__size-group,
+    .st-da-root .da-form-row .da-number-input,
+    .st-da-root .da-form-row .da-color-picker,
     .da-form-row .da-input,
     .da-form-row .da-select,
     .da-form-row .da-select-wrapper,
@@ -312,48 +285,53 @@
     .da-form-row .da-dimension-picker__size-group,
     .da-form-row .da-number-input,
     .da-form-row .da-color-picker {
-        width: 100% !important;
-        min-width: 0 !important;
-        max-width: 100% !important;
-        flex: 1 1 auto !important;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        flex: 1 1 auto;
     }
 
+    .st-da-root .da-form-row .da-segmented__item,
     .da-form-row .da-segmented__item {
         flex: 1 1 0%;
-        padding: 3px 6px !important;
+        padding: 3px 6px;
     }
 
+    .st-da-root .da-form-row .da-field-label,
     .da-form-row .da-field-label {
-        white-space: normal !important;
+        white-space: normal;
         word-break: break-word;
     }
 
     /* 大号二级子页标签条在紧凑手机屏微调字阶与内边距，减少不必要滑动 */
-    .da-segmented--lg .da-segmented__item {
-        padding: 0 8px !important;
-        font-size: 11.5px !important;
-        height: 32px !important;
-        min-height: 32px !important;
+    .da-segmented.da-segmented--lg .da-segmented__item {
+        padding: 0 8px;
+        font-size: 11.5px;
+        height: 32px;
+        min-height: 32px;
     }
 
     /* 预设栏解除桌面最小宽度约束 */
-    .da-preset-toolbar-left,
-    .da-preset-select-wrapper {
-        min-width: 0 !important;
+    .da-preset-toolbar .da-preset-toolbar-left,
+    .da-preset-toolbar .da-preset-select-wrapper {
+        min-width: 0;
     }
 }
 
 /* 4. 超窄屏幕与小屏手机适配 (max-width: 520px) */
 @media (max-width: 520px) {
     /* 统计指标格栅降级为单列排布 */
+    .st-da-root .da-stat-grid,
     .da-stat-grid {
-        grid-template-columns: 1fr !important;
+        grid-template-columns: 1fr;
     }
 
+    .st-da-root .da-quick-theme-selector,
     .da-quick-theme-selector {
         padding: 2px 6px;
     }
 
+    .st-da-root select.da-quick-theme-select,
     .da-quick-theme-select,
     select.da-quick-theme-select {
         max-width: 72px;
@@ -390,22 +368,22 @@
         min-height: 32px;
     }
 
-    .da-macro-part-chip {
+    .da-macro-part-chips .da-macro-part-chip {
         min-height: 28px;
-        padding: 4px 10px !important;
+        padding: 4px 10px;
     }
 
     /* 触控设备无 hover 态：常驻半透呈现楼层图片与本地图库卡片右上角操作胶囊，确保收藏、元信息与下载可直接触控 */
-    .da-floor-image__actions,
-    .da-media-card__overlay {
-        opacity: 0.92 !important;
-        pointer-events: auto !important;
+    .da-floor-image-box .da-floor-image__actions,
+    .da-media-card .da-media-card__overlay {
+        opacity: 0.92;
+        pointer-events: auto;
     }
 
     /* 词库网格行操作把手在触控设备常驻可见并扩大热区 */
-    .da-lexicon-row-more-btn {
-        width: 34px !important;
-        height: 34px !important;
-        opacity: 0.6 !important;
+    .da-lexicon-custom-row .da-lexicon-row-more-btn {
+        width: 34px;
+        height: 34px;
+        opacity: 0.6;
     }
 }

@@ -182,11 +182,11 @@
     gap: 0;
 }
 
-.da-connection-btn--sync {
+.da-connection-card .da-connection-btn--sync {
     flex-shrink: 0;
-    height: 32px !important;
-    min-height: 32px !important;
-    line-height: 30px !important;
+    height: 32px;
+    min-height: 32px;
+    line-height: 30px;
     white-space: nowrap;
     box-sizing: border-box;
 }

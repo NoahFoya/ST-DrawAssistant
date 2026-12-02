@@ -134,16 +134,7 @@
     color: var(--da-text-secondary);
 }
 
-/* 4. 模态窗底栏右对齐操作动作 */
-.da-changelog-footer {
-    justify-content: flex-end;
-}
-
-.da-changelog-goto-presets-btn {
-    margin-right: auto;
-}
-
-/* 5. 关于页版本标签与状态指示 */
+/* 4. 关于页版本标签与状态指示 */
 .da-version-pill {
     display: inline-flex;
     align-items: center;

@@ -57,8 +57,9 @@
     font-size: 12px;
 }
 
-.da-textarea:hover:not(:disabled) {
+.da-textarea:hover:where(:not(:disabled)) {
     border-color: rgba(var(--da-accent-rgb), 0.45);
+    background: var(--da-bg-input-hover);
 }
 
 .da-textarea:focus {
@@ -73,12 +74,6 @@
     background: var(--da-bg-input);
 }
 
-.da-textarea::placeholder {
-    color: var(--da-text-muted);
-    opacity: 0.7;
-    text-align: left;
-}
-
 .da-textarea:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -87,15 +82,19 @@
 
 /* 3. 表单状态联动 (未保存修改 / 校验错误) */
 /* 未保存修改态 */
+.st-da-root .da-textarea.is-dirty,
+.da-modal-backdrop .da-textarea.is-dirty,
 .da-textarea.is-dirty {
-    border-color: var(--da-color-warn) !important;
-    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.25) !important;
+    border-color: var(--da-color-warn);
+    box-shadow: 0 0 0 1px var(--da-color-warn), 0 0 8px rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.25);
 }
 
 /* 错误校验态 (提示 JSON 语法或括号不匹配等错误) */
+.st-da-root .da-textarea.is-invalid,
+.da-modal-backdrop .da-textarea.is-invalid,
 .da-textarea.is-invalid {
-    border-color: var(--da-color-error) !important;
-    background-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.08) !important;
+    border-color: var(--da-color-error);
+    background-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.08);
     color: var(--da-color-error);
-    box-shadow: 0 0 0 1px var(--da-color-error), 0 0 8px rgba(var(--da-color-error-rgb, 244, 63, 94), 0.25) !important;
+    box-shadow: 0 0 0 1px var(--da-color-error), 0 0 8px rgba(var(--da-color-error-rgb, 244, 63, 94), 0.25);
 }
