@@ -16,7 +16,7 @@ import {
 import {
     OUTFIT_PART_GROUPS,
     AvatarBox,
-    MaterialPartGroups,
+    MaterialPartsManager,
 } from './material-types';
 
 export interface OutfitPanelProps {
@@ -28,6 +28,7 @@ export interface OutfitPanelProps {
     onUploadAvatar: (file: File) => Promise<string>;
     onRemoveAvatar: () => void;
     onEnsureAvatarLoaded: (avatarId: string) => void;
+    onPartsValidationChange?: (errors: Record<string, string>) => void;
 }
 
 export function OutfitPanel(props: OutfitPanelProps): VNode {
@@ -40,6 +41,7 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
         onUploadAvatar,
         onRemoveAvatar,
         onEnsureAvatarLoaded,
+        onPartsValidationChange,
     } = props;
 
     const activeId = outfitController.activePresetId.value;
@@ -186,13 +188,15 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                         />
                     </div>
 
-                    <MaterialPartGroups
+                    <MaterialPartsManager
+                        kind="outfit"
                         groups={OUTFIT_PART_GROUPS}
                         defs={OUTFIT_PART_DEFS}
                         parts={draft.parts}
                         expandedSignal={outfitGroupExpanded}
                         dirtySet={dirtySet}
                         onChangePart={updatePart}
+                        onValidationChange={onPartsValidationChange}
                     />
                 </div>
             </CardView>

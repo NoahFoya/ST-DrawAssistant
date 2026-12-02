@@ -11,6 +11,7 @@
 .da-card {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
     width: 100%;
     background: var(--da-surface-card, rgba(34, 35, 43, 0.85));
     border: 1px solid var(--da-border-card, rgba(255, 255, 255, 0.07));

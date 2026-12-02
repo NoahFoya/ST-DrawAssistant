@@ -82,6 +82,9 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                     onUploadAvatar={(file) => state.uploadAvatar('character', file)}
                     onRemoveAvatar={() => state.removeDraftAvatar('character')}
                     onEnsureAvatarLoaded={(avatarId) => state.ensureAvatarLoaded(avatarId)}
+                    onPartsValidationChange={(errs) => {
+                        state.charPartSyntaxErrors.value = errs;
+                    }}
                 />
             )}
             {currentTab === 'outfits' && (
@@ -98,6 +101,9 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                     onUploadAvatar={(file) => state.uploadAvatar('outfit', file)}
                     onRemoveAvatar={() => state.removeDraftAvatar('outfit')}
                     onEnsureAvatarLoaded={(avatarId) => state.ensureAvatarLoaded(avatarId)}
+                    onPartsValidationChange={(errs) => {
+                        state.outfitPartSyntaxErrors.value = errs;
+                    }}
                 />
             )}
             {currentTab === 'activation' && (

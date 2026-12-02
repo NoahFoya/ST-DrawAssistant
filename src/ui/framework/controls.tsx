@@ -220,6 +220,7 @@ export interface SelectControlProps {
     value: string;
     options: Array<SelectOption | SelectOptGroup>;
     placeholder?: string;
+    isPlaceholder?: boolean;
     disabled?: boolean;
     dirty?: boolean;
     invalid?: boolean;
@@ -237,6 +238,7 @@ export function SelectControl(props: SelectControlProps) {
             : item.value === ''
     );
     const showPlaceholder = Boolean(props.placeholder) && !hasEmptyValueOption;
+    const isPlaceholderTone = Boolean(props.isPlaceholder) || (showPlaceholder && val === '');
 
     // 选项动态替换或分组重排后，确保原生 <select> DOM 的选中值始终与受控 val 同步
     useLayoutEffect(() => {
@@ -249,6 +251,7 @@ export function SelectControl(props: SelectControlProps) {
     const wrapperClasses = [
         'da-select-wrapper',
         props.disabled ? 'da-select-wrapper--disabled' : '',
+        isPlaceholderTone ? 'da-select-wrapper--placeholder' : '',
         props.dirty ? 'da-select-wrapper--dirty is-dirty' : '',
         props.invalid ? 'is-invalid' : '',
         props.className || '',

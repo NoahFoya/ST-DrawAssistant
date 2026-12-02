@@ -95,6 +95,7 @@ function ActivationListCard<T extends CharacterPresetData | OutfitPresetData>(
                 <div className="da-activation-import-bar__select">
                     <SelectControl
                         value={selectedGlobalId}
+                        isPlaceholder={!selectedGlobalId}
                         disabled={globalPresets.length === 0}
                         options={[
                             {
@@ -289,6 +290,7 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
             >
                 <FormFieldView
                     label="扫描近 N 层对话"
+                    width="w-120"
                     tooltip="自动检测最近 N 条聊天消息中出现的角色或服装名称/别名（设为 0 则仅保留常驻条目）。"
                 >
                     <NumberInputControl

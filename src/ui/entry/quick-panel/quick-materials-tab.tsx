@@ -89,6 +89,7 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                         <div className="da-fqp-import-bar">
                             <SelectControl
                                 value={selectedGlobalCharId}
+                                isPlaceholder={!selectedGlobalCharId}
                                 disabled={globalCharacters.length === 0}
                                 options={[
                                     {
@@ -121,6 +122,7 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                         <div className="da-fqp-import-bar">
                             <SelectControl
                                 value={selectedGlobalOutfitId}
+                                isPlaceholder={!selectedGlobalOutfitId}
                                 disabled={globalOutfits.length === 0}
                                 options={[
                                     {

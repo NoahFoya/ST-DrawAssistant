@@ -27,7 +27,7 @@ import { ICONS } from '../../components/icons';
 import {
     CHAR_PART_GROUPS,
     AvatarBox,
-    MaterialPartGroups,
+    MaterialPartsManager,
 } from './material-types';
 
 export interface CharacterPanelProps {
@@ -41,6 +41,7 @@ export interface CharacterPanelProps {
     onUploadAvatar: (file: File) => Promise<string>;
     onRemoveAvatar: () => void;
     onEnsureAvatarLoaded: (avatarId: string) => void;
+    onPartsValidationChange?: (errors: Record<string, string>) => void;
 }
 
 export function CharacterPanel(props: CharacterPanelProps): VNode {
@@ -55,6 +56,7 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
         onUploadAvatar,
         onRemoveAvatar,
         onEnsureAvatarLoaded,
+        onPartsValidationChange,
     } = props;
 
     const activeId = charController.activePresetId.value;
@@ -241,14 +243,16 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                         />
                     </div>
 
-                    {/* 角色部位 2 组自然折叠分组面板 */}
-                    <MaterialPartGroups
+                    {/* 角色部位分层管理与 3 组自然折叠面板 */}
+                    <MaterialPartsManager
+                        kind="character"
                         groups={CHAR_PART_GROUPS}
                         defs={CHARACTER_PART_DEFS}
                         parts={draft.parts}
                         expandedSignal={charGroupExpanded}
                         dirtySet={dirtySet}
                         onChangePart={updatePart}
+                        onValidationChange={onPartsValidationChange}
                     />
                 </div>
             </CardView>
@@ -262,21 +266,27 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                             <SelectControl
                                 className="da-char-outfit-select"
                                 disabled={unboundOutfits.length === 0}
+                                isPlaceholder={unboundOutfits.length === 0}
                                 value={effectiveOutfitToAdd}
-                                placeholder={
-                                    unboundOutfits.length === 0
-                                        ? allOutfits.length === 0
-                                            ? '服装库暂无可用服装'
-                                            : '已添加全部可用服装'
-                                        : undefined
-                                }
                                 onChange={(val) => {
                                     selectedOutfitToBind.value = val;
                                 }}
-                                options={unboundOutfits.map((o) => ({
-                                    value: o.id,
-                                    label: o.data?.name || o.name,
-                                }))}
+                                options={
+                                    unboundOutfits.length === 0
+                                        ? [
+                                              {
+                                                  value: '',
+                                                  label:
+                                                      allOutfits.length === 0
+                                                          ? '服装库暂无可用服装'
+                                                          : '已添加全部可用服装',
+                                              },
+                                          ]
+                                        : unboundOutfits.map((o) => ({
+                                              value: o.id,
+                                              label: o.data?.name || o.name,
+                                          }))
+                                }
                             />
                         </div>
                         <div className="da-char-outfit-toolbar__actions">

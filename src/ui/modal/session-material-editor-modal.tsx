@@ -26,6 +26,7 @@ import {
     matchesOutfitId,
     normalizeCharacterData,
     normalizeOutfitData,
+    validateMaterialPartsMap,
 } from '../../pipeline/material-definitions';
 import { ICONS, renderIcon } from '../components/icons';
 import { bindDelegatedTagAutocomplete } from '../composite/tag-autocomplete';
@@ -37,7 +38,7 @@ import type { Disposable } from '../types';
 import {
     AvatarBox,
     CHAR_PART_GROUPS,
-    MaterialPartGroups,
+    MaterialPartsManager,
     OUTFIT_PART_GROUPS,
 } from '../views/materials/material-types';
 
@@ -126,13 +127,14 @@ function SessionMaterialEditorView(props: {
             : '__new__'
     );
     const [isSaving, setIsSaving] = useState(false);
+    const [partsErrors, setPartsErrors] = useState<Record<string, string>>({});
 
     const groupExpandedSignal = useMemo(
         () =>
             signal<Record<string, boolean>>(
                 isChar
-                    ? { head: true, upper_body: false, lower_body: false }
-                    : { main_clothing: true, inner_accessories: false }
+                    ? { head_appearance: true, upper_body: false, lower_body: false }
+                    : { main_clothing: true, inner_footwear_acc: false }
             ),
         [isChar]
     );
@@ -260,11 +262,26 @@ function SessionMaterialEditorView(props: {
         };
     };
 
+    const hasInvalidParts = () => {
+        if (Object.keys(partsErrors).length > 0) return true;
+        return (
+            Object.keys(
+                validateMaterialPartsMap(kind, (draft.parts || {}) as Record<string, string>)
+            ).length > 0
+        );
+    };
+
     const handleExportGlobal = async () => {
         if (!onExportToGlobal || isSaving) return;
         const cleanName = (draft.name || '').trim();
         if (!cleanName) {
             Toast.show(isChar ? '请先填写角色名称后再导出预设' : '请先填写服装名称后再导出预设', {
+                level: 'warning',
+            });
+            return;
+        }
+        if (hasInvalidParts()) {
+            Toast.show('存在部位标签语法错误，请先修正红色高亮字段后再导出', {
                 level: 'warning',
             });
             return;
@@ -291,6 +308,12 @@ function SessionMaterialEditorView(props: {
 
     const handleSubmitSave = async () => {
         if (isSaving) return;
+        if (hasInvalidParts()) {
+            Toast.show('存在部位标签语法错误，请先修正红色高亮字段后再保存', {
+                level: 'warning',
+            });
+            return;
+        }
         setIsSaving(true);
         try {
             const ok = await onSave(buildSubmitItem());
@@ -383,8 +406,8 @@ function SessionMaterialEditorView(props: {
                             />
                             <ButtonControl
                                 size="sm"
-                                variant="ghost"
-                                label="导出"
+                                variant="secondary"
+                                label="导出预设"
                                 disabled={isSaving}
                                 onClick={() => void handleExportGlobal()}
                             />
@@ -506,7 +529,8 @@ function SessionMaterialEditorView(props: {
                         </div>
 
                         {isChar ? (
-                            <MaterialPartGroups
+                            <MaterialPartsManager
+                                kind="character"
                                 groups={CHAR_PART_GROUPS}
                                 defs={CHARACTER_PART_DEFS}
                                 parts={(draft as CharacterPresetData).parts}
@@ -521,9 +545,11 @@ function SessionMaterialEditorView(props: {
                                         },
                                     }))
                                 }
+                                onValidationChange={setPartsErrors}
                             />
                         ) : (
-                            <MaterialPartGroups
+                            <MaterialPartsManager
+                                kind="outfit"
                                 groups={OUTFIT_PART_GROUPS}
                                 defs={OUTFIT_PART_DEFS}
                                 parts={(draft as OutfitPresetData).parts}
@@ -538,6 +564,7 @@ function SessionMaterialEditorView(props: {
                                         },
                                     }))
                                 }
+                                onValidationChange={setPartsErrors}
                             />
                         )}
                     </div>
@@ -558,19 +585,25 @@ function SessionMaterialEditorView(props: {
                                     <SelectControl
                                         className="da-char-outfit-select"
                                         disabled={unboundOutfits.length === 0}
+                                        isPlaceholder={unboundOutfits.length === 0}
                                         value={effectiveOutfitToAdd}
-                                        placeholder={
-                                            unboundOutfits.length === 0
-                                                ? sessionOutfits.length === 0
-                                                    ? '当前会话暂无服装'
-                                                    : '已添加当前会话全部服装'
-                                                : undefined
-                                        }
                                         onChange={(val) => setSelectedOutfitToBind(val)}
-                                        options={unboundOutfits.map((o) => ({
-                                            value: o.id,
-                                            label: o.data?.name || o.name,
-                                        }))}
+                                        options={
+                                            unboundOutfits.length === 0
+                                                ? [
+                                                      {
+                                                          value: '',
+                                                          label:
+                                                              sessionOutfits.length === 0
+                                                                  ? '当前会话暂无服装'
+                                                                  : '已添加当前会话全部服装',
+                                                      },
+                                                  ]
+                                                : unboundOutfits.map((o) => ({
+                                                      value: o.id,
+                                                      label: o.data?.name || o.name,
+                                                  }))
+                                        }
                                     />
                                 </div>
                                 <div className="da-char-outfit-toolbar__actions">

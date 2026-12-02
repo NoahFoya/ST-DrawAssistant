@@ -203,10 +203,11 @@ input.da-number-input__field {
 .da-number-input__unit {
     font-size: var(--da-font-size-xs, 11px);
     color: var(--da-text-muted);
-    padding-right: 6px;
+    padding-right: 8px;
     user-select: none;
     font-family: var(--da-font-mono, monospace);
     white-space: nowrap;
+    flex-shrink: 0;
 }
 
 /* 8. 文本输入包装容器 (.da-input-wrapper) */

@@ -767,8 +767,8 @@ const KNOWN_LAYER_STATE_SET = new Set<string>([
     ...OUTFIT_PART_STATES,
 ]);
 
-/** 按顶层 `|` 切分字段，保留 `(...)` / `[...]` / `{...}` / 成对 `<...>` 内部嵌套语法 */
-function splitTopLevelPipes(rawText: string): string[] {
+/** 按顶层 `|` 切分字段，保留 `(...)` / `[...]` / `{...}` / 成对 `<...>` 内部嵌套语法；可选保留分段原始空格 */
+function splitTopLevelPipes(rawText: string, preserveWhitespace = false): string[] {
     if (!rawText) return [];
     const pairedAngles = findSingleLinePairedAngleIndices(rawText);
     const segments: string[] = [];
@@ -801,13 +801,13 @@ function splitTopLevelPipes(rawText: string): string[] {
         else if (ch === '>' && pairedAngles.has(i)) angle = Math.max(0, angle - 1);
 
         if (ch === '|' && paren === 0 && square === 0 && curly === 0 && angle === 0) {
-            segments.push(current.trim());
+            segments.push(preserveWhitespace ? current : current.trim());
             current = '';
             continue;
         }
         current += ch;
     }
-    segments.push(current.trim());
+    segments.push(preserveWhitespace ? current : current.trim());
     return segments;
 }
 
@@ -899,6 +899,295 @@ export function mergeLayeredPartTags(existingRaw: string, incomingRaw: string): 
     }
 
     return parts.join('|').replace(/^\|+$/, '');
+}
+
+/** 部位分层管理所属素材类型 */
+export type MaterialLayerKind = 'character' | 'outfit';
+
+/** 部位标签编辑器视图模式（all 为原始完整分层文本，其余为单一层视图） */
+export type MaterialPartLayerViewMode = 'all' | 'common' | CharacterPartState | OutfitPartState;
+
+/** 单状态图层（非 all） */
+export type MaterialPartSingleLayerKey = Exclude<MaterialPartLayerViewMode, 'all'>;
+
+/** 角色部位分页状态选项 */
+export const CHARACTER_LAYER_VIEW_OPTIONS: ReadonlyArray<{
+    readonly value: 'all' | 'common' | CharacterPartState;
+    readonly label: string;
+    readonly description: string;
+}> = [
+    { value: 'all', label: '全部', description: '原始多层语法视图（支持 |[状态]tags 分段）' },
+    { value: 'common', label: '基础', description: '所有状态共用的基础外观词条' },
+    { value: 'covered', label: '遮蔽', description: '[covered] 常规穿衣遮蔽状态词条' },
+    { value: 'exposed', label: '暴露', description: '[exposed] 半裸/局部露肤状态词条' },
+    { value: 'nude', label: '全裸', description: '[nude] 无遮挡全裸状态词条' },
+];
+
+/** 服装部位分页状态选项 */
+export const OUTFIT_LAYER_VIEW_OPTIONS: ReadonlyArray<{
+    readonly value: 'all' | 'common' | OutfitPartState;
+    readonly label: string;
+    readonly description: string;
+}> = [
+    { value: 'all', label: '全部', description: '原始多层语法视图（支持 |[状态]tags 分段）' },
+    { value: 'common', label: '基础', description: '所有状态共用的基础服饰词条' },
+    { value: 'intact', label: '完好', description: '[intact] 穿戴整洁完整状态词条' },
+    { value: 'disheveled', label: '凌乱', description: '[disheveled] 凌乱/敞开/半褪状态词条' },
+];
+
+function getValidStatesForKind(kind: MaterialLayerKind): readonly string[] {
+    return kind === 'character' ? CHARACTER_PART_STATES : OUTFIT_PART_STATES;
+}
+
+function getOtherStatesForKind(kind: MaterialLayerKind): readonly string[] {
+    return kind === 'character' ? OUTFIT_PART_STATES : CHARACTER_PART_STATES;
+}
+
+/**
+ * 校验单部位「全部（完整分层字符串）」输入是否存在语法错误。
+ * 返回 null 表示合法；返回非空字符串表示具体错误原因（禁止静默降级忽略）。
+ */
+export function validateLayeredPartRawValue(
+    kind: MaterialLayerKind,
+    rawValue: string
+): string | null {
+    const src = rawValue || '';
+    if (!src.trim()) {
+        return null;
+    }
+
+    const validStates = new Set<string>(getValidStatesForKind(kind));
+    const otherStates = new Set<string>(getOtherStatesForKind(kind));
+    const validLabelHint =
+        kind === 'character'
+            ? '[covered] / [exposed] / [nude]'
+            : '[intact] / [disheveled]';
+
+    const segments = splitTopLevelPipes(src, false);
+    const seenStates = new Set<string>();
+
+    for (let idx = 0; idx < segments.length; idx++) {
+        const trimmed = segments[idx];
+
+        if (!trimmed) {
+            if (idx === 0 && segments.length > 1) {
+                continue;
+            }
+            return '存在多余或空的分层分隔符 |，请补充内容或删除多余分隔符';
+        }
+
+        if (idx > 0 && !trimmed.startsWith('[')) {
+            return `分隔符 | 后缺少状态前缀，请使用 ${validLabelHint}`;
+        }
+
+        if (trimmed.startsWith('[')) {
+            if (!trimmed.includes(']')) {
+                return '存在未闭合的 [ 状态括号';
+            }
+
+            const stateMatch = trimmed.match(
+                /^\[([^\]]+)\]\s*(?:[:：]\s*)?([\s\S]*)$/
+            );
+            if (stateMatch) {
+                const rawKey = stateMatch[1].trim();
+                const lowerKey = rawKey.toLowerCase();
+                const body = (stateMatch[2] || '').trim();
+                const bodyLooksCommaSeparated = /^[,，]/.test(body);
+
+                if (otherStates.has(lowerKey)) {
+                    return `状态 [${rawKey}] 不适用于当前${
+                        kind === 'character' ? '角色' : '服装'
+                    }，请改用 ${validLabelHint}`;
+                }
+
+                if (validStates.has(lowerKey)) {
+                    if (seenStates.has(lowerKey)) {
+                        return `状态 [${lowerKey}] 重复出现，请合并为单个区块`;
+                    }
+                    seenStates.add(lowerKey);
+                    if (!body) {
+                        return `状态 [${lowerKey}] 后方未填写标签内容`;
+                    }
+                    continue;
+                }
+
+                // 在 | 之后出现未知 [前缀] 或在段首出现 `[未知]标签`（紧跟正文而非逗号）均视为错误状态前缀
+                if (idx > 0 || (body && !bodyLooksCommaSeparated)) {
+                    return `未知状态标记 [${rawKey}]，仅支持 ${validLabelHint}`;
+                }
+            }
+        }
+    }
+
+    return null;
+}
+
+/**
+ * 校验单个分层（基础或特定状态）下的输入框文本是否误写了语法分隔符或状态前缀。
+ */
+export function validateSingleLayerPartValue(
+    kind: MaterialLayerKind,
+    layer: MaterialPartSingleLayerKey,
+    rawValue: string
+): string | null {
+    const src = rawValue || '';
+    if (!src.trim()) {
+        return null;
+    }
+
+    if (splitTopLevelPipes(src, true).length > 1) {
+        return '当前处于单状态编辑，请勿输入 | 分隔符（如需原始语法请切至「全部」）';
+    }
+
+    const trimmed = src.trim();
+    if (trimmed.startsWith('[')) {
+        if (!trimmed.includes(']')) {
+            return '存在未闭合的 [ 括号';
+        }
+        const stateMatch = trimmed.match(/^\[([^\]]+)\]\s*(?:[:：]\s*)?([\s\S]*)$/);
+        if (stateMatch) {
+            const rawKey = stateMatch[1].trim();
+            const lowerKey = rawKey.toLowerCase();
+            const body = (stateMatch[2] || '').trim();
+            const bodyLooksCommaSeparated = /^[,，]/.test(body);
+            if (KNOWN_LAYER_STATE_SET.has(lowerKey) || (body && !bodyLooksCommaSeparated)) {
+                const layerLabel =
+                    (kind === 'character'
+                        ? CHARACTER_LAYER_VIEW_OPTIONS
+                        : OUTFIT_LAYER_VIEW_OPTIONS
+                    ).find((opt) => opt.value === layer)?.label || layer;
+                return `当前已处于「${layerLabel}」分层，请勿手写 [${rawKey}] 前缀`;
+            }
+        }
+    }
+
+    return null;
+}
+
+/** 从完整多层文本中拆出未裁剪空格的各层原文（供单层受控输入无跳字编辑使用） */
+function extractRawLayerSegments(
+    kind: MaterialLayerKind,
+    rawValue: string
+): {
+    common: string;
+    states: Record<string, string>;
+} {
+    const validStates = new Set<string>(getValidStatesForKind(kind));
+    const segments = splitTopLevelPipes(rawValue || '', true);
+    const commonParts: string[] = [];
+    const states: Record<string, string> = {};
+
+    for (let idx = 0; idx < segments.length; idx++) {
+        const seg = segments[idx];
+        const trimmedStart = seg.replace(/^\s+/, '');
+        const match = trimmedStart.match(/^\[([a-zA-Z0-9_-]+)\]([ \t]*[:：]?[ \t]*)?([\s\S]*)$/);
+        if (match && validStates.has(match[1].toLowerCase())) {
+            const stateKey = match[1].toLowerCase();
+            const body = match[3] ?? '';
+            states[stateKey] = states[stateKey] ? `${states[stateKey]}, ${body}` : body;
+        } else if (seg || idx === 0) {
+            if (seg.trim()) {
+                commonParts.push(seg);
+            }
+        }
+    }
+
+    return {
+        common: commonParts.join(', '),
+        states,
+    };
+}
+
+/** 读取指定分层的展示内容（保留输入过程中的尾随空格与逗号） */
+export function readLayeredPartLayerRaw(
+    kind: MaterialLayerKind,
+    rawValue: string,
+    layer: MaterialPartSingleLayerKey
+): string {
+    const extracted = extractRawLayerSegments(kind, rawValue);
+    if (layer === 'common') {
+        return extracted.common;
+    }
+    return extracted.states[layer] ?? '';
+}
+
+/** 更新指定分层的词条并按标准顺序无损重组回 `基础|[状态]词条` 字符串 */
+export function setLayeredPartLayerRaw(
+    kind: MaterialLayerKind,
+    rawValue: string,
+    layer: MaterialPartSingleLayerKey,
+    nextLayerValue: string
+): string {
+    const extracted = extractRawLayerSegments(kind, rawValue);
+    let common = layer === 'common' ? nextLayerValue : extracted.common.trim();
+    const states: Record<string, string> = {};
+    const orderedStates = getValidStatesForKind(kind);
+
+    for (const st of orderedStates) {
+        states[st] = st === layer ? nextLayerValue : (extracted.states[st] || '').trim();
+    }
+
+    const activeStateSegments: string[] = [];
+    for (const st of orderedStates) {
+        const val = states[st];
+        if (val && (val.trim() || st === layer)) {
+            activeStateSegments.push(`[${st}]${val}`);
+        }
+    }
+
+    if (activeStateSegments.length === 0) {
+        return common;
+    }
+    if (layer !== 'common') {
+        common = common.trim();
+    }
+    return `${common}|${activeStateSegments.join('|')}`;
+}
+
+/** 批量校验整份部位字典的所有语法错误，返回 `{ partKey: errorMsg }` */
+export function validateMaterialPartsMap(
+    kind: MaterialLayerKind,
+    parts: Record<string, string>
+): Record<string, string> {
+    const errors: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parts || {})) {
+        const err = validateLayeredPartRawValue(kind, value || '');
+        if (err) {
+            errors[key] = err;
+        }
+    }
+    return errors;
+}
+
+/** 统计整份部位字典在各分层模式下包含非空内容的部位数量 */
+export function countPartLayersByState(
+    kind: MaterialLayerKind,
+    parts: Record<string, string>
+): Record<string, number> {
+    const validStates = getValidStatesForKind(kind);
+    const counts: Record<string, number> = {
+        all: 0,
+        common: 0,
+    };
+    for (const st of validStates) {
+        counts[st] = 0;
+    }
+
+    for (const val of Object.values(parts || {})) {
+        const raw = val || '';
+        if (!raw.trim()) continue;
+        counts.all += 1;
+        const parsed = parseLayeredPartTags(raw);
+        if (parsed.commonTags.trim()) {
+            counts.common += 1;
+        }
+        for (const st of validStates) {
+            if ((parsed.stateTags[st] || '').trim()) {
+                counts[st] += 1;
+            }
+        }
+    }
+    return counts;
 }
 
 /**

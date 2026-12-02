@@ -495,14 +495,14 @@
 /* 7. 悬浮球快捷设置面板 (FabQuickPanel) */
 .da-fab-quick-panel {
     position: fixed;
-    z-index: calc(var(--da-z-fab, 9999) + 1);
+    z-index: calc(var(--da-z-modal, 10000) + 5);
     width: 392px;
     max-width: calc(var(--da-vvw, 100vw) - 20px);
     max-height: min(500px, calc(var(--da-vvh, 100dvh) - 32px));
     display: flex;
     flex-direction: column;
     border-radius: var(--da-radius-lg, 14px);
-    background: color-mix(in srgb, var(--da-bg-primary, #1b1822) 88%, transparent);
+    background: color-mix(in srgb, var(--da-bg-primary, #1b1822) 96%, transparent);
     backdrop-filter: blur(22px) saturate(145%);
     -webkit-backdrop-filter: blur(22px) saturate(145%);
     border: 1px solid color-mix(in srgb, var(--da-accent-color, #cba6f7) 34%, var(--da-border-color, rgba(255, 255, 255, 0.12)));
@@ -741,6 +741,7 @@
     justify-content: space-between;
     gap: 10px;
     min-height: 28px;
+    min-width: 0;
 }
 
 .da-fqp-row.is-disabled {
@@ -763,17 +764,27 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    flex: 0 0 auto;
-    max-width: 200px;
+    flex: 0 1 188px;
+    max-width: 188px;
+    min-width: 0;
 }
 
 .da-fqp-row__control .da-select-wrapper,
-.da-fqp-row__control .da-select,
 .da-fqp-row__control .da-input {
-    width: 176px;
+    width: 188px;
     max-width: 100%;
+    min-width: 0;
     height: 28px;
     font-size: 12px;
+}
+
+.da-fqp-row__control .da-select {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 28px;
+    font-size: 12px;
+    padding-right: 26px !important;
 }
 
 .da-fqp-subhint {
@@ -786,13 +797,18 @@
 }
 
 .da-fqp-row__control .da-number-input {
-    width: 176px;
+    width: 124px;
     max-width: 100%;
     height: 28px;
 }
 
+.da-fqp-row__control .da-number-input:has(.da-number-input__unit) {
+    width: 136px;
+}
+
 .da-fqp-row__control .da-number-input__field {
     font-size: 12px;
+    width: 38px;
     max-width: none;
 }
 
@@ -846,8 +862,11 @@
 .da-fqp-channel-select .da-select-wrapper,
 .da-fqp-channel-select .da-select {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     height: 28px;
     font-size: 12px;
+    padding-right: 26px !important;
 }
 
 /* 词条与角色/服装启用列表折叠组与单行 */
@@ -969,7 +988,7 @@
 
 /* 7.4 浅色主题适配 */
 [data-theme-mode="light"] .da-fab-quick-panel {
-    background: color-mix(in srgb, var(--da-bg-primary, #f8fafc) 92%, transparent);
+    background: color-mix(in srgb, var(--da-bg-primary, #f8fafc) 97%, transparent);
     border-color: color-mix(in srgb, var(--da-accent-color) 32%, rgba(15, 23, 42, 0.14));
     box-shadow:
         0 14px 36px rgba(15, 23, 42, 0.18),

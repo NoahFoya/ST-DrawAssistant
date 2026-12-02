@@ -58,6 +58,7 @@ import {
     normalizeOutfitData,
     validateMacroKey,
     resolveOutfitIdsFromRefs,
+    validateMaterialPartsMap,
 } from '../../pipeline/material-definitions';
 import { promptInjector } from '../../pipeline/prompt-injector';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
@@ -125,6 +126,8 @@ export class MaterialsState implements Disposable {
     public readonly isVariablesDrawerOpen = signal<boolean>(false);
     public readonly selectedOutfitToBind = signal<string>('');
     public readonly avatarUrlsSignal = signal<Record<string, string>>({});
+    public readonly charPartSyntaxErrors = signal<Record<string, string>>({});
+    public readonly outfitPartSyntaxErrors = signal<Record<string, string>>({});
 
     private disposed = false;
     private readonly avatarObjectUrls = new Map<string, string>();
@@ -435,6 +438,8 @@ export class MaterialsState implements Disposable {
             this.releaseAvatarIfUnused(unsavedOutfitAvatar);
         }
 
+        this.charPartSyntaxErrors.value = {};
+        this.outfitPartSyntaxErrors.value = {};
         this.extractionController.discardDraft();
         this.formatController.discardDraft();
     }
@@ -891,6 +896,23 @@ export class MaterialsState implements Disposable {
             downloadJsonFile(`${prefix}all_${list.length}.json`, bundle);
             Toast.show(`已批量导出 ${list.length} 项预设`, { level: 'success' });
             return true;
+        }
+
+        if (action === 'save' || action === 'saveAs') {
+            const liveErrs =
+                kind === 'character'
+                    ? this.charPartSyntaxErrors.value
+                    : this.outfitPartSyntaxErrors.value;
+            const rawErrs = validateMaterialPartsMap(
+                kind,
+                (ctrl.draftConfig.value?.parts || {}) as Record<string, string>
+            );
+            if (Object.keys(liveErrs).length > 0 || Object.keys(rawErrs).length > 0) {
+                Toast.show('存在部位标签格式错误，请先修正红色高亮字段后保存', {
+                    level: 'warning',
+                });
+                return false;
+            }
         }
 
         if (action === 'saveAs') {
