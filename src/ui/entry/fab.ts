@@ -88,7 +88,7 @@ export class FloatingActionButton implements UIComponent, Disposable {
 
         this.element.id = 'da-fab-button';
         if (this.element.classList) {
-            this.element.classList.add('da-fab-btn', 'da-fab-entry');
+            this.element.classList.add('da-fab-btn', 'da-fab-entry', 'st-da-root');
         }
 
         // 1. 内部图标容器与星光拖尾装饰层

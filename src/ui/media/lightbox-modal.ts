@@ -296,6 +296,7 @@ export class LightboxModal implements Disposable {
         closeBtn.type = 'button';
         closeBtn.className = 'da-lightbox-btn';
         closeBtn.title = '关闭预览 (Esc)';
+        closeBtn.setAttribute('aria-label', '关闭预览');
         closeBtn.innerHTML = renderIcon('close', 18);
         closeBtn.addEventListener('click', (e) => {
             e.stopPropagation();

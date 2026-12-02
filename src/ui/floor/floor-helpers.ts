@@ -19,7 +19,7 @@ type ExtractedFloorCommand = ReturnType<typeof promptPipeline.extractCommands>[n
 
 function createFloorSlotElement(instructionIndex: number): HTMLElement {
     const slotElement = document.createElement('div');
-    slotElement.className = 'da-floor-slot';
+    slotElement.className = 'da-floor-slot st-da-root';
     slotElement.setAttribute('data-instruction-index', String(instructionIndex));
     return slotElement;
 }

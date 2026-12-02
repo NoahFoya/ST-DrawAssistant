@@ -14,6 +14,7 @@ import type { VNode } from 'preact';
 import {
     createPreactSettingsView,
     ButtonControl,
+    TextInputControl,
     type StatefulSettingsView,
 } from '../framework';
 import { openChangelogModal } from '../modal/changelog-modal';
@@ -312,59 +313,44 @@ export function AboutTab(props: { state: AboutState }): VNode {
                             <div className="da-friend-link-editor__grid">
                                 <label className="da-friend-link-editor__field">
                                     <span>站点名称 *</span>
-                                    <input
-                                        type="text"
-                                        className="da-input"
+                                    <TextInputControl
                                         placeholder="例如: 魔法咒语解析"
                                         value={state.linkDraftTitle.value}
-                                        onInput={(e) => {
-                                            state.linkDraftTitle.value = (
-                                                e.currentTarget as HTMLInputElement
-                                            ).value;
+                                        onChange={(val) => {
+                                            state.linkDraftTitle.value = val;
                                             state.linkFormError.value = null;
                                         }}
                                     />
                                 </label>
                                 <label className="da-friend-link-editor__field">
                                     <span>分类标签（可选）</span>
-                                    <input
-                                        type="text"
-                                        className="da-input"
+                                    <TextInputControl
                                         placeholder="例如: 标签超市 / 解析工具"
                                         value={state.linkDraftCategory.value}
-                                        onInput={(e) => {
-                                            state.linkDraftCategory.value = (
-                                                e.currentTarget as HTMLInputElement
-                                            ).value;
+                                        onChange={(val) => {
+                                            state.linkDraftCategory.value = val;
                                         }}
                                     />
                                 </label>
                                 <label className="da-friend-link-editor__field da-friend-link-editor__field--full">
                                     <span>网址 *</span>
-                                    <input
+                                    <TextInputControl
                                         type="url"
-                                        className="da-input"
                                         placeholder="https://looyun.github.io/spell/"
                                         value={state.linkDraftUrl.value}
-                                        onInput={(e) => {
-                                            state.linkDraftUrl.value = (
-                                                e.currentTarget as HTMLInputElement
-                                            ).value;
+                                        onChange={(val) => {
+                                            state.linkDraftUrl.value = val;
                                             state.linkFormError.value = null;
                                         }}
                                     />
                                 </label>
                                 <label className="da-friend-link-editor__field da-friend-link-editor__field--full">
                                     <span>简短说明（可选）</span>
-                                    <input
-                                        type="text"
-                                        className="da-input"
+                                    <TextInputControl
                                         placeholder="一句话说明该网站或工具的用途"
                                         value={state.linkDraftDescription.value}
-                                        onInput={(e) => {
-                                            state.linkDraftDescription.value = (
-                                                e.currentTarget as HTMLInputElement
-                                            ).value;
+                                        onChange={(val) => {
+                                            state.linkDraftDescription.value = val;
                                         }}
                                     />
                                 </label>

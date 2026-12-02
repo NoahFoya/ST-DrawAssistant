@@ -1,5 +1,5 @@
 /**
- * LoRA 动态管理复合组件 (LoraManager)。
+ * LoRA 动态管理复合组件 (LoraManagerView)。
  *
  * @remarks
  * 基于 Preact JSX 实现生图任务中 LoRA 模型的检索联想选择、挂载与三权重（Model / CLIP / Trigger）配置：
@@ -10,8 +10,7 @@
  */
 
 import { render, type VNode } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Disposable } from '../types';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ActivationTriggerMode } from '@types';
 import {
     BadgeView,
@@ -21,7 +20,6 @@ import {
     SegmentedControlView,
     SwitchControl,
 } from '../framework/controls';
-import { PreactUIComponent } from '../framework/preact-adapter';
 import { renderIcon } from '../components/icons';
 import { overlayStack } from '../framework/overlay-stack';
 import { computeAnchoredPosition, viewportService } from '../layout/viewport';
@@ -48,20 +46,27 @@ export interface LoraEntryItem {
     keywords?: string;
 }
 
-/** LoRA 管理器组件配置选项 */
-export interface LoraManagerOptions {
-    /** 卡片主标题，默认 "LoRA 模型管理" */
-    title?: string;
-    /** 卡片副标题说明 */
-    subtitle?: string;
-    /** 是否以嵌入式无外框模式渲染（用于独立模态弹窗内部，消除双层卡片嵌套），默认 false */
-    embedded?: boolean;
-    /** 外部注入的已载入可用 LoRA 模型文件名列表 */
-    availableModels?: string[];
-    /** 初始挂载的 LoRA 列表条目 */
-    initialItems?: LoraEntryItem[];
-    /** 条目变更回调通知 */
-    onChange?(items: LoraEntryItem[]): void;
+/** 校验全部关键词触发条目的正则语法合法性 */
+export function validateLoraKeywordRules(items: readonly LoraEntryItem[]): Array<{
+    readonly id: string;
+    readonly modelName: string;
+    readonly errors: string[];
+}> {
+    const invalid: Array<{ id: string; modelName: string; errors: string[] }> = [];
+    for (const item of items) {
+        const errors =
+            item.triggerMode === 'keyword'
+                ? collectKeywordRegexErrors(item.keywords, { allowPipe: false })
+                : [];
+        if (errors.length > 0) {
+            invalid.push({
+                id: item.id,
+                modelName: item.modelName || '(未命名模型)',
+                errors,
+            });
+        }
+    }
+    return invalid;
 }
 
 interface LoraItemRowViewProps {
@@ -69,7 +74,7 @@ interface LoraItemRowViewProps {
     availableModels: readonly string[];
     onUpdate: (id: string, patch: Partial<LoraEntryItem>) => void;
     onDelete: (id: string) => void;
-    registerKeywordRef: (id: string, el: HTMLTextAreaElement | null) => void;
+    registerKeywordRef?: (id: string, el: HTMLTextAreaElement | null) => void;
 }
 
 function LoraItemRowView(props: LoraItemRowViewProps): VNode {
@@ -78,7 +83,7 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
 
     useLayoutEffect(() => {
         const el = kwInputRef.current;
-        registerKeywordRef(item.id, el);
+        registerKeywordRef?.(item.id, el);
         if (!el) return;
         const ac = attachTagAutocomplete(el, {
             mode: 'lexicon-only',
@@ -86,7 +91,7 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
         });
         return () => {
             ac.dispose();
-            registerKeywordRef(item.id, null);
+            registerKeywordRef?.(item.id, null);
         };
     }, [item.id, registerKeywordRef]);
 
@@ -253,137 +258,61 @@ function LoraItemRowView(props: LoraItemRowViewProps): VNode {
     );
 }
 
+export interface LoraManagerViewProps {
+    readonly title?: string;
+    readonly subtitle?: string;
+    readonly embedded?: boolean;
+    readonly availableModels?: readonly string[];
+    readonly items: readonly LoraEntryItem[];
+    readonly onChangeItems: (items: LoraEntryItem[]) => void;
+    readonly registerKeywordRef?: (id: string, el: HTMLTextAreaElement | null) => void;
+}
+
 /**
- * 业务复合组件：LoRA 动态管理器 (LoraManager)。
+ * 声明式 Preact LoRA 管理器组件。
  */
-export class LoraManager extends PreactUIComponent implements Disposable {
-    private readonly options: LoraManagerOptions;
-    private readonly items: LoraEntryItem[] = [];
-    private readonly keywordInputs = new Map<string, HTMLTextAreaElement>();
-    private readonly disposables: Disposable[] = [];
+export function LoraManagerView(props: LoraManagerViewProps): VNode {
+    const {
+        title = 'LoRA 模型管理',
+        subtitle = '检索并配置生图 LoRA 模型及权重',
+        embedded = false,
+        availableModels = [],
+        items,
+        onChangeItems,
+        registerKeywordRef,
+    } = props;
 
-    private availableModels: string[];
-    private readonly isEmbedded: boolean;
+    const [filterKeyword, setFilterKeyword] = useState('');
+    const [inputText, setInputText] = useState('');
+    const [selectedAddModelName, setSelectedAddModelName] = useState('');
+    const [highlightedIndex, setHighlightedIndex] = useState(0);
+    const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
-    private filterKeyword = '';
-    private inputText = '';
-    private selectedAddModelName = '';
-    private highlightedIndex = 0;
-    private isDropdownOpen = false;
+    const comboboxContainerElRef = useRef<HTMLDivElement | null>(null);
+    const comboboxInputElRef = useRef<HTMLInputElement | null>(null);
+    const dropdownHostRef = useRef<HTMLDivElement | null>(null);
+    const isDropdownOpenRef = useRef(isDropdownOpen);
+    isDropdownOpenRef.current = isDropdownOpen;
 
-    private comboboxContainerEl: HTMLElement | null = null;
-    private comboboxInputEl: HTMLInputElement | null = null;
-    private comboboxDropdownHost: HTMLElement | null = null;
+    const getFilteredModels = useCallback((): string[] => {
+        if (availableModels.length === 0) return [];
+        const kwLower = filterKeyword.toLowerCase();
+        if (!kwLower) return [...availableModels];
+        return availableModels.filter((m) => m.toLowerCase().includes(kwLower));
+    }, [availableModels, filterKeyword]);
 
-    private readonly registerKeywordRef = (
-        id: string,
-        el: HTMLTextAreaElement | null
-    ): void => {
-        if (el) {
-            this.keywordInputs.set(id, el);
-        } else {
-            this.keywordInputs.delete(id);
-        }
-    };
-
-    constructor(options: LoraManagerOptions = {}) {
-        const isEmbedded = Boolean(options.embedded);
-        super(
-            'div',
-            isEmbedded ? 'da-lora-manager da-lora-manager--embedded' : 'da-preact-slot'
-        );
-        this.options = options;
-        this.availableModels = [...(options.availableModels ?? [])];
-        this.isEmbedded = isEmbedded;
-
-        if (options.initialItems && options.initialItems.length > 0) {
-            for (const item of options.initialItems) {
-                this.items.push({ ...item });
-            }
-        }
-
-        this.bindGlobalEvents();
-        this.mountPreact();
-    }
-
-    private bindGlobalEvents(): void {
-        const onDocumentClick = (e: MouseEvent) => {
-            const targetNode = e.target as Node | null;
-            if (
-                this.isDropdownOpen &&
-                targetNode &&
-                !this.comboboxContainerEl?.contains(targetNode) &&
-                !this.comboboxDropdownHost?.contains(targetNode)
-            ) {
-                this.closeDropdown();
-            }
-        };
-
-        const onScrollCapture = (e: Event) => {
-            if (!this.isDropdownOpen) return;
-            if (
-                e.target === this.comboboxDropdownHost ||
-                this.comboboxDropdownHost?.contains(e.target as Node)
-            ) {
-                return;
-            }
-            this.positionDropdown();
-        };
-
-        const onResize = () => {
-            if (this.isDropdownOpen) {
-                this.positionDropdown();
-            }
-        };
-
-        if (typeof document !== 'undefined') {
-            document.addEventListener('click', onDocumentClick);
-        }
-        if (typeof window !== 'undefined') {
-            window.addEventListener('scroll', onScrollCapture, true);
-        }
-        const unbindViewport = viewportService.subscribe(onResize);
-        const unbindEscape = overlayStack.registerEscapeGuard(() => {
-            if (!this.isDropdownOpen) {
-                return false;
-            }
-            this.closeDropdown();
-            return true;
-        });
-
-        this.disposables.push({
-            dispose: () => {
-                if (typeof document !== 'undefined') {
-                    document.removeEventListener('click', onDocumentClick);
-                }
-                if (typeof window !== 'undefined') {
-                    window.removeEventListener('scroll', onScrollCapture, true);
-                }
-                unbindViewport();
-                unbindEscape();
-            },
-        });
-    }
-
-    /** 获取当前关键词联想匹配的可用模型列表 */
-    private getFilteredModels(): string[] {
-        if (this.availableModels.length === 0) {
-            return [];
-        }
-        const kwLower = this.filterKeyword.toLowerCase();
-        if (!kwLower) {
-            return this.availableModels;
-        }
-        return this.availableModels.filter((m) => m.toLowerCase().includes(kwLower));
-    }
-
-    /** 动态计算下拉浮层相对于输入框及动态可视视口的自适应位置 */
-    private positionDropdown(): void {
-        const dropdownEl = this.comboboxDropdownHost?.firstElementChild as HTMLElement | null;
-        if (!this.isDropdownOpen || !this.comboboxInputEl || !dropdownEl || typeof window === 'undefined') {
+    const positionDropdown = useCallback(() => {
+        const dropdownEl = dropdownHostRef.current?.firstElementChild as HTMLElement | null;
+        const inputEl = comboboxInputElRef.current;
+        if (
+            !isDropdownOpenRef.current ||
+            !inputEl ||
+            !dropdownEl ||
+            typeof window === 'undefined'
+        ) {
             return;
         }
-        const rect = this.comboboxInputEl.getBoundingClientRect();
+        const rect = inputEl.getBoundingClientRect();
         const desiredWidth = Math.max(220, rect.width || 300);
         const pos = computeAnchoredPosition({
             anchorRect: rect,
@@ -396,27 +325,89 @@ export class LoraManager extends PreactUIComponent implements Disposable {
             maxWidth: desiredWidth,
             maxHeight: 220,
         });
-
         dropdownEl.style.width = `${Math.min(desiredWidth, pos.maxWidth)}px`;
         dropdownEl.style.maxHeight = `${pos.maxHeight}px`;
         dropdownEl.style.left = `${pos.left}px`;
         dropdownEl.style.top = `${pos.top}px`;
-    }
+    }, []);
 
-    private ensureDropdownHost(): HTMLElement | null {
-        if (typeof document === 'undefined') return null;
-        if (!this.comboboxDropdownHost) {
-            this.comboboxDropdownHost = document.createElement('div');
-            document.body.appendChild(this.comboboxDropdownHost);
+    useLayoutEffect(() => {
+        const onDocumentClick = (e: MouseEvent) => {
+            const targetNode = e.target as Node | null;
+            if (
+                isDropdownOpenRef.current &&
+                targetNode &&
+                !comboboxContainerElRef.current?.contains(targetNode) &&
+                !dropdownHostRef.current?.contains(targetNode)
+            ) {
+                setIsDropdownOpen(false);
+            }
+        };
+
+        const onScrollCapture = (e: Event) => {
+            if (!isDropdownOpenRef.current) return;
+            if (
+                e.target === dropdownHostRef.current ||
+                dropdownHostRef.current?.contains(e.target as Node)
+            ) {
+                return;
+            }
+            positionDropdown();
+        };
+
+        const onResize = () => {
+            if (isDropdownOpenRef.current) {
+                positionDropdown();
+            }
+        };
+
+        if (typeof document !== 'undefined') {
+            document.addEventListener('click', onDocumentClick);
         }
-        return this.comboboxDropdownHost;
-    }
+        if (typeof window !== 'undefined') {
+            window.addEventListener('scroll', onScrollCapture, true);
+        }
+        const unbindViewport = viewportService.subscribe(onResize);
+        const unbindEscape = overlayStack.registerEscapeGuard(() => {
+            if (!isDropdownOpenRef.current) return false;
+            setIsDropdownOpen(false);
+            return true;
+        });
 
-    private renderDropdownPortal(): void {
-        const host = this.comboboxDropdownHost ?? (this.isDropdownOpen ? this.ensureDropdownHost() : null);
+        return () => {
+            if (typeof document !== 'undefined') {
+                document.removeEventListener('click', onDocumentClick);
+            }
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('scroll', onScrollCapture, true);
+            }
+            unbindViewport();
+            unbindEscape();
+        };
+    }, [positionDropdown]);
+
+    const selectModelFromDropdown = useCallback(
+        (modelName: string) => {
+            if (!availableModels.includes(modelName)) return;
+            setSelectedAddModelName(modelName);
+            setInputText(modelName);
+            setFilterKeyword('');
+            setIsDropdownOpen(false);
+        },
+        [availableModels]
+    );
+
+    useLayoutEffect(() => {
+        if (typeof document === 'undefined') return;
+        let host = dropdownHostRef.current;
+        if (!host && isDropdownOpen) {
+            host = document.createElement('div');
+            document.body.appendChild(host);
+            dropdownHostRef.current = host;
+        }
         if (!host) return;
 
-        if (!this.isDropdownOpen) {
+        if (!isDropdownOpen) {
             render(
                 <div
                     className="da-lora-combobox__dropdown st-da-root"
@@ -428,10 +419,8 @@ export class LoraManager extends PreactUIComponent implements Disposable {
             return;
         }
 
-        const matched = this.getFilteredModels();
-        if (this.highlightedIndex >= matched.length) {
-            this.highlightedIndex = 0;
-        }
+        const matched = getFilteredModels();
+        const clampedHighlight = highlightedIndex >= matched.length ? 0 : highlightedIndex;
 
         render(
             <div
@@ -441,15 +430,14 @@ export class LoraManager extends PreactUIComponent implements Disposable {
             >
                 {matched.length === 0 ? (
                     <div className="da-lora-combobox__empty">
-                        {this.availableModels.length === 0
+                        {availableModels.length === 0
                             ? '未同步服务端模型列表'
                             : '无匹配的已同步 LoRA 模型'}
                     </div>
                 ) : (
                     matched.map((modelName, idx) => {
                         const isActive =
-                            idx === this.highlightedIndex ||
-                            modelName === this.selectedAddModelName;
+                            idx === clampedHighlight || modelName === selectedAddModelName;
                         let selectedOnMousedown = false;
                         return (
                             <button
@@ -462,12 +450,12 @@ export class LoraManager extends PreactUIComponent implements Disposable {
                                     e.preventDefault();
                                     e.stopPropagation();
                                     selectedOnMousedown = true;
-                                    this.selectModelFromDropdown(modelName);
+                                    selectModelFromDropdown(modelName);
                                 }}
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     if (!selectedOnMousedown) {
-                                        this.selectModelFromDropdown(modelName);
+                                        selectModelFromDropdown(modelName);
                                     }
                                     selectedOnMousedown = false;
                                 }}
@@ -481,367 +469,249 @@ export class LoraManager extends PreactUIComponent implements Disposable {
             host
         );
 
-        this.positionDropdown();
-    }
+        positionDropdown();
+    }, [
+        isDropdownOpen,
+        availableModels,
+        highlightedIndex,
+        selectedAddModelName,
+        getFilteredModels,
+        selectModelFromDropdown,
+        positionDropdown,
+    ]);
 
-    /** 从联想下拉列表中选中某个合法模型 */
-    private selectModelFromDropdown(modelName: string): void {
-        if (!this.availableModels.includes(modelName)) {
-            return;
-        }
-        this.selectedAddModelName = modelName;
-        this.inputText = modelName;
-        this.filterKeyword = '';
-        this.isDropdownOpen = false;
-        this.requestUpdate();
-    }
-
-    /** 触发添加操作（仅允许添加存在于 availableModels 中的有效模型，添加后自动清空输入框） */
-    private handleQuickAdd(): void {
-        const modelName = this.selectedAddModelName.trim();
-        if (!modelName || !this.availableModels.includes(modelName)) {
-            return;
-        }
-        this.addItem({ modelName });
-        this.selectedAddModelName = '';
-        this.inputText = '';
-        this.filterKeyword = '';
-        this.highlightedIndex = 0;
-        this.isDropdownOpen = false;
-        this.requestUpdate();
-    }
-
-    private closeDropdown(): void {
-        if (!this.isDropdownOpen) return;
-        this.isDropdownOpen = false;
-        this.requestUpdate();
-    }
-
-    protected renderContent(): VNode {
-        const count = this.items.length;
-        const activeCount = this.items.filter((it) => it.enabled !== false).length;
-        const canAdd =
-            Boolean(this.selectedAddModelName) &&
-            this.availableModels.includes(this.selectedAddModelName);
-        const placeholder =
-            this.availableModels.length > 0
-                ? `输入关键词联想或点击下拉选择 LoRA 模型 (共 ${this.availableModels.length} 个)...`
-                : '暂未同步服务端 LoRA 列表，请先在服务连接卡片中测试并同步';
-
-        const innerContent = (
-            <>
-                <div className="da-lora-add-bar">
-                    <div className="da-lora-capability-note">
-                        <span
-                            className="da-lora-capability-note__icon"
-                            dangerouslySetInnerHTML={{ __html: renderIcon('info', 14) }}
-                        />
-                        <span className="da-lora-capability-note__text">
-                            <strong>Model / CLIP 权重</strong>由当前引擎与工作流自动注入（SD-WebUI
-                            转 <code>{'<lora:...>'}</code>，ComfyUI 原生工作流自动拼接内置节点）。若需使用
-                            <strong>触发词权重 (Trigger)</strong>等更精细的 LoRA 控制，需安装{' '}
-                            <strong>ComfyUI-WeiLin</strong> 插件并选用含 WeiLin 节点的工作流。
-                        </span>
-                    </div>
-
-                    <div className="da-lora-add-bar__row">
-                        <div
-                            ref={(el) => {
-                                this.comboboxContainerEl = el;
-                            }}
-                            className={`da-lora-combobox${this.isDropdownOpen ? ' is-open' : ''}`}
-                        >
-                            <div className="da-input-wrapper da-lora-combobox__box">
-                                <input
-                                    ref={(el) => {
-                                        this.comboboxInputEl = el;
-                                    }}
-                                    type="text"
-                                    className="da-input da-lora-combobox__input"
-                                    autoComplete="off"
-                                    role="combobox"
-                                    aria-autocomplete="list"
-                                    aria-expanded={this.isDropdownOpen ? 'true' : 'false'}
-                                    placeholder={placeholder}
-                                    value={this.inputText}
-                                    disabled={this.availableModels.length === 0}
-                                    onInput={(e) => {
-                                        const rawVal = (e.currentTarget as HTMLInputElement).value;
-                                        this.inputText = rawVal;
-                                        this.filterKeyword = rawVal.trim();
-                                        this.highlightedIndex = 0;
-                                        this.selectedAddModelName = this.availableModels.includes(
-                                            this.filterKeyword
-                                        )
-                                            ? this.filterKeyword
-                                            : '';
-                                        if (this.availableModels.length > 0) {
-                                            this.isDropdownOpen = true;
-                                        }
-                                        this.requestUpdate();
-                                    }}
-                                    onFocus={() => {
-                                        if (this.availableModels.length > 0) {
-                                            this.isDropdownOpen = true;
-                                            this.requestUpdate();
-                                        }
-                                    }}
-                                    onKeyDown={(e) => {
-                                        const matched = this.getFilteredModels();
-                                        if (e.key === 'ArrowDown') {
-                                            e.preventDefault();
-                                            if (!this.isDropdownOpen) {
-                                                if (this.availableModels.length > 0) {
-                                                    this.isDropdownOpen = true;
-                                                }
-                                            } else if (matched.length > 0) {
-                                                this.highlightedIndex =
-                                                    (this.highlightedIndex + 1) % matched.length;
-                                                this.selectedAddModelName =
-                                                    matched[this.highlightedIndex] ?? '';
-                                            }
-                                            this.requestUpdate();
-                                        } else if (e.key === 'ArrowUp') {
-                                            e.preventDefault();
-                                            if (matched.length > 0) {
-                                                this.highlightedIndex =
-                                                    (this.highlightedIndex - 1 + matched.length) %
-                                                    matched.length;
-                                                this.selectedAddModelName =
-                                                    matched[this.highlightedIndex] ?? '';
-                                            }
-                                            this.requestUpdate();
-                                        } else if (e.key === 'Enter') {
-                                            if (this.isDropdownOpen && matched.length > 0) {
-                                                e.preventDefault();
-                                                const picked =
-                                                    matched[this.highlightedIndex] ?? matched[0];
-                                                if (picked) {
-                                                    this.selectModelFromDropdown(picked);
-                                                }
-                                            }
-                                        } else if (e.key === 'Escape') {
-                                            if (this.isDropdownOpen) {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                this.closeDropdown();
-                                            }
-                                        }
-                                    }}
-                                />
-                                <button
-                                    type="button"
-                                    className="da-lora-combobox__clear"
-                                    title="清空输入"
-                                    style={{
-                                        display:
-                                            this.inputText.length > 0 ? 'inline-flex' : 'none',
-                                    }}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        this.inputText = '';
-                                        this.filterKeyword = '';
-                                        this.selectedAddModelName = '';
-                                        this.highlightedIndex = 0;
-                                        this.requestUpdate();
-                                        this.comboboxInputEl?.focus();
-                                    }}
-                                    dangerouslySetInnerHTML={{ __html: renderIcon('close', 12) }}
-                                />
-                                <button
-                                    type="button"
-                                    className="da-lora-combobox__toggle"
-                                    title="展开/收起候选模型列表"
-                                    disabled={this.availableModels.length === 0}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (this.availableModels.length === 0) return;
-                                        this.isDropdownOpen = !this.isDropdownOpen;
-                                        this.requestUpdate();
-                                        if (this.isDropdownOpen) {
-                                            this.comboboxInputEl?.focus();
-                                        }
-                                    }}
-                                    dangerouslySetInnerHTML={{
-                                        __html: renderIcon('chevronDown', 14),
-                                    }}
-                                />
-                            </div>
-                        </div>
-
-                        <ButtonControl
-                            label="添加"
-                            variant="secondary"
-                            size="sm"
-                            disabled={!canAdd}
-                            onClick={() => this.handleQuickAdd()}
-                        />
-                    </div>
-                </div>
-
-                <div className="da-lora-list">
-                    {this.items.map((item) => (
-                        <LoraItemRowView
-                            key={item.id}
-                            item={item}
-                            availableModels={this.availableModels}
-                            onUpdate={(id, patch) => this.handleItemUpdate(id, patch)}
-                            onDelete={(id) => this.removeItem(id)}
-                            registerKeywordRef={this.registerKeywordRef}
-                        />
-                    ))}
-                </div>
-
-                <div
-                    className="da-lora-list__empty"
-                    style={{ display: count === 0 ? 'block' : 'none' }}
-                >
-                    暂无已挂载 LoRA 模型，可从上方下拉框选择并添加
-                </div>
-            </>
-        );
-
-        this.renderDropdownPortal();
-
-        if (this.isEmbedded) {
-            return innerContent;
-        }
-        return (
-            <CardView
-                title={this.options.title ?? 'LoRA 模型管理'}
-                subtitle={this.options.subtitle ?? '检索并配置生图 LoRA 模型及权重'}
-                className="da-lora-manager"
-                badges={
-                    <BadgeView
-                        text={`已启用 ${activeCount} / 共 ${count} 项`}
-                        variant="info"
-                    />
-                }
-            >
-                {innerContent}
-            </CardView>
-        );
-    }
-
-    /** 获取已绑定的可用模型列表 */
-    public getAvailableModels(): string[] {
-        return this.availableModels;
-    }
-
-    /** 受控更新可用模型列表并同步刷新添加栏与各条目资产选项 */
-    public setAvailableModels(models: string[]): void {
-        this.availableModels = [...models];
-        this.filterKeyword = '';
-        this.inputText = '';
-        this.selectedAddModelName = '';
-        this.highlightedIndex = 0;
-        if (this.availableModels.length === 0) {
-            this.isDropdownOpen = false;
-        }
-        this.requestUpdate();
-    }
-
-    /** 添加新的 LoRA 条目（不设数量上限） */
-    public addItem(partial?: Partial<LoraEntryItem>): void {
-        const newItem: LoraEntryItem = {
-            id: partial?.id ?? `lora_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            enabled: partial?.enabled ?? true,
-            modelName: partial?.modelName ?? '',
-            modelWeight: partial?.modelWeight ?? DEFAULT_LORA_WEIGHTS.modelWeight,
-            clipWeight: partial?.clipWeight ?? DEFAULT_LORA_WEIGHTS.clipWeight,
-            triggerWeight: partial?.triggerWeight ?? DEFAULT_LORA_WEIGHTS.triggerWeight,
-            triggerMode: partial?.triggerMode === 'keyword' ? 'keyword' : 'always',
-            keywords: partial?.keywords ?? '',
-        };
-
-        this.items.push(newItem);
-        this.requestUpdate();
-        this.notifyChange();
-    }
-
-    /** 移除指定 LoRA 条目 */
-    public removeItem(id: string): void {
-        const index = this.items.findIndex((it) => it.id === id);
-        if (index === -1) return;
-
-        this.items.splice(index, 1);
-        this.requestUpdate();
-        this.notifyChange();
-    }
-
-    /** 处理条目内部字段更新 */
-    private handleItemUpdate(id: string, patch: Partial<LoraEntryItem>): void {
-        const item = this.items.find((it) => it.id === id);
-        if (!item) return;
-
-        Object.assign(item, patch);
-        this.requestUpdate();
-        this.notifyChange();
-    }
-
-    /** 获取当前全量已挂载条目快照 */
-    public getItems(): LoraEntryItem[] {
-        return this.items.map((it) => ({ ...it }));
-    }
-
-    /** 校验所有关键词触发条目中的正则语法合法性 */
-    public validateKeywordRules(): Array<{
-        readonly id: string;
-        readonly modelName: string;
-        readonly errors: string[];
-    }> {
-        const invalid: Array<{ id: string; modelName: string; errors: string[] }> = [];
-        for (const item of this.items) {
-            const errors =
-                item.triggerMode === 'keyword'
-                    ? collectKeywordRegexErrors(item.keywords, { allowPipe: false })
-                    : [];
-            if (errors.length > 0) {
-                invalid.push({
-                    id: item.id,
-                    modelName: item.modelName || '(未命名模型)',
-                    errors,
-                });
+    useEffect(() => {
+        return () => {
+            if (dropdownHostRef.current) {
+                render(null, dropdownHostRef.current);
+                dropdownHostRef.current.remove();
+                dropdownHostRef.current = null;
             }
-        }
-        return invalid;
+        };
+    }, []);
+
+    const handleQuickAdd = () => {
+        const modelName = selectedAddModelName.trim();
+        if (!modelName || !availableModels.includes(modelName)) return;
+        const newItem: LoraEntryItem = {
+            id: `lora_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            enabled: true,
+            modelName,
+            modelWeight: DEFAULT_LORA_WEIGHTS.modelWeight,
+            clipWeight: DEFAULT_LORA_WEIGHTS.clipWeight,
+            triggerWeight: DEFAULT_LORA_WEIGHTS.triggerWeight,
+            triggerMode: 'always',
+            keywords: '',
+        };
+        onChangeItems([...items, newItem]);
+        setSelectedAddModelName('');
+        setInputText('');
+        setFilterKeyword('');
+        setHighlightedIndex(0);
+        setIsDropdownOpen(false);
+    };
+
+    const handleItemUpdate = useCallback(
+        (id: string, patch: Partial<LoraEntryItem>) => {
+            onChangeItems(
+                items.map((it) => (it.id === id ? { ...it, ...patch } : it))
+            );
+        },
+        [items, onChangeItems]
+    );
+
+    const handleRemoveItem = useCallback(
+        (id: string) => {
+            onChangeItems(items.filter((it) => it.id !== id));
+        },
+        [items, onChangeItems]
+    );
+
+    const count = items.length;
+    const activeCount = items.filter((it) => it.enabled !== false).length;
+    const canAdd =
+        Boolean(selectedAddModelName) && availableModels.includes(selectedAddModelName);
+    const placeholder =
+        availableModels.length > 0
+            ? `输入关键词联想或点击下拉选择 LoRA 模型 (共 ${availableModels.length} 个)...`
+            : '暂未同步服务端 LoRA 列表，请先在服务连接卡片中测试并同步';
+
+    const innerContent = (
+        <>
+            <div className="da-lora-add-bar">
+                <div className="da-lora-capability-note">
+                    <span
+                        className="da-lora-capability-note__icon"
+                        dangerouslySetInnerHTML={{ __html: renderIcon('info', 14) }}
+                    />
+                    <span className="da-lora-capability-note__text">
+                        <strong>Model / CLIP 权重</strong>由当前引擎与工作流自动注入（SD-WebUI 转{' '}
+                        <code>{'<lora:...>'}</code>，ComfyUI 原生工作流自动拼接内置节点）。若需使用
+                        <strong>触发词权重 (Trigger)</strong>等更精细的 LoRA 控制，需安装{' '}
+                        <strong>ComfyUI-WeiLin</strong> 插件并选用含 WeiLin 节点的工作流。
+                    </span>
+                </div>
+
+                <div className="da-lora-add-bar__row">
+                    <div
+                        ref={comboboxContainerElRef}
+                        className={`da-lora-combobox${isDropdownOpen ? ' is-open' : ''}`}
+                    >
+                        <div className="da-input-wrapper da-lora-combobox__box">
+                            <input
+                                ref={comboboxInputElRef}
+                                type="text"
+                                className="da-input da-lora-combobox__input"
+                                autoComplete="off"
+                                role="combobox"
+                                aria-autocomplete="list"
+                                aria-expanded={isDropdownOpen ? 'true' : 'false'}
+                                placeholder={placeholder}
+                                value={inputText}
+                                disabled={availableModels.length === 0}
+                                onInput={(e) => {
+                                    const rawVal = (e.currentTarget as HTMLInputElement).value;
+                                    const trimmed = rawVal.trim();
+                                    setInputText(rawVal);
+                                    setFilterKeyword(trimmed);
+                                    setHighlightedIndex(0);
+                                    setSelectedAddModelName(
+                                        availableModels.includes(trimmed) ? trimmed : ''
+                                    );
+                                    if (availableModels.length > 0) {
+                                        setIsDropdownOpen(true);
+                                    }
+                                }}
+                                onFocus={() => {
+                                    if (availableModels.length > 0) {
+                                        setIsDropdownOpen(true);
+                                    }
+                                }}
+                                onKeyDown={(e) => {
+                                    const matched = getFilteredModels();
+                                    const currentIdx =
+                                        highlightedIndex >= 0 && highlightedIndex < matched.length
+                                            ? highlightedIndex
+                                            : 0;
+                                    if (e.key === 'ArrowDown') {
+                                        e.preventDefault();
+                                        if (!isDropdownOpen) {
+                                            if (availableModels.length > 0) {
+                                                setIsDropdownOpen(true);
+                                            }
+                                        } else if (matched.length > 0) {
+                                            const nextIdx = (currentIdx + 1) % matched.length;
+                                            setHighlightedIndex(nextIdx);
+                                            setSelectedAddModelName(matched[nextIdx] ?? '');
+                                        }
+                                    } else if (e.key === 'ArrowUp') {
+                                        e.preventDefault();
+                                        if (matched.length > 0) {
+                                            const nextIdx =
+                                                (currentIdx - 1 + matched.length) %
+                                                matched.length;
+                                            setHighlightedIndex(nextIdx);
+                                            setSelectedAddModelName(matched[nextIdx] ?? '');
+                                        }
+                                    } else if (e.key === 'Enter') {
+                                        if (isDropdownOpen && matched.length > 0) {
+                                            e.preventDefault();
+                                            const picked = matched[currentIdx] ?? matched[0];
+                                            if (picked) {
+                                                selectModelFromDropdown(picked);
+                                            }
+                                        }
+                                    } else if (e.key === 'Escape') {
+                                        if (isDropdownOpen) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setIsDropdownOpen(false);
+                                        }
+                                    }
+                                }}
+                            />
+                            <button
+                                type="button"
+                                className="da-lora-combobox__clear"
+                                title="清空输入"
+                                style={{
+                                    display: inputText.length > 0 ? 'inline-flex' : 'none',
+                                }}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setInputText('');
+                                    setFilterKeyword('');
+                                    setSelectedAddModelName('');
+                                    setHighlightedIndex(0);
+                                    comboboxInputElRef.current?.focus();
+                                }}
+                                dangerouslySetInnerHTML={{ __html: renderIcon('close', 12) }}
+                            />
+                            <button
+                                type="button"
+                                className="da-lora-combobox__toggle"
+                                title="展开/收起候选模型列表"
+                                disabled={availableModels.length === 0}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (availableModels.length === 0) return;
+                                    const nextOpen = !isDropdownOpen;
+                                    setIsDropdownOpen(nextOpen);
+                                    if (nextOpen) {
+                                        comboboxInputElRef.current?.focus();
+                                    }
+                                }}
+                                dangerouslySetInnerHTML={{
+                                    __html: renderIcon('chevronDown', 14),
+                                }}
+                            />
+                        </div>
+                    </div>
+
+                    <ButtonControl
+                        label="添加"
+                        variant="secondary"
+                        size="sm"
+                        disabled={!canAdd}
+                        onClick={handleQuickAdd}
+                    />
+                </div>
+            </div>
+
+            <div className="da-lora-list">
+                {items.map((item) => (
+                    <LoraItemRowView
+                        key={item.id}
+                        item={item}
+                        availableModels={availableModels}
+                        onUpdate={handleItemUpdate}
+                        onDelete={handleRemoveItem}
+                        registerKeywordRef={registerKeywordRef}
+                    />
+                ))}
+            </div>
+
+            <div
+                className="da-lora-list__empty"
+                style={{ display: count === 0 ? 'block' : 'none' }}
+            >
+                暂无已挂载 LoRA 模型，可从上方下拉框选择并添加
+            </div>
+        </>
+    );
+
+    if (embedded) {
+        return <div className="da-lora-manager da-lora-manager--embedded">{innerContent}</div>;
     }
 
-    /** 聚焦指定条目的关键词输入框 */
-    public focusItemKeywords(id: string): void {
-        const item = this.items.find((it) => it.id === id);
-        const inputEl = this.keywordInputs.get(id);
-        if (item?.triggerMode === 'keyword' && inputEl && !inputEl.disabled) {
-            inputEl.focus();
-        }
-    }
-
-    /** 全量设置已挂载条目 */
-    public setItems(items: LoraEntryItem[]): void {
-        this.items.length = 0;
-        for (const it of items) {
-            this.items.push({ ...it });
-        }
-        this.requestUpdate();
-        this.notifyChange();
-    }
-
-    /** 触发外部变更通知 */
-    private notifyChange(): void {
-        this.options.onChange?.(this.getItems());
-    }
-
-    /** 级联销毁与解绑所有事件 */
-    protected override onDispose(): void {
-        for (const d of this.disposables) {
-            d.dispose();
-        }
-        this.disposables.length = 0;
-        this.isDropdownOpen = false;
-        if (this.comboboxDropdownHost) {
-            render(null, this.comboboxDropdownHost);
-            this.comboboxDropdownHost.remove();
-            this.comboboxDropdownHost = null;
-        }
-    }
+    return (
+        <CardView
+            title={title}
+            subtitle={subtitle}
+            className="da-lora-manager"
+            badges={<BadgeView text={`已启用 ${activeCount} / 共 ${count} 项`} variant="info" />}
+        >
+            {innerContent}
+        </CardView>
+    );
 }

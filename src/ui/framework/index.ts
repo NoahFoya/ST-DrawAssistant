@@ -7,3 +7,4 @@ export * from './controls';
 export * from './schema-form';
 export * from './prompt-polling-panel-view';
 export * from './overlay-stack';
+export * from './modal-shell';

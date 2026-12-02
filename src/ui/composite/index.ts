@@ -20,4 +20,6 @@ export * from './media-card';
 export * from './prompt-entries-manager';
 export * from './prompt-polling-manager';
 export * from './static-preset-manager-card';
+export * from './session-activation-list';
+export * from './provider-drawing-schemas';
 

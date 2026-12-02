@@ -61,7 +61,7 @@ export class ToastService implements Disposable {
 
         const toastEl = document.createElement('div');
         const levelClass = level === 'warning' ? 'warn' : level;
-        toastEl.className = `da-toast da-toast--${levelClass}`;
+        toastEl.className = `da-toast st-da-root da-toast--${levelClass}`;
 
         const iconEl = document.createElement('span');
         iconEl.className = 'da-toast__icon';

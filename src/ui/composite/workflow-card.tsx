@@ -10,8 +10,13 @@
  */
 
 import type { VNode } from 'preact';
-import { useState, useRef } from 'preact/hooks';
+import { useEffect, useState, useRef } from 'preact/hooks';
 import { CardView, ButtonControl } from '../framework/controls';
+import {
+    ModalShell,
+    mountModalPortal,
+    type ModalShellController,
+} from '../framework/modal-shell';
 import { renderIcon } from '../components/icons';
 import {
     PresetToolbar,
@@ -73,146 +78,140 @@ export interface WorkflowCardProps {
     className?: string;
 }
 
-function escapeHtml(str: string): string {
-    return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-}
-
 /**
  * 弹出工作流变量分析与格式化诊断模态弹窗。
  */
 function openWorkflowFormatModal(
     rawJson: string,
     onApply: (formattedJson: string) => void,
-    onOpenBlueprint?: (currentJson: string) => void
+    onOpenBlueprint?: (currentJson: string) => void,
+    onClosed?: () => void
 ): { dispose: () => void } {
     const analysis = analyzeAndReplaceWorkflowVariables(rawJson);
+    let ctrl: ModalShellController | null = null;
 
-    const backdrop = document.createElement('div');
-    backdrop.className = 'da-modal-backdrop st-da-root da-workflow-format-backdrop';
-
-    const modal = document.createElement('div');
-    modal.className = 'da-dialog-panel da-workflow-format-modal';
-    modal.addEventListener('click', (e) => e.stopPropagation());
-
-    const title = document.createElement('div');
-    title.className = 'da-dialog-title';
-    title.textContent = '工作流变量分析与格式化诊断';
-
-    const message = document.createElement('div');
-    message.className = 'da-dialog-message da-workflow-format-body';
-
-    if (!analysis.success) {
-        const errDiv = document.createElement('div');
-        errDiv.className = 'da-workflow-format-error';
-        errDiv.textContent = analysis.error || '解析失败';
-        message.appendChild(errDiv);
-    } else {
-        const repCount = analysis.replaced.length;
-        const unrepCount = analysis.unmatched.length;
-
-        let html = `
-            <div class="da-workflow-format-summary">
-                <span>扫描完成：共识别并自动绑定 <strong>${repCount}</strong> 处模板变量，另有 <strong>${unrepCount}</strong> 项变量未自动匹配。</span>
-                <span class="da-workflow-status-badge ${unrepCount === 0 ? 'da-workflow-status-badge--matched' : 'da-workflow-status-badge--unmatched'}">
-                    ${unrepCount === 0 ? '全部匹配' : '部分未匹配'}
-                </span>
-            </div>
-        `;
-
-        if (repCount > 0) {
-            html += `
-                <div class="da-workflow-format-section">
-                    <div class="da-workflow-format-section-title da-workflow-format-section-title--success">
-                        <span>已成功自动匹配替换 (${repCount})</span>
-                    </div>
-                    <div class="da-workflow-var-list">
-            `;
-            for (const r of analysis.replaced) {
-                html += `
-                    <div class="da-workflow-var-item da-workflow-var-item--matched">
-                        <span class="da-macro-tag is-valid">${escapeHtml(r.variable)}</span>
-                        <span class="da-workflow-var-target">➔ 节点 #${escapeHtml(r.nodeId)} (<code>${escapeHtml(r.classType)}.${escapeHtml(r.field)}</code>)</span>
-                    </div>
-                `;
+    return mountModalPortal((portal) => (
+        <ModalShell
+            id="workflow-format-modal"
+            title="工作流变量分析与格式化诊断"
+            size="lg"
+            backdropClassName="da-workflow-format-backdrop"
+            panelClassName="da-workflow-format-modal"
+            bodyClassName="da-workflow-format-body"
+            controllerRef={(nextCtrl) => {
+                ctrl = nextCtrl;
+            }}
+            onClose={() => {
+                portal.dispose();
+                onClosed?.();
+            }}
+            footerRight={
+                <>
+                    <ButtonControl
+                        label="取消"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void ctrl?.requestClose()}
+                    />
+                    {onOpenBlueprint && (
+                        <ButtonControl
+                            label="打开蓝图手动配置"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                                portal.dispose();
+                                onClosed?.();
+                                onOpenBlueprint(rawJson);
+                            }}
+                        />
+                    )}
+                    <ButtonControl
+                        label="应用变量替换"
+                        variant="primary"
+                        size="sm"
+                        disabled={!analysis.success}
+                        onClick={() => {
+                            onApply(analysis.formattedJson);
+                            portal.dispose();
+                            onClosed?.();
+                        }}
+                    />
+                </>
             }
-            html += '</div></div>';
-        }
-
-        if (unrepCount > 0) {
-            html += `
-                <div class="da-workflow-format-section">
-                    <div class="da-workflow-format-section-title da-workflow-format-section-title--warning">
-                        <span>未自动匹配到的变量 (${unrepCount})</span>
+        >
+            {!analysis.success ? (
+                <div className="da-workflow-format-error">{analysis.error || '解析失败'}</div>
+            ) : (
+                <>
+                    <div className="da-workflow-format-summary">
+                        <span>
+                            扫描完成：共识别并自动绑定{' '}
+                            <strong>{analysis.replaced.length}</strong> 处模板变量，另有{' '}
+                            <strong>{analysis.unmatched.length}</strong> 项变量未自动匹配。
+                        </span>
+                        <span
+                            className={`da-workflow-status-badge ${
+                                analysis.unmatched.length === 0
+                                    ? 'da-workflow-status-badge--matched'
+                                    : 'da-workflow-status-badge--unmatched'
+                            }`}
+                        >
+                            {analysis.unmatched.length === 0 ? '全部匹配' : '部分未匹配'}
+                        </span>
                     </div>
-                    <div class="da-workflow-var-list">
-            `;
-            for (const u of analysis.unmatched) {
-                html += `
-                    <div class="da-workflow-var-item da-workflow-var-item--unmatched">
-                        <span class="da-macro-tag da-macro-tag--warning">${escapeHtml(u.variable)}</span>
-                        <span class="da-workflow-var-label">${escapeHtml(u.label)}</span>
-                        <span class="da-workflow-var-tip">${escapeHtml(u.tip)}</span>
-                    </div>
-                `;
-            }
-            html += '</div></div>';
-        }
 
-        message.innerHTML = html;
-    }
+                    {analysis.replaced.length > 0 && (
+                        <div className="da-workflow-format-section">
+                            <div className="da-workflow-format-section-title da-workflow-format-section-title--success">
+                                <span>已成功自动匹配替换 ({analysis.replaced.length})</span>
+                            </div>
+                            <div className="da-workflow-var-list">
+                                {analysis.replaced.map((r, idx) => (
+                                    <div
+                                        key={`${r.nodeId}_${r.field}_${idx}`}
+                                        className="da-workflow-var-item da-workflow-var-item--matched"
+                                    >
+                                        <span className="da-macro-tag is-valid">
+                                            {r.variable}
+                                        </span>
+                                        <span className="da-workflow-var-target">
+                                            ➔ 节点 #{r.nodeId} (
+                                            <code>
+                                                {r.classType}.{r.field}
+                                            </code>
+                                            )
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
-    const actions = document.createElement('div');
-    actions.className = 'da-dialog-actions';
-
-    const disposeModal = () => {
-        backdrop.remove();
-    };
-
-    const cancelBtn = document.createElement('button');
-    cancelBtn.className = 'da-btn da-btn--secondary da-btn--sm';
-    cancelBtn.textContent = '取消';
-    cancelBtn.onclick = disposeModal;
-    actions.appendChild(cancelBtn);
-
-    if (onOpenBlueprint) {
-        const blueprintBtn = document.createElement('button');
-        blueprintBtn.type = 'button';
-        blueprintBtn.className = 'da-btn da-btn--secondary da-btn--sm';
-        blueprintBtn.textContent = '打开蓝图手动配置';
-        blueprintBtn.onclick = () => {
-            disposeModal();
-            onOpenBlueprint(rawJson);
-        };
-        actions.appendChild(blueprintBtn);
-    }
-
-    const applyBtn = document.createElement('button');
-    applyBtn.className = 'da-btn da-btn--primary da-btn--sm';
-    applyBtn.textContent = '应用变量替换';
-    applyBtn.disabled = !analysis.success;
-    applyBtn.onclick = () => {
-        onApply(analysis.formattedJson);
-        disposeModal();
-    };
-    actions.appendChild(applyBtn);
-
-    modal.appendChild(title);
-    modal.appendChild(message);
-    modal.appendChild(actions);
-    backdrop.appendChild(modal);
-
-    backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) disposeModal();
-    });
-
-    document.body.appendChild(backdrop);
-
-    return { dispose: disposeModal };
+                    {analysis.unmatched.length > 0 && (
+                        <div className="da-workflow-format-section">
+                            <div className="da-workflow-format-section-title da-workflow-format-section-title--warning">
+                                <span>未自动匹配到的变量 ({analysis.unmatched.length})</span>
+                            </div>
+                            <div className="da-workflow-var-list">
+                                {analysis.unmatched.map((u, idx) => (
+                                    <div
+                                        key={`${u.variable}_${idx}`}
+                                        className="da-workflow-var-item da-workflow-var-item--unmatched"
+                                    >
+                                        <span className="da-macro-tag da-macro-tag--warning">
+                                            {u.variable}
+                                        </span>
+                                        <span className="da-workflow-var-label">{u.label}</span>
+                                        <span className="da-workflow-var-tip">{u.tip}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </>
+            )}
+        </ModalShell>
+    ));
 }
 
 function resolveWorkflowSelection(
@@ -262,6 +261,14 @@ export function WorkflowCard(props: WorkflowCardProps): VNode {
     );
     const propsRef = useRef(props);
     propsRef.current = props;
+    const formatPortalRef = useRef<{ dispose: () => void } | null>(null);
+
+    useEffect(() => {
+        return () => {
+            formatPortalRef.current?.dispose();
+            formatPortalRef.current = null;
+        };
+    }, []);
 
     // 独立运行模式下，预设列表或激活 ID 变化时同步（直接更新 ref 避免渲染期间调用 setState）
     const nextSyncSig = JSON.stringify({
@@ -450,13 +457,20 @@ export function WorkflowCard(props: WorkflowCardProps): VNode {
                         variant="secondary"
                         size="sm"
                         onClick={() => {
-                            openWorkflowFormatModal(
+                            formatPortalRef.current?.dispose();
+                            const portalHandle = openWorkflowFormatModal(
                                 currentJson,
                                 (formatted) => commitJson(formatted),
                                 props.onOpenBlueprint
                                     ? (json) => props.onOpenBlueprint?.(json, resolvedActiveId)
-                                    : undefined
+                                    : undefined,
+                                () => {
+                                    if (formatPortalRef.current === portalHandle) {
+                                        formatPortalRef.current = null;
+                                    }
+                                }
                             );
+                            formatPortalRef.current = portalHandle;
                         }}
                     />
                     <ButtonControl

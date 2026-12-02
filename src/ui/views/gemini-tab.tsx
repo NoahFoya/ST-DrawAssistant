@@ -11,30 +11,28 @@ import {
     type FieldSchema,
     PromptPollingPanelView,
 } from '../framework';
-import { PresetToolbar } from '../composite';
+import {
+    PresetToolbar,
+    GEMINI_IMAGE_CONFIG_FIELDS,
+    createCloudModelFields,
+    resolveDrawingDraftPatch,
+    resolveEffectiveCloudModel,
+} from '../composite';
 import { ProviderTabState, CustomBodyJsonController } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
     GEMINI_API_BASE,
-    GEMINI_ASPECT_RATIO_OPTIONS,
-    GEMINI_DEFAULT_ASPECT_RATIO,
     GEMINI_MODEL_OPTIONS,
     GEMINI_OFFICIAL_SERVICE_ID,
-    buildGeminiImageSizeOptions,
     getProviderServiceProfileRules,
     getProviderServiceProfiles,
-    reconcileGeminiImageSizeForModel,
-    resolveGeminiEffectiveImageSize,
-    resolveGeminiModelCapabilities,
 } from '../../domain';
 
 const GEMINI_PROVIDER_PRESETS: ProviderPreset[] = [...getProviderServiceProfiles('gemini')];
 
-const ASPECT_RATIO_OPTIONS = GEMINI_ASPECT_RATIO_OPTIONS;
-
 function getEffectiveModel(draft: DrawingPresetData): string {
-    return (draft.customModel && draft.customModel.trim()) || draft.baseModel || 'gemini-2.5-flash-image';
+    return resolveEffectiveCloudModel(draft, 'gemini-2.5-flash-image');
 }
 
 export function GeminiTab(props: {
@@ -79,7 +77,11 @@ export function GeminiTab(props: {
                     model={draft}
                     dirtyFields={dirtyFields}
                     invalidFields={invalidFields}
-                    onFieldChange={(key, val) => presetController.updateDraft(key, val)}
+                    onFieldChange={(key, val) =>
+                        presetController.patchDraft(
+                            resolveDrawingDraftPatch('gemini', draft, { [key]: val })
+                        )
+                    }
                 />
 
                 <PromptPollingPanelView vm={vm} />
@@ -149,84 +151,15 @@ export function createGeminiTabView() {
 
     customBodyJson = new CustomBodyJsonController(vm.presetController);
 
-    const syncImageSizeForModel = () => {
-        const latest = vm.presetController.draftConfig.value;
-        const patch = reconcileGeminiImageSizeForModel(getEffectiveModel(latest), latest.imageSize);
-        if (patch) {
-            vm.presetController.updateDraft('imageSize', patch.imageSize);
-        }
-    };
+    const modelFields = createCloudModelFields({
+        defaultBaseModel: 'gemini-2.5-flash-image',
+        getModelOptions: () => vm.effectiveModelOptions.value,
+        customModelPlaceholder: '可选填写模型 ID（如 gemini-3.1-flash-image-preview）',
+        customModelTooltip: '若填写，将覆盖上方下拉选择并直接使用该模型名称发起请求。',
+        getPromptPresetOptions: () => vm.promptPresetOptions.value,
+    });
 
-    const modelFields: FieldSchema<DrawingPresetData>[] = [
-        {
-            key: 'baseModel',
-            label: '生图模型',
-            type: 'select',
-            options: () => vm.effectiveModelOptions.value,
-            transform: {
-                toView: (v) => (v as string) || 'gemini-2.5-flash-image',
-                fromView: (v) => String(v),
-            },
-            onAfterChange: syncImageSizeForModel,
-        },
-        {
-            key: 'customModel',
-            label: '自定义模型标识',
-            type: 'text',
-            placeholder: '可选填写模型 ID（如 gemini-3.1-flash-image-preview）',
-            tooltip: '若填写，将覆盖上方下拉选择并直接使用该模型名称发起请求。',
-            transform: {
-                toView: (v) => (v as string) || '',
-                fromView: (v) => String(v || '').trim(),
-            },
-            onAfterChange: syncImageSizeForModel,
-        },
-        {
-            key: 'promptPresetId',
-            label: '提示词预设',
-            type: 'select',
-            tooltip:
-                '出图时自动附加在画面描述前后的画风与构图补充预设（也支持多预设随机轮询）。如果希望完全按剧情指令或原句出图，选「未选择提示词预设」留空即可。',
-            options: () => vm.promptPresetOptions.value,
-            invalidTooltip: (m) => `关联的提示词预设不存在或已失效 (ID: ${m.promptPresetId || ''})`,
-        },
-    ];
-
-    const imageConfigFields: FieldSchema<DrawingPresetData>[] = [
-        {
-            key: 'aspectRatio',
-            label: '画幅比例',
-            type: 'select',
-            options: ASPECT_RATIO_OPTIONS,
-            tooltip:
-                'Gemini 原生 imageConfig.aspectRatio 参数；选择「自动」时由模型或参考图自行决定构图比例。',
-            transform: {
-                toView: (v) => (v as string) || GEMINI_DEFAULT_ASPECT_RATIO,
-                fromView: (v) => String(v),
-            },
-        },
-        {
-            key: 'imageSize',
-            label: '分辨率档位',
-            type: 'segmented',
-            options: (m) => {
-                const capabilities = resolveGeminiModelCapabilities(getEffectiveModel(m));
-                return buildGeminiImageSizeOptions(capabilities);
-            },
-            tooltip:
-                '仅部分高阶模型支持该参数（gemini-3.1-flash-image-preview 支持 512px/1K/2K/4K；gemini-3-pro-image-preview 支持 1K/2K/4K）；选用「自动」时不显式传递档位，交由模型默认决定；2.5 Flash Image 自动隐藏。',
-            visibleWhen: (m) =>
-                resolveGeminiModelCapabilities(getEffectiveModel(m)).supportsImageSize,
-            transform: {
-                toView: (v, m) =>
-                    resolveGeminiEffectiveImageSize(
-                        v,
-                        resolveGeminiModelCapabilities(getEffectiveModel(m))
-                    ),
-                fromView: (v) => String(v || ''),
-            },
-        },
-    ];
+    const imageConfigFields = GEMINI_IMAGE_CONFIG_FIELDS;
 
     return createProviderTabView({
         id: 'gemini',

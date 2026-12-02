@@ -6,7 +6,8 @@
  * 封装为无状态/受控 Preact 函数组件，保持 .da-* 样式类名与原生交互事件一致。
  */
 
-import { render, type ComponentChildren } from 'preact';
+import './preact-adapter';
+import { render, type ComponentChildren, type Ref } from 'preact';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'preact/hooks';
 import type {
     BadgeVariant,
@@ -226,6 +227,8 @@ export interface SelectControlProps {
     invalid?: boolean;
     tooltip?: string;
     className?: string;
+    /** 附加在内部原生 <select> 元素上的类名 */
+    selectClassName?: string;
     onChange?: (value: string) => boolean | void | Promise<boolean | void>;
 }
 
@@ -259,7 +262,7 @@ export function SelectControl(props: SelectControlProps) {
         .filter(Boolean)
         .join(' ');
 
-    const selectClasses = ['da-select', props.invalid ? 'is-invalid' : '']
+    const selectClasses = ['da-select', props.invalid ? 'is-invalid' : '', props.selectClassName || '']
         .filter(Boolean)
         .join(' ');
 
@@ -502,7 +505,15 @@ export interface TextInputControlProps {
     prefixIcon?: string;
     dirty?: boolean;
     invalid?: boolean;
+    ariaInvalid?: boolean;
+    tooltip?: string;
     className?: string;
+    /** 附加在内部原生 <input> 元素上的类名 */
+    inputClassName?: string;
+    /** 原生 <input> 节点引用 */
+    inputRef?: Ref<HTMLInputElement>;
+    /** 附加至原生 <input> 的 data-input-field-key 属性 */
+    dataInputFieldKey?: string;
     onChange?: (value: string) => void;
 }
 
@@ -574,12 +585,18 @@ export function TextInputControl(props: TextInputControlProps) {
                 />
             )}
             <input
+                ref={props.inputRef}
                 type={inputType as 'text'}
-                className={`da-input${props.invalid ? ' is-invalid' : ''}`}
+                className={['da-input', props.invalid ? 'is-invalid' : '', props.inputClassName || '']
+                    .filter(Boolean)
+                    .join(' ')}
                 value={displayVal}
                 placeholder={props.placeholder}
                 readOnly={props.readonly}
                 disabled={props.disabled}
+                title={props.tooltip}
+                aria-invalid={props.invalid || props.ariaInvalid ? 'true' : undefined}
+                data-input-field-key={props.dataInputFieldKey}
                 onInput={(e) => {
                     triggerChange((e.currentTarget as HTMLInputElement).value);
                 }}
@@ -636,14 +653,20 @@ export function TextInputControl(props: TextInputControlProps) {
 // 8. 多行文本域组件 (TextareaControl)
 
 export interface TextareaControlProps {
+    id?: string;
     value: string;
     placeholder?: string;
     rows?: number;
     disabled?: boolean;
     dirty?: boolean;
     invalid?: boolean;
+    ariaInvalid?: boolean;
     monospace?: boolean;
+    tooltip?: string;
     className?: string;
+    ariaLabel?: string;
+    dataPartKey?: string;
+    dataInputFieldKey?: string;
     onChange?: (value: string) => void;
     onBlur?: (value: string) => void;
 }
@@ -661,11 +684,17 @@ export function TextareaControl(props: TextareaControlProps) {
 
     return (
         <textarea
+            id={props.id}
             className={classes}
             rows={props.rows ?? 3}
             value={props.value ?? ''}
             placeholder={props.placeholder}
             disabled={props.disabled}
+            title={props.tooltip}
+            aria-label={props.ariaLabel}
+            aria-invalid={props.invalid || props.ariaInvalid ? 'true' : undefined}
+            data-part-key={props.dataPartKey}
+            data-input-field-key={props.dataInputFieldKey}
             onInput={(e) => {
                 props.onChange?.((e.currentTarget as HTMLTextAreaElement).value);
             }}
@@ -797,6 +826,9 @@ export interface ButtonControlProps {
     loading?: boolean;
     loadingText?: string;
     tooltip?: string;
+    ariaLabel?: string;
+    ariaHaspopup?: 'menu' | 'listbox' | 'dialog' | 'true' | 'false';
+    ariaExpanded?: boolean;
     className?: string;
     onClick?: (event: MouseEvent) => void | Promise<void>;
 }
@@ -869,6 +901,15 @@ export function ButtonControl(props: ButtonControlProps) {
             type="button"
             className={classes}
             title={props.tooltip}
+            aria-label={props.ariaLabel || props.label || props.tooltip}
+            aria-haspopup={props.ariaHaspopup}
+            aria-expanded={
+                props.ariaExpanded !== undefined
+                    ? props.ariaExpanded
+                        ? 'true'
+                        : 'false'
+                    : undefined
+            }
             disabled={isDisabled}
             onClick={handleClick}
         >
@@ -1319,5 +1360,71 @@ export function SearchableSelectControl(props: SearchableSelectControlProps) {
                 />
             </div>
         </div>
+    );
+}
+
+// 13. 主题化复选框组件 (CheckboxControl)
+
+export interface CheckboxControlProps {
+    checked: boolean;
+    /** 文本标签（传入后渲染外层 label 热区包装） */
+    label?: string;
+    disabled?: boolean;
+    /** 外层容器（有 label/children 时为 label，否则为 input）附加类名 */
+    className?: string;
+    /** 原生 checkbox 元素附加类名 */
+    inputClassName?: string;
+    title?: string;
+    ariaLabel?: string;
+    onClick?: (event: MouseEvent) => void;
+    onChange?: (checked: boolean, event: Event) => void;
+    /** 自定义文本/元素标签内容 */
+    children?: ComponentChildren;
+}
+
+export function CheckboxControl(props: CheckboxControlProps) {
+    const hasLabelContent =
+        (props.label !== undefined && props.label !== '') || props.children !== undefined;
+
+    const inputClasses = [
+        'da-checkbox',
+        props.inputClassName || '',
+        !hasLabelContent ? props.className || '' : '',
+    ]
+        .filter(Boolean)
+        .join(' ');
+
+    const checkboxEl = (
+        <input
+            type="checkbox"
+            className={inputClasses}
+            checked={props.checked}
+            disabled={props.disabled}
+            title={!hasLabelContent ? props.title : undefined}
+            aria-label={props.ariaLabel || props.label}
+            onClick={!hasLabelContent ? props.onClick : undefined}
+            onChange={(e) => {
+                props.onChange?.((e.currentTarget as HTMLInputElement).checked, e);
+            }}
+        />
+    );
+
+    if (!hasLabelContent) {
+        return checkboxEl;
+    }
+
+    const labelClasses = [
+        'da-checkbox-label',
+        props.disabled ? 'is-disabled' : '',
+        props.className || '',
+    ]
+        .filter(Boolean)
+        .join(' ');
+
+    return (
+        <label className={labelClasses} title={props.title} onClick={props.onClick}>
+            {checkboxEl}
+            {props.children ?? <span>{props.label}</span>}
+        </label>
     );
 }

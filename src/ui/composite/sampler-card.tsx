@@ -23,6 +23,7 @@ import {
 import {
     type RangeConfigItem,
     type SamplerRangeConfig,
+    buildSelectOptionsWithCurrent,
     DEFAULT_OFFLINE_SAMPLERS,
     DEFAULT_OFFLINE_SCHEDULERS,
     SD_RANGE_CONFIG,
@@ -104,17 +105,6 @@ export interface SamplerCardProps {
     onChange?: (data: SamplerCardData) => void;
 }
 
-function mergeOptionWithCurrent(
-    base: ReadonlyArray<{ value: string; label: string }>,
-    current: string
-): Array<{ value: string; label: string }> {
-    const list = [...base];
-    if (current && !list.some((opt) => opt.value === current)) {
-        list.unshift({ value: current, label: current });
-    }
-    return list;
-}
-
 export function SamplerCard(props: SamplerCardProps): VNode {
     const rangeConfig = props.rangeConfig ?? SD_RANGE_CONFIG;
     const stepsCfg = rangeConfig.steps ?? { min: 1, max: 100, step: 1, defaultValue: 25 };
@@ -193,11 +183,11 @@ export function SamplerCard(props: SamplerCardProps): VNode {
     const displaySteps = props.lockedSteps ?? localData.steps;
 
     const samplerOptions = useMemo(
-        () => mergeOptionWithCurrent(baseSamplers, displaySamplerName),
+        () => buildSelectOptionsWithCurrent(baseSamplers, displaySamplerName),
         [baseSamplers, displaySamplerName]
     );
     const schedulerOptions = useMemo(
-        () => mergeOptionWithCurrent(baseSchedulers, localData.scheduler ?? 'normal'),
+        () => buildSelectOptionsWithCurrent(baseSchedulers, localData.scheduler ?? 'normal'),
         [baseSchedulers, localData.scheduler]
     );
 

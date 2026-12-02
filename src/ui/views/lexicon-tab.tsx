@@ -20,6 +20,8 @@ import {
     SwitchControl,
     ButtonControl,
     SegmentedControlView,
+    TextInputControl,
+    TextareaControl,
     type StatefulSettingsView,
 } from '../framework';
 import type { LocalLexiconStorage } from '../../store/local-lexicon-storage';
@@ -652,17 +654,15 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                 {/* 1. 批量导入抽屉 */}
                 {state.showBatchBox.value && (
                     <div className="da-lexicon-batch-box">
-                        <textarea
-                            className="da-textarea da-lexicon-batch-textarea"
+                        <TextareaControl
+                            className="da-lexicon-batch-textarea"
                             rows={5}
                             value={state.batchPasteText.value}
                             placeholder={
                                 '每行一条 (支持 tag,中文 或 - tag（中文）)，例如:\n- cowboy_shot（七分身/美式镜头）\nover_the_shoulder, 过肩视角\ndutch_angle'
                             }
-                            onInput={(e) => {
-                                state.batchPasteText.value = (
-                                    e.currentTarget as HTMLTextAreaElement
-                                ).value;
+                            onChange={(val) => {
+                                state.batchPasteText.value = val;
                             }}
                         />
                         <div className="da-extra-fields-toolbar">
@@ -682,29 +682,15 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                 {/* 2. 搜索过滤栏 */}
                 {allWords.length > 0 && (
                     <div className="da-lexicon-filter-bar">
-                        <input
-                            type="text"
-                            className="da-input da-lexicon-custom-search-input"
+                        <TextInputControl
                             value={state.customSearchQuery.value}
+                            clearable
+                            inputClassName="da-lexicon-custom-search-input"
                             placeholder="搜索自定义英文 Tag 或中文释义..."
-                            onInput={(e) => {
-                                state.customSearchQuery.value = (
-                                    e.currentTarget as HTMLInputElement
-                                ).value;
+                            onChange={(val) => {
+                                state.customSearchQuery.value = val;
                             }}
                         />
-                        {state.customSearchQuery.value && (
-                            <button
-                                type="button"
-                                className="da-lexicon-search-clear-btn"
-                                title="清除搜索"
-                                onClick={() => {
-                                    state.customSearchQuery.value = '';
-                                }}
-                            >
-                                ✕
-                            </button>
-                        )}
                     </div>
                 )}
 

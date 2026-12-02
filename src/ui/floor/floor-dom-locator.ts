@@ -160,7 +160,7 @@ export function ensureCommandSlotElement(
             resolved = existing;
         } else {
             const appended = document.createElement('div');
-            appended.className = 'da-floor-slot da-floor-slot--appended';
+            appended.className = 'da-floor-slot da-floor-slot--appended st-da-root';
             appended.setAttribute('data-instruction-index', String(instructionIndex));
             targetContainer.appendChild(appended);
             resolved = appended;

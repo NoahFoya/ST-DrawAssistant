@@ -196,8 +196,9 @@ export class InpaintModal implements Disposable {
 
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
-        closeBtn.className = 'da-btn da-btn--ghost da-btn--sm';
-        closeBtn.innerHTML = renderIcon('close', 14);
+        closeBtn.className = 'da-modal-close-btn';
+        closeBtn.innerHTML = renderIcon('close', 16);
+        closeBtn.setAttribute('aria-label', '关闭');
         closeBtn.title = '关闭 (Esc)';
         closeBtn.onclick = () => this.handleCancel();
         header.appendChild(closeBtn);

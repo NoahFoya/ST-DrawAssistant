@@ -40,7 +40,7 @@ export class FloorActionButton implements UIComponent {
 
     public constructor(private readonly options: FloorActionButtonOptions) {
         this.element = document.createElement('div');
-        this.element.className = 'da-floor-action-wrapper';
+        this.element.className = 'da-floor-action-wrapper st-da-root';
 
         this.buttonElement = document.createElement('button');
         this.buttonElement.type = 'button';

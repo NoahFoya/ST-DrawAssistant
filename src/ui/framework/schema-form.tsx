@@ -38,6 +38,9 @@ export type SchemaFieldType =
     | 'divider'
     | 'custom';
 
+/** 表单字段行密度：标准设置页行 (`standard`) 或快捷面板紧凑行 (`compact`) */
+export type SchemaFormDensity = 'standard' | 'compact';
+
 /** 自定义字段渲染上下文 */
 export interface FieldRenderContext<TModel extends object> {
     model: TModel;
@@ -57,6 +60,8 @@ export interface FieldSchema<TModel extends object = Record<string, unknown>> {
     type: SchemaFieldType;
     /** 表单行左侧标签文本（type 为 divider 或整行 custom 时可省略） */
     label?: string;
+    /** 紧凑布局（density="compact"）下展示的简短标签，未指定时回退到 label */
+    compactLabel?: string;
     /** 是否显示必填星号 */
     required?: boolean;
     /** 帮助提示说明 (Tooltip) */
@@ -149,6 +154,8 @@ export interface SchemaFieldRendererProps<TModel extends object = Record<string,
     invalid?: boolean;
     dirtyFields?: ReadonlySet<string>;
     invalidFields?: ReadonlySet<string>;
+    /** 字段行密度（默认 standard） */
+    density?: SchemaFormDensity;
     onChange?: (value: unknown) => void;
     onFieldChange?: SchemaFieldChangeHandler<TModel>;
     onChangeFields?: (partial: Partial<TModel>) => void;
@@ -167,6 +174,7 @@ export function SchemaFieldRenderer<TModel extends object = Record<string, unkno
         invalid,
         dirtyFields,
         invalidFields,
+        density = 'standard',
         onChange,
         onFieldChange,
         onChangeFields,
@@ -344,6 +352,26 @@ export function SchemaFieldRenderer<TModel extends object = Record<string, unkno
         return <>{controlNode}</>;
     }
 
+    if (density === 'compact') {
+        if (!isVisible) return null;
+        const compactLabel = schema.compactLabel ?? schema.label ?? schema.key;
+        const compactRowClass = [
+            'da-fqp-row',
+            isDisabled ? 'is-disabled' : '',
+            schema.fieldClassName || '',
+        ]
+            .filter(Boolean)
+            .join(' ');
+        return (
+            <div className={compactRowClass}>
+                <span className="da-fqp-row__label" title={compactLabel}>
+                    {compactLabel}
+                </span>
+                <div className="da-fqp-row__control">{controlNode}</div>
+            </div>
+        );
+    }
+
     return (
         <FormFieldView
             label={schema.label ?? schema.key}
@@ -365,6 +393,7 @@ export interface SchemaCardProps<TModel extends object = Record<string, unknown>
     model: TModel;
     dirtyFields?: ReadonlySet<string>;
     invalidFields?: ReadonlySet<string>;
+    density?: SchemaFormDensity;
     onFieldChange?: SchemaFieldChangeHandler<TModel>;
     onChangeFields?: (partial: Partial<TModel>) => void;
     children?: ComponentChildren;
@@ -381,6 +410,7 @@ export function SchemaCard<TModel extends object = Record<string, unknown>>(
         model,
         dirtyFields,
         invalidFields,
+        density,
         onFieldChange,
         onChangeFields,
         children,
@@ -411,6 +441,7 @@ export function SchemaCard<TModel extends object = Record<string, unknown>>(
                     model={model}
                     dirtyFields={dirtyFields}
                     invalidFields={invalidFields}
+                    density={density}
                     onFieldChange={onFieldChange}
                     onChangeFields={onChangeFields}
                 />
@@ -425,6 +456,7 @@ export interface SchemaFieldsViewProps<TModel extends object = Record<string, un
     model: TModel;
     dirtyFields?: ReadonlySet<string>;
     invalidFields?: ReadonlySet<string>;
+    density?: SchemaFormDensity;
     onFieldChange?: SchemaFieldChangeHandler<TModel>;
     onChangeFields?: (partial: Partial<TModel>) => void;
 }
@@ -440,6 +472,7 @@ export function SchemaFieldsView<TModel extends object = Record<string, unknown>
         model,
         dirtyFields,
         invalidFields,
+        density,
         onFieldChange,
         onChangeFields,
     } = props;
@@ -453,6 +486,7 @@ export function SchemaFieldsView<TModel extends object = Record<string, unknown>
                     model={model}
                     dirtyFields={dirtyFields}
                     invalidFields={invalidFields}
+                    density={density}
                     onFieldChange={onFieldChange}
                     onChangeFields={onChangeFields}
                 />
@@ -466,6 +500,7 @@ export interface SchemaFormProps<TModel extends object = Record<string, unknown>
     model: TModel;
     dirtyFields?: ReadonlySet<string>;
     invalidFields?: ReadonlySet<string>;
+    density?: SchemaFormDensity;
     onFieldChange?: SchemaFieldChangeHandler<TModel>;
     onChangeFields?: (partial: Partial<TModel>) => void;
 }
@@ -485,6 +520,7 @@ export function SchemaForm<TModel extends object = Record<string, unknown>>(
                     model={props.model}
                     dirtyFields={props.dirtyFields}
                     invalidFields={props.invalidFields}
+                    density={props.density}
                     onFieldChange={props.onFieldChange}
                     onChangeFields={props.onChangeFields}
                 />

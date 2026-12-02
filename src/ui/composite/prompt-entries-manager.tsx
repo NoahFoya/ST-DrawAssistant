@@ -20,7 +20,13 @@ import type {
 import { bindDelegatedTagAutocomplete } from './tag-autocomplete';
 import { collectKeywordRegexErrors } from '../../pipeline/material-definitions';
 import { ICONS } from '../components/icons';
-import { SelectControl, SwitchControl } from '../framework/controls';
+import {
+    ButtonControl,
+    SelectControl,
+    SwitchControl,
+    TextInputControl,
+    TextareaControl,
+} from '../framework';
 
 export interface WiPositionOption {
     readonly value: number;
@@ -318,52 +324,45 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                 {/* 2.1 左右开阔分布的条目工具栏 */}
                 <div className="da-wi-toolbar">
                     <div className="da-wi-toolbar__left">
-                        <button
-                            type="button"
-                            className="da-btn da-btn--primary da-wi-btn--add"
-                            title="新增提示词条目"
+                        <ButtonControl
+                            variant="primary"
+                            size="md"
+                            icon={ICONS.plus}
+                            label="新建条目"
+                            tooltip="新增提示词条目"
+                            className="da-wi-btn--add"
                             onClick={handleAddEntry}
-                        >
-                            <span
-                                className="da-wi-btn__icon"
-                                dangerouslySetInnerHTML={{ __html: ICONS.plus }}
-                            />
-                            <span>新建条目</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="da-btn da-btn--secondary da-wi-btn--icon"
-                            title="展开/收起全部条目"
+                        />
+                        <ButtonControl
+                            variant="secondary"
+                            size="md"
+                            icon={ICONS.chevronsUpDown}
+                            tooltip="展开/收起全部条目"
+                            ariaLabel="展开/收起全部条目"
+                            className="da-btn--icon da-wi-btn--icon"
                             onClick={toggleAllExpand}
-                        >
-                            <span dangerouslySetInnerHTML={{ __html: ICONS.chevronsUpDown }} />
-                        </button>
-                        <button
-                            type="button"
-                            className="da-btn da-btn--secondary da-wi-btn--icon"
-                            title="全部开启/全部关闭条目"
+                        />
+                        <ButtonControl
+                            variant="secondary"
+                            size="md"
+                            icon={ICONS.toggleRight}
+                            tooltip="全部开启/全部关闭条目"
+                            ariaLabel="全部开启/全部关闭条目"
+                            className="da-btn--icon da-wi-btn--icon"
                             onClick={toggleAllEnabled}
-                        >
-                            <span dangerouslySetInnerHTML={{ __html: ICONS.toggleRight }} />
-                        </button>
+                        />
                     </div>
 
                     <div className="da-wi-toolbar__right">
-                        <div className="da-wi-search-wrapper">
-                            <span
-                                className="da-wi-search-icon"
-                                dangerouslySetInnerHTML={{ __html: ICONS.search }}
-                            />
-                            <input
-                                type="text"
-                                className="da-wi-search-input"
-                                placeholder="搜索标题或关键词..."
-                                value={searchQuery}
-                                onInput={(e) =>
-                                    setSearchQuery((e.currentTarget as HTMLInputElement).value)
-                                }
-                            />
-                        </div>
+                        <TextInputControl
+                            value={searchQuery}
+                            prefixIcon={ICONS.search}
+                            clearable
+                            placeholder="搜索标题或关键词..."
+                            className="da-wi-search-wrapper"
+                            inputClassName="da-wi-search-input"
+                            onChange={setSearchQuery}
+                        />
                         <SelectControl
                             className="da-wi-filter-select"
                             value={filterMode}
@@ -591,19 +590,23 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
 
                                         {/* 行操作按钮 (矢量 SVG 图标) */}
                                         <div className="da-wi-row-actions">
-                                            <button
-                                                type="button"
-                                                className="da-wi-icon-btn"
-                                                title="复制此条目"
+                                            <ButtonControl
+                                                variant="ghost"
+                                                size="sm"
+                                                icon={ICONS.copy}
+                                                tooltip="复制此条目"
+                                                ariaLabel="复制此条目"
+                                                className="da-btn--icon"
                                                 onClick={() => handleCloneEntry(entry)}
-                                                dangerouslySetInnerHTML={{ __html: ICONS.copy }}
                                             />
-                                            <button
-                                                type="button"
-                                                className="da-wi-icon-btn da-wi-icon-btn--danger"
-                                                title="删除此条目"
+                                            <ButtonControl
+                                                variant="ghost"
+                                                size="sm"
+                                                icon={ICONS.trash}
+                                                tooltip="删除此条目"
+                                                ariaLabel="删除此条目"
+                                                className="da-btn--icon da-btn--danger"
                                                 onClick={() => handleDeleteEntry(entry.id)}
-                                                dangerouslySetInnerHTML={{ __html: ICONS.trash }}
                                             />
                                         </div>
                                     </div>
@@ -615,19 +618,20 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                             <div className="da-wi-drawer__row da-wi-drawer__keywords-block">
                                                 <div className="da-wi-field da-wi-field--main-kw">
                                                     <label className="da-wi-label">主关键词</label>
-                                                    <input
-                                                        type="text"
-                                                        className={`da-wi-drawer-input ${mainKwErrors.length > 0 ? 'is-invalid' : ''}`}
-                                                        placeholder="关键词或 /正则/i（多个用 , 分隔）"
+                                                    <TextInputControl
                                                         value={entry.keywords || ''}
+                                                        placeholder="关键词或 /正则/i（多个用 , 分隔）"
                                                         disabled={isAlwaysMode}
-                                                        title={isAlwaysMode ? alwaysModeHint : undefined}
-                                                        aria-invalid={mainKwErrors.length > 0}
-                                                        onInput={(e) =>
+                                                        invalid={mainKwErrors.length > 0}
+                                                        tooltip={
+                                                            isAlwaysMode
+                                                                ? alwaysModeHint
+                                                                : undefined
+                                                        }
+                                                        inputClassName="da-wi-drawer-input"
+                                                        onChange={(val) =>
                                                             handlePatchEntry(entry.id, {
-                                                                keywords: (
-                                                                    e.currentTarget as HTMLInputElement
-                                                                ).value,
+                                                                keywords: val,
                                                             })
                                                         }
                                                     />
@@ -660,19 +664,20 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
 
                                                 <div className="da-wi-field da-wi-field--filter-kw">
                                                     <label className="da-wi-label">次要关键词 (过滤)</label>
-                                                    <input
-                                                        type="text"
-                                                        className={`da-wi-drawer-input ${filterKwErrors.length > 0 ? 'is-invalid' : ''}`}
-                                                        placeholder="次要关键词或 /正则/i（留空则不限制）"
+                                                    <TextInputControl
                                                         value={entry.secondaryKeywords || ''}
+                                                        placeholder="次要关键词或 /正则/i（留空则不限制）"
                                                         disabled={isAlwaysMode}
-                                                        title={isAlwaysMode ? alwaysModeHint : undefined}
-                                                        aria-invalid={filterKwErrors.length > 0}
-                                                        onInput={(e) =>
+                                                        invalid={filterKwErrors.length > 0}
+                                                        tooltip={
+                                                            isAlwaysMode
+                                                                ? alwaysModeHint
+                                                                : undefined
+                                                        }
+                                                        inputClassName="da-wi-drawer-input"
+                                                        onChange={(val) =>
                                                             handlePatchEntry(entry.id, {
-                                                                secondaryKeywords: (
-                                                                    e.currentTarget as HTMLInputElement
-                                                                ).value,
+                                                                secondaryKeywords: val,
                                                             })
                                                         }
                                                     />
@@ -779,16 +784,14 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                                         </span>
                                                     </div>
                                                 </div>
-                                                <textarea
+                                                <TextareaControl
                                                     className="da-wi-textarea"
                                                     rows={5}
                                                     placeholder="输入提示词正文，支持 Tagcomplete 自动联想、{{出图数量}} / {{生图开始标记}} / {{生图结束标记}} 与酒馆 {{// 注释}}..."
                                                     value={entry.content || ''}
-                                                    onInput={(e) =>
+                                                    onChange={(val) =>
                                                         handlePatchEntry(entry.id, {
-                                                            content: (
-                                                                e.currentTarget as HTMLTextAreaElement
-                                                            ).value,
+                                                            content: val,
                                                         })
                                                     }
                                                 />

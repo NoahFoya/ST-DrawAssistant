@@ -18,12 +18,14 @@ import {
     type FieldSchema,
     PromptPollingPanelView,
 } from '../framework';
-import { DimensionPicker, SamplerCard, PresetToolbar } from '../composite';
 import {
-    SDWEBUI_DEFAULT_SAMPLERS,
-    SDWEBUI_DEFAULT_SCHEDULERS,
-    HIRES_UPSCALER_OPTIONS,
-} from '../../domain';
+    DimensionPicker,
+    SamplerCard,
+    PresetToolbar,
+    SDWEBUI_HIRES_FIELDS,
+    createSDWebUIModelFields,
+} from '../composite';
+import { SDWEBUI_DEFAULT_SAMPLERS, SDWEBUI_DEFAULT_SCHEDULERS } from '../../domain';
 import { ProviderTabState } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 
@@ -176,125 +178,16 @@ export function createSDWebUITabView() {
         },
     });
 
-    const modelFields: FieldSchema<DrawingPresetData>[] = [
-        {
-            key: 'baseModel',
-            label: '主模型',
-            type: 'select',
-            placeholder: '选择主模型文件',
-            options: () => vm.effectiveModelOptions.value,
-            invalidTooltip: (m) => `当前服务端未检测到该主模型 (${m.baseModel || ''})`,
-        },
-        {
-            key: 'vaeName',
-            label: 'VAE 模型',
-            type: 'select',
-            tooltip:
-                '负责将潜空间特征解码为正常色彩与画质。若出图发灰、泛白或色彩失真，通常为未挂载或错配 VAE 所致；若主模型已内置烘焙 VAE，选择 automatic 即可。',
-            options: () => vm.effectiveVaeOptions.value,
-            invalidTooltip: (m) => `当前服务端未检测到该 VAE (${m.vaeName || ''})`,
-            transform: {
-                toView: (v) => (v as string) || 'automatic',
-                fromView: (v) => String(v),
-            },
-        },
-        {
-            key: 'clipSkip',
-            label: 'CLIP 跳过层数 (CLIP Skip)',
-            type: 'number',
-            min: 1,
-            max: 4,
-            step: 1,
-            defaultValue: 2,
-            unit: ' 层',
-            tooltip:
-                'CLIP 文本编码器截断层数。二次元/动漫模型通常在第 2 层（倒数第 2 层）捕获最丰富的特征，推荐设为 2；传统真实系模型或 SDXL 多推荐设为 1。',
-            transform: {
-                toView: (v) => Number(v ?? 2),
-                fromView: (v) => Number(v),
-            },
-        },
-        {
-            key: 'promptPresetId',
-            label: '提示词预设',
-            type: 'select',
-            tooltip:
-                '出图时自动拼接在画面描述前后的正负向画风/质量词预设（也支持切换随机轮询，轮流套用不同画风）。如果想完全由剧情 AI 或手写指令决定画风，选「未选择提示词预设」留空即可。',
-            options: () => vm.promptPresetOptions.value,
-            invalidTooltip: (m) => `关联的提示词预设不存在或已失效 (ID: ${m.promptPresetId || ''})`,
-        },
-    ];
+    const modelFields = createSDWebUIModelFields({
+        getModelOptions: () => vm.effectiveModelOptions.value,
+        getVaeOptions: () => vm.effectiveVaeOptions.value,
+        getPromptPresetOptions: () => vm.promptPresetOptions.value,
+        modelPlaceholder: '选择主模型文件',
+        promptPresetTooltip:
+            '出图时自动拼接在画面描述前后的正负向画风/质量词预设（也支持切换随机轮询，轮流套用不同画风）。如果想完全由剧情 AI 或手写指令决定画风，选「未选择提示词预设」留空即可。',
+    });
 
-    const hiresFields: FieldSchema<DrawingPresetData>[] = [
-        {
-            key: 'enableHires',
-            label: '启用高清修复 (Hires. fix)',
-            type: 'switch',
-        },
-        {
-            key: 'hiresUpscaler',
-            label: '放大算法',
-            type: 'select',
-            options: [...HIRES_UPSCALER_OPTIONS],
-            tooltip:
-                '高清放大算法。Latent 系列通过二次去噪丰富细节（较消耗显存）；R-ESRGAN 系列与 4x-UltraSharp 专注于增强边缘清晰度（显存开销小，动漫风格推荐 R-ESRGAN 4x+ Anime6B）。',
-            disabledWhen: (m) => !m.enableHires,
-            transform: {
-                toView: (v) => (v as string) || 'R-ESRGAN 4x+ Anime6B',
-                fromView: (v) => String(v),
-            },
-        },
-        {
-            key: 'hiresScale',
-            label: '放大倍率',
-            type: 'number',
-            min: 1.0,
-            max: 4.0,
-            step: 0.05,
-            defaultValue: 1.5,
-            precision: 2,
-            unit: 'x',
-            disabledWhen: (m) => !m.enableHires,
-            transform: {
-                toView: (v) => Number(v ?? 1.5),
-                fromView: (v) => Number(v),
-            },
-        },
-        {
-            key: 'hiresSteps',
-            label: '高清修复步数',
-            type: 'number',
-            min: 0,
-            max: 50,
-            step: 1,
-            defaultValue: 15,
-            unit: ' 步',
-            tooltip:
-                '二次重绘去噪步数。设为 0 时直接复用基准采样步数；通常推荐 10~20 步，过高容易产生杂质伪影并拖慢出图速度。',
-            disabledWhen: (m) => !m.enableHires,
-            transform: {
-                toView: (v) => Number(v ?? 15),
-                fromView: (v) => Number(v),
-            },
-        },
-        {
-            key: 'hiresDenoise',
-            label: '重绘幅度',
-            type: 'number',
-            min: 0.0,
-            max: 1.0,
-            step: 0.01,
-            defaultValue: 0.45,
-            precision: 2,
-            tooltip:
-                '放大后的二次去噪幅度。决定放大阶段允许重塑细节的程度：推荐 0.35~0.50；低于 0.3 画面易出现模糊涂抹感；高于 0.6 可能改变原有面部结构或产生多肢体错误。',
-            disabledWhen: (m) => !m.enableHires,
-            transform: {
-                toView: (v) => Number(v ?? 0.45),
-                fromView: (v) => Number(v),
-            },
-        },
-    ];
+    const hiresFields = SDWEBUI_HIRES_FIELDS;
 
     return createProviderTabView({
         id: 'sdwebui',

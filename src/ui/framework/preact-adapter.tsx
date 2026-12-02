@@ -10,7 +10,7 @@
 
 import { render, options, type ComponentChildren } from 'preact';
 import { effect, signal } from '@preact/signals';
-import type { SettingsView, UIComponent } from '../types';
+import type { SettingsView } from '../types';
 
 let effectFlushDepth = 0;
 
@@ -58,80 +58,6 @@ options.debounceRendering = (cb: () => void) => {
     }
     cb();
 };
-
-/**
- * 基于 Preact + Signals 的通用 UI 组件基类。
- */
-export abstract class PreactUIComponent implements UIComponent {
-    public readonly element: HTMLElement;
-    private disposeEffect: (() => void) | null = null;
-    private isDisposed = false;
-    private readonly renderTrigger = signal(0);
-
-    protected constructor(tagName = 'div', className = '') {
-        this.element = document.createElement(tagName);
-        if (className) {
-            this.element.className = className;
-        }
-    }
-
-    /**
-     * 子类实现：返回当前状态的 Preact JSX 节点树。
-     * 在该方法内读取的任何 Signal 均会被自动追踪，并在变更时同步重渲染。
-     */
-    protected abstract renderContent(): ComponentChildren;
-
-    /**
-     * 启动响应式挂载。应在子类构造函数末尾调用。
-     */
-    protected mountPreact(): void {
-        if (this.isDisposed) {
-            return;
-        }
-        if (this.disposeEffect) {
-            this.disposeEffect();
-            this.disposeEffect = null;
-        }
-        const Root = () => {
-            void this.renderTrigger.value;
-            return <>{this.renderContent()}</>;
-        };
-        this.disposeEffect = effect(() => {
-            void this.renderTrigger.value;
-            render(<Root />, this.element);
-        });
-    }
-
-    /**
-     * 手动请求同步重渲染（当非 Signal 局部状态变化时可调用）。
-     */
-    protected requestUpdate(): void {
-        if (!this.isDisposed) {
-            this.renderTrigger.value++;
-        }
-    }
-
-    /**
-     * 子类可选覆盖：在组件销毁时执行额外的清理逻辑。
-     */
-    protected onDispose(): void {
-        // 默认无额外清理
-    }
-
-    public dispose(): void {
-        if (this.isDisposed) {
-            return;
-        }
-        this.isDisposed = true;
-        if (this.disposeEffect) {
-            this.disposeEffect();
-            this.disposeEffect = null;
-        }
-        this.onDispose();
-        render(null, this.element);
-        this.element.remove();
-    }
-}
 
 export interface FunctionalSettingsViewOptions<TState = unknown> {
     id: string;

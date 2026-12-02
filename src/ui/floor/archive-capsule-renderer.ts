@@ -208,7 +208,7 @@ export function renderArchiveCapsules(params: {
     }
 
     const badgeBar = document.createElement('div');
-    badgeBar.className = 'da-floor-archive-badges';
+    badgeBar.className = 'da-floor-archive-badges st-da-root';
 
     for (const arch of archives) {
         const firstAlias = splitKeywordTokens(arch.aliases)[0] || '';

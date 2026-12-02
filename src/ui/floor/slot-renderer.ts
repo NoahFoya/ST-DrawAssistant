@@ -194,7 +194,7 @@ export class FloorSlotRenderer {
         }
 
         const skeleton = document.createElement('div');
-        skeleton.className = 'da-floor-image-skeleton';
+        skeleton.className = 'da-floor-image-skeleton st-da-root';
         skeleton.setAttribute('data-slot-skeleton', containerKey);
 
         const iconSpan = document.createElement('span');
@@ -540,7 +540,7 @@ export class FloorSlotRenderer {
         this.activeSlotStates.set(containerKey, slotState);
 
         const imageContainer = document.createElement('div');
-        imageContainer.className = 'da-floor-image-container';
+        imageContainer.className = 'da-floor-image-container st-da-root';
 
         const imageBox = document.createElement('div');
         imageBox.className = 'da-floor-image-box';

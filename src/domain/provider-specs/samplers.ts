@@ -118,3 +118,29 @@ export const NOVELAI_RANGE_CONFIG: SamplerRangeConfig = {
     steps: { min: 1, max: 50, step: 1, defaultValue: 28 },
     cfgScale: { min: 0.0, max: 10.0, step: 0.1, defaultValue: 5.0 },
 };
+
+/**
+ * 构建确保包含当前已选值的下拉选项列表（自动去重并可选插入空占位项）。
+ */
+export function buildSelectOptionsWithCurrent(
+    baseOptions: ReadonlyArray<{ label: string; value: string }>,
+    currentVal: string | undefined,
+    emptyPlaceholder?: string
+): Array<{ label: string; value: string }> {
+    const list: Array<{ label: string; value: string }> = [];
+    if (emptyPlaceholder !== undefined) {
+        list.push({ label: emptyPlaceholder, value: '' });
+    }
+    const seen = new Set<string>(list.map((o) => o.value));
+    for (const opt of baseOptions) {
+        if (!seen.has(opt.value)) {
+            seen.add(opt.value);
+            list.push({ label: opt.label, value: opt.value });
+        }
+    }
+    const trimmed = (currentVal || '').trim();
+    if (trimmed && !seen.has(trimmed)) {
+        list.unshift({ label: trimmed, value: trimmed });
+    }
+    return list;
+}

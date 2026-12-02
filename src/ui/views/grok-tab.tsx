@@ -11,18 +11,19 @@ import {
     type FieldSchema,
     PromptPollingPanelView,
 } from '../framework';
-import { PresetToolbar } from '../composite';
+import {
+    PresetToolbar,
+    GROK_IMAGE_CONFIG_FIELDS,
+    createCloudModelFields,
+    resolveEffectiveCloudModel,
+} from '../composite';
 import { ProviderTabState, CustomBodyJsonController } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
     GROK_API_BASE,
-    GROK_ASPECT_RATIO_OPTIONS,
-    GROK_DEFAULT_ASPECT_RATIO,
-    GROK_DEFAULT_RESOLUTION,
     GROK_MODEL_OPTIONS,
     GROK_OFFICIAL_SERVICE_ID,
-    GROK_RESOLUTION_OPTIONS,
     getProviderServiceProfileRules,
     getProviderServiceProfiles,
     resolveGrokModelCapabilities,
@@ -30,12 +31,8 @@ import {
 
 const GROK_PROVIDER_PRESETS: ProviderPreset[] = [...getProviderServiceProfiles('grok')];
 
-const ASPECT_RATIO_OPTIONS = GROK_ASPECT_RATIO_OPTIONS;
-
-const RESOLUTION_OPTIONS = GROK_RESOLUTION_OPTIONS;
-
 function getEffectiveModel(draft: DrawingPresetData): string {
-    return (draft.customModel && draft.customModel.trim()) || draft.baseModel || 'grok-imagine-image';
+    return resolveEffectiveCloudModel(draft, 'grok-imagine-image');
 }
 
 export function GrokTab(props: {
@@ -160,68 +157,15 @@ export function createGrokTabView() {
 
     customBodyJson = new CustomBodyJsonController(vm.presetController);
 
-    const modelFields: FieldSchema<DrawingPresetData>[] = [
-        {
-            key: 'baseModel',
-            label: '生图模型',
-            type: 'select',
-            options: () => vm.effectiveModelOptions.value,
-            transform: {
-                toView: (v) => (v as string) || 'grok-imagine-image',
-                fromView: (v) => String(v),
-            },
-        },
-        {
-            key: 'customModel',
-            label: '自定义模型标识',
-            type: 'text',
-            placeholder: '可选填写模型 ID（如 grok-imagine-image-pro）',
-            tooltip: '若填写，将覆盖上方下拉选择并直接使用该模型名称发起请求。',
-            transform: {
-                toView: (v) => (v as string) || '',
-                fromView: (v) => String(v || '').trim(),
-            },
-        },
-        {
-            key: 'promptPresetId',
-            label: '提示词预设',
-            type: 'select',
-            tooltip:
-                '出图时自动附加在画面描述前后的画风与构图补充预设（也支持多预设随机轮询）。如果希望完全按剧情指令或原句出图，选「未选择提示词预设」留空即可。',
-            options: () => vm.promptPresetOptions.value,
-            invalidTooltip: (m) => `关联的提示词预设不存在或已失效 (ID: ${m.promptPresetId || ''})`,
-        },
-    ];
+    const modelFields = createCloudModelFields({
+        defaultBaseModel: 'grok-imagine-image',
+        getModelOptions: () => vm.effectiveModelOptions.value,
+        customModelPlaceholder: '可选填写模型 ID（如 grok-imagine-image-pro）',
+        customModelTooltip: '若填写，将覆盖上方下拉选择并直接使用该模型名称发起请求。',
+        getPromptPresetOptions: () => vm.promptPresetOptions.value,
+    });
 
-    const imageConfigFields: FieldSchema<DrawingPresetData>[] = [
-        {
-            key: 'aspectRatio',
-            label: '画幅比例',
-            type: 'select',
-            options: ASPECT_RATIO_OPTIONS,
-            tooltip:
-                'xAI Grok Imagine 原生 aspect_ratio 参数（选择「自动」时由模型决定构图）。旧版 grok-2-image 不支持该参数。',
-            visibleWhen: (m) =>
-                resolveGrokModelCapabilities(getEffectiveModel(m)).supportsAspectRatio,
-            transform: {
-                toView: (v) => (v as string) || GROK_DEFAULT_ASPECT_RATIO,
-                fromView: (v) => String(v),
-            },
-        },
-        {
-            key: 'resolution',
-            label: '分辨率档位',
-            type: 'segmented',
-            options: RESOLUTION_OPTIONS,
-            tooltip: 'Grok Imagine 支持 1K 与 2K 分辨率档位输出。',
-            visibleWhen: (m) =>
-                resolveGrokModelCapabilities(getEffectiveModel(m)).supportsResolution,
-            transform: {
-                toView: (v) => (v as string) || GROK_DEFAULT_RESOLUTION,
-                fromView: (v) => String(v),
-            },
-        },
-    ];
+    const imageConfigFields = GROK_IMAGE_CONFIG_FIELDS;
 
     return createProviderTabView({
         id: 'grok',

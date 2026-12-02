@@ -16,6 +16,7 @@ import {
     BadgeView,
     ButtonControl,
     CardView,
+    CheckboxControl,
     createPreactSettingsView,
     SegmentedControlView,
     SelectControl,
@@ -61,16 +62,14 @@ function PresetOverviewRow(props: {
         <div
             className={`da-presets-row${entry.isActive ? ' is-active' : ''}${checked ? ' is-selected' : ''}`}
         >
-            <label className="da-presets-row__check" title="勾选以批量导出或删除">
-                <input
-                    type="checkbox"
-                    className="da-checkbox"
+            <div className="da-presets-row__check" title="勾选以批量导出或删除">
+                <CheckboxControl
                     checked={checked}
                     disabled={disabled}
-                    aria-label={`选择预设 ${entry.name}`}
-                    onChange={props.onToggleCheck}
+                    ariaLabel={`选择预设 ${entry.name}`}
+                    onChange={() => props.onToggleCheck()}
                 />
-            </label>
+            </div>
 
             <div className="da-presets-row__main">
                 <div className="da-presets-row__title-line">
@@ -120,19 +119,20 @@ function PresetOverviewRow(props: {
                     disabled={disabled}
                     onClick={props.onNavigateEdit}
                 />
-                <button
-                    type="button"
-                    className={`da-btn da-btn--ghost da-btn--sm da-btn--icon da-presets-more-btn${menuOpen ? ' is-open' : ''}`}
-                    title="更多操作（重命名 / 复制 / 导出 / 删除）"
-                    aria-label={`更多操作: ${entry.name}`}
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen ? 'true' : 'false'}
+                <ButtonControl
+                    variant="ghost"
+                    size="sm"
+                    icon={ICONS.more}
+                    tooltip="更多操作（重命名 / 复制 / 导出 / 删除）"
+                    ariaLabel={`更多操作: ${entry.name}`}
+                    ariaHaspopup="menu"
+                    ariaExpanded={menuOpen}
                     disabled={disabled}
+                    className={`da-btn--icon da-presets-more-btn${menuOpen ? ' is-open' : ''}`}
                     onClick={(e) => {
                         e.stopPropagation();
                         props.onOpenMore(e.currentTarget as HTMLButtonElement);
                     }}
-                    dangerouslySetInnerHTML={{ __html: ICONS.more }}
                 />
             </div>
         </div>

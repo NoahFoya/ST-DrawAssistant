@@ -16,7 +16,13 @@ import {
     type FieldSchema,
     PromptPollingPanelView,
 } from '../framework';
-import { DimensionPicker, SamplerCard, PresetToolbar } from '../composite';
+import {
+    DimensionPicker,
+    SamplerCard,
+    PresetToolbar,
+    createComfyModelFields,
+    createComfyWorkflowFields,
+} from '../composite';
 import { COMFY_DEFAULT_SAMPLERS, COMFY_DEFAULT_SCHEDULERS } from '../../domain';
 import { ProviderTabState } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
@@ -172,67 +178,21 @@ export function createComfyUITabView() {
         },
     });
 
-    const workflowFields: FieldSchema<DrawingPresetData>[] = [
-        {
-            key: 'txt2imgWorkflowId',
-            label: '文生图工作流 (txt2img)',
-            type: 'select',
-            placeholder: '选择文生图工作流',
-            tooltip:
-                '选择 API 格式的出图工作流：单文件底模选「Checkpoint」，分立底模（如 Flux / Qwen / MOSS）选「UNet」，两者均自动串联内置 LoraLoader 注入所选 LoRA。',
-            options: () => vm.txt2imgWorkflowOptions.value,
-            invalidTooltip: (m) => `关联的文生图工作流不存在或已失效 (ID: ${m.txt2imgWorkflowId || ''})`,
-        },
-        {
-            key: 'inpaintPresetId',
-            label: '局部重绘工作流 (Inpaint)',
-            type: 'select',
-            tooltip:
-                '画板局部重绘专用，需选用包含底图与蒙版输入节点的工作流。',
-            options: () => vm.inpaintPresetOptions.value,
-            invalidTooltip: (m) => `关联的局部重绘工作流不存在或已失效 (ID: ${m.inpaintPresetId || ''})`,
-        },
-        {
-            key: 'promptPresetId',
-            label: '提示词预设',
-            type: 'select',
-            tooltip:
-                '出图时自动拼接在画面描述前后的正负向画风/质量词预设（也支持切换随机轮询，轮流套用不同画风）。如果想完全由剧情 AI 或手写指令决定画风，选「未选择提示词预设」留空即可。',
-            options: () => vm.promptPresetOptions.value,
-            invalidTooltip: (m) => `关联的提示词预设不存在或已失效 (ID: ${m.promptPresetId || ''})`,
-        },
-    ];
+    const workflowFields = createComfyWorkflowFields({
+        getTxt2ImgOptions: () => vm.txt2imgWorkflowOptions.value,
+        getInpaintOptions: () => vm.inpaintPresetOptions.value,
+        getPromptPresetOptions: () => vm.promptPresetOptions.value,
+        txt2imgPlaceholder: '选择文生图工作流',
+        promptPresetTooltip:
+            '出图时自动拼接在画面描述前后的正负向画风/质量词预设（也支持切换随机轮询，轮流套用不同画风）。如果想完全由剧情 AI 或手写指令决定画风，选「未选择提示词预设」留空即可。',
+    });
 
-    const modelFields: FieldSchema<DrawingPresetData>[] = [
-        {
-            key: 'baseModel',
-            label: '主模型',
-            type: 'select',
-            placeholder: '选择主模型文件',
-            tooltip:
-                '单文件整合模型请配合「Checkpoint」工作流，分立扩散模型（diffusion_models / unet）请配合「UNet」工作流并在下方指定 CLIP 与 VAE。',
-            options: () => vm.effectiveModelOptions.value,
-            invalidTooltip: (m) => `当前服务端未检测到该主模型 (${m.baseModel || ''})`,
-        },
-        {
-            key: 'clipName',
-            label: 'CLIP 模型',
-            type: 'select',
-            tooltip:
-                'Checkpoint 整合模型通常保留「使用模型内置」即可；UNet 分立模型须在此选定配套 CLIP 编码器。',
-            options: () => vm.effectiveClipOptions.value,
-            invalidTooltip: (m) => `当前服务端未检测到该 CLIP (${m.clipName || ''})`,
-        },
-        {
-            key: 'vaeName',
-            label: 'VAE 模型',
-            type: 'select',
-            tooltip:
-                'Checkpoint 整合模型通常保留「使用模型内置」即可；UNet 分立模型须在此选定配套 VAE。',
-            options: () => vm.effectiveVaeOptions.value,
-            invalidTooltip: (m) => `当前服务端未检测到该 VAE (${m.vaeName || ''})`,
-        },
-    ];
+    const modelFields = createComfyModelFields({
+        getModelOptions: () => vm.effectiveModelOptions.value,
+        getClipOptions: () => vm.effectiveClipOptions.value,
+        getVaeOptions: () => vm.effectiveVaeOptions.value,
+        modelPlaceholder: '选择主模型文件',
+    });
 
     return createProviderTabView({
         id: 'comfyui',
