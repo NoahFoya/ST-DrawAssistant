@@ -131,7 +131,7 @@ export function buildGeneralFormModel(settings: DrawAssistantSettings): GeneralF
 }
 
 /**
- * 根据宿主环境与展示密度构建「插件设置」全部 4 张声明式卡片 Schema。
+ * 根据宿主环境与展示密度构建「插件设置」全部 4 张声明式卡片 Schema（核心设置 / 生图设置 / 楼层交互 / 图像显示和存储）。
  */
 export function buildGeneralCardsSchema(
     options: BuildGeneralCardsOptions
@@ -139,14 +139,14 @@ export function buildGeneralCardsSchema(
     const density: SchemaFormDensity = options.density ?? 'standard';
     const isCompact = density === 'compact';
     const cardsCopy = uiCatalog.general.cards;
-    const basicFields = cardsCopy.basic.fields;
-    const interactFields = cardsCopy.interact.fields;
-    const displayFields = cardsCopy.display.fields;
-    const storageFields = cardsCopy.storage.fields;
+    const coreFields = cardsCopy.core.fields;
+    const generationFields = cardsCopy.generation.fields;
+    const floorInteractFields = cardsCopy.floorInteract.fields;
+    const displayStorageFields = cardsCopy.displayAndStorage.fields;
 
     const transportTooltip = options.hostRuntime.isTauriTavern
-        ? `${basicFields.transport.tooltip}${basicFields.transport.tooltipTauriSuffix}`
-        : basicFields.transport.tooltip;
+        ? `${coreFields.transport.tooltip}${coreFields.transport.tooltipTauriSuffix}`
+        : coreFields.transport.tooltip;
 
     const filterFields = (
         fields: FieldSchema<GeneralFormModel>[]
@@ -154,29 +154,29 @@ export function buildGeneralCardsSchema(
         isCompact ? fields.filter((field) => !COMPACT_EXCLUDED_FIELDS.has(field.key)) : fields;
 
     const alignLabels = isCompact
-        ? displayFields.align.compactOptions
-        : displayFields.align.options;
+        ? displayStorageFields.align.compactOptions
+        : displayStorageFields.align.options;
     const objectFitLabels = isCompact
-        ? displayFields.objectFit.compactOptions
-        : displayFields.objectFit.options;
+        ? displayStorageFields.objectFit.compactOptions
+        : displayStorageFields.objectFit.options;
 
     return [
         {
-            id: cardsCopy.basic.id,
-            title: cardsCopy.basic.title,
-            subtitle: cardsCopy.basic.subtitle,
+            id: cardsCopy.core.id,
+            title: cardsCopy.core.title,
+            subtitle: cardsCopy.core.subtitle,
             fields: filterFields([
                 {
                     key: 'enabled',
-                    label: basicFields.enabled.label,
-                    tooltip: basicFields.enabled.tooltip,
+                    label: coreFields.enabled.label,
+                    tooltip: coreFields.enabled.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                 },
                 {
                     key: 'activeProvider',
-                    label: basicFields.activeProvider.label,
-                    tooltip: basicFields.activeProvider.tooltip,
+                    label: coreFields.activeProvider.label,
+                    tooltip: coreFields.activeProvider.tooltip,
                     type: 'select',
                     width: 'w-240',
                     disabledWhen: (m) => !m.enabled,
@@ -184,7 +184,7 @@ export function buildGeneralCardsSchema(
                 },
                 {
                     key: 'transport',
-                    label: basicFields.transport.label,
+                    label: coreFields.transport.label,
                     type: 'segmented',
                     width: 'w-240',
                     disabledWhen: (m) => !m.enabled,
@@ -193,7 +193,7 @@ export function buildGeneralCardsSchema(
                     tooltip: transportTooltip,
                     options: resolveMappedOptions(
                         TRANSPORT_MODE_OPTIONS,
-                        basicFields.transport.options
+                        coreFields.transport.options
                     ),
                 },
                 {
@@ -212,29 +212,29 @@ export function buildGeneralCardsSchema(
                 },
                 {
                     key: 'timeoutSec',
-                    label: basicFields.timeoutSec.label,
-                    tooltip: basicFields.timeoutSec.tooltip,
+                    label: coreFields.timeoutSec.label,
+                    tooltip: coreFields.timeoutSec.tooltip,
                     type: 'number',
                     width: 'w-240',
                     min: 30,
                     max: 600,
                     step: 10,
                     precision: 0,
-                    unit: basicFields.timeoutSec.unit,
+                    unit: coreFields.timeoutSec.unit,
                     disabledWhen: (m) => !m.enabled,
                 },
                 {
                     key: 'cancelOnChatChange',
-                    label: basicFields.cancelOnChatChange.label,
-                    tooltip: basicFields.cancelOnChatChange.tooltip,
+                    label: coreFields.cancelOnChatChange.label,
+                    tooltip: coreFields.cancelOnChatChange.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                     disabledWhen: (m) => !m.enabled,
                 },
                 {
                     key: 'cancelOnSwipe',
-                    label: basicFields.cancelOnSwipe.label,
-                    tooltip: basicFields.cancelOnSwipe.tooltip,
+                    label: coreFields.cancelOnSwipe.label,
+                    tooltip: coreFields.cancelOnSwipe.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                     disabledWhen: (m) => !m.enabled,
@@ -242,147 +242,154 @@ export function buildGeneralCardsSchema(
             ]),
         },
         {
-            id: cardsCopy.interact.id,
-            title: cardsCopy.interact.title,
-            subtitle: cardsCopy.interact.subtitle,
+            id: cardsCopy.generation.id,
+            title: cardsCopy.generation.title,
+            subtitle: cardsCopy.generation.subtitle,
             fields: filterFields([
                 {
-                    key: 'promptStartTag',
-                    label: interactFields.promptStartTag.label,
-                    placeholder: interactFields.promptStartTag.placeholder,
-                    tooltip: interactFields.promptStartTag.tooltip,
-                    type: 'text',
-                    width: 'w-240',
-                    disabledWhen: (m) => !m.enabled,
-                },
-                {
-                    key: 'promptEndTag',
-                    label: interactFields.promptEndTag.label,
-                    placeholder: interactFields.promptEndTag.placeholder,
-                    tooltip: interactFields.promptEndTag.tooltip,
-                    type: 'text',
-                    width: 'w-240',
+                    key: 'autoGenerate',
+                    label: generationFields.autoGenerate.label,
+                    tooltip: generationFields.autoGenerate.tooltip,
+                    type: 'switch',
+                    width: 'w-toggle',
                     disabledWhen: (m) => !m.enabled,
                 },
                 {
                     key: 'storyImageCount',
-                    label: interactFields.storyImageCount.label,
-                    tooltip: interactFields.storyImageCount.tooltip,
+                    label: generationFields.storyImageCount.label,
+                    tooltip: generationFields.storyImageCount.tooltip,
                     type: 'number',
                     width: 'w-240',
                     min: MIN_STORY_IMAGE_COUNT,
                     max: MAX_STORY_IMAGE_COUNT,
                     step: 1,
                     precision: 0,
-                    unit: interactFields.storyImageCount.unit,
+                    unit: generationFields.storyImageCount.unit,
                     disabledWhen: (m) => !m.enabled,
                 },
                 {
-                    key: 'autoGenerate',
-                    label: interactFields.autoGenerate.label,
-                    tooltip: interactFields.autoGenerate.tooltip,
-                    type: 'switch',
-                    width: 'w-toggle',
-                    disabledWhen: (m) => !m.enabled,
-                },
-                {
-                    key: 'hideButtonOnDone',
-                    label: interactFields.hideButtonOnDone.label,
-                    tooltip: interactFields.hideButtonOnDone.tooltip,
-                    type: 'switch',
-                    width: 'w-toggle',
-                    disabledWhen: (m) => !m.enabled,
-                },
-                {
-                    key: 'imageActionPanelEnabled',
-                    label: interactFields.imageActionPanelEnabled.label,
-                    tooltip: interactFields.imageActionPanelEnabled.tooltip,
-                    type: 'switch',
-                    width: 'w-toggle',
-                    disabledWhen: (m) => !m.enabled,
-                },
-                {
-                    key: 'lightboxEnabled',
-                    label: interactFields.lightboxEnabled.label,
-                    tooltip: interactFields.lightboxEnabled.tooltip,
-                    type: 'switch',
-                    width: 'w-toggle',
-                    disabledWhen: (m) => !m.enabled,
-                },
-                {
-                    key: 'lightboxHistoryLimit',
-                    label: interactFields.lightboxHistoryLimit.label,
-                    tooltip: interactFields.lightboxHistoryLimit.tooltip,
-                    type: 'number',
+                    key: 'promptStartTag',
+                    label: generationFields.promptStartTag.label,
+                    placeholder: generationFields.promptStartTag.placeholder,
+                    tooltip: generationFields.promptStartTag.tooltip,
+                    type: 'text',
                     width: 'w-240',
-                    min: 0,
-                    max: 50,
-                    step: 1,
-                    precision: 0,
-                    unit: interactFields.lightboxHistoryLimit.unit,
-                    visibleWhen: (m) => m.lightboxEnabled,
-                    disabledWhen: (m) => !m.enabled || !m.lightboxEnabled,
+                    disabledWhen: (m) => !m.enabled,
+                },
+                {
+                    key: 'promptEndTag',
+                    label: generationFields.promptEndTag.label,
+                    placeholder: generationFields.promptEndTag.placeholder,
+                    tooltip: generationFields.promptEndTag.tooltip,
+                    type: 'text',
+                    width: 'w-240',
+                    disabledWhen: (m) => !m.enabled,
                 },
                 {
                     key: 'cleanPromptPunctuation',
-                    label: interactFields.cleanPromptPunctuation.label,
-                    tooltip: interactFields.cleanPromptPunctuation.tooltip,
+                    label: generationFields.cleanPromptPunctuation.label,
+                    tooltip: generationFields.cleanPromptPunctuation.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                     disabledWhen: (m) => !m.enabled,
                 },
                 {
                     key: 'normalizeChinesePunctuation',
-                    label: interactFields.normalizeChinesePunctuation.label,
-                    tooltip: interactFields.normalizeChinesePunctuation.tooltip,
+                    label: generationFields.normalizeChinesePunctuation.label,
+                    tooltip: generationFields.normalizeChinesePunctuation.tooltip,
+                    type: 'switch',
+                    width: 'w-toggle',
+                    disabledWhen: (m) => !m.enabled,
+                },
+            ]),
+        },
+        {
+            id: cardsCopy.floorInteract.id,
+            title: cardsCopy.floorInteract.title,
+            subtitle: cardsCopy.floorInteract.subtitle,
+            fields: filterFields([
+                {
+                    key: 'hideButtonOnDone',
+                    label: floorInteractFields.hideButtonOnDone.label,
+                    tooltip: floorInteractFields.hideButtonOnDone.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                     disabledWhen: (m) => !m.enabled,
                 },
                 {
+                    key: 'imageActionPanelEnabled',
+                    label: floorInteractFields.imageActionPanelEnabled.label,
+                    tooltip: floorInteractFields.imageActionPanelEnabled.tooltip,
+                    type: 'switch',
+                    width: 'w-toggle',
+                    disabledWhen: (m) => !m.enabled,
+                },
+                {
+                    key: 'lightboxEnabled',
+                    label: floorInteractFields.lightboxEnabled.label,
+                    tooltip: floorInteractFields.lightboxEnabled.tooltip,
+                    type: 'switch',
+                    width: 'w-toggle',
+                    disabledWhen: (m) => !m.enabled,
+                },
+                {
+                    key: 'lightboxHistoryLimit',
+                    label: floorInteractFields.lightboxHistoryLimit.label,
+                    tooltip: floorInteractFields.lightboxHistoryLimit.tooltip,
+                    type: 'number',
+                    width: 'w-240',
+                    min: 0,
+                    max: 50,
+                    step: 1,
+                    precision: 0,
+                    unit: floorInteractFields.lightboxHistoryLimit.unit,
+                    visibleWhen: (m) => m.lightboxEnabled,
+                    disabledWhen: (m) => !m.enabled || !m.lightboxEnabled,
+                },
+                {
                     key: 'thinkingDisplayMode',
-                    label: interactFields.thinkingDisplayMode.label,
-                    tooltip: interactFields.thinkingDisplayMode.tooltip,
+                    label: floorInteractFields.thinkingDisplayMode.label,
+                    tooltip: floorInteractFields.thinkingDisplayMode.tooltip,
                     type: 'segmented',
                     width: 'w-240',
                     options: [
-                        { label: interactFields.thinkingDisplayMode.options.show, value: 'show' },
-                        { label: interactFields.thinkingDisplayMode.options.collapse, value: 'collapse' },
-                        { label: interactFields.thinkingDisplayMode.options.hide, value: 'hide' },
+                        { label: floorInteractFields.thinkingDisplayMode.options.show, value: 'show' },
+                        { label: floorInteractFields.thinkingDisplayMode.options.collapse, value: 'collapse' },
+                        { label: floorInteractFields.thinkingDisplayMode.options.hide, value: 'hide' },
                     ],
                 },
                 {
                     key: 'cleanHistoryThinking',
-                    label: interactFields.cleanHistoryThinking.label,
-                    tooltip: interactFields.cleanHistoryThinking.tooltip,
+                    label: floorInteractFields.cleanHistoryThinking.label,
+                    tooltip: floorInteractFields.cleanHistoryThinking.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                 },
                 {
                     key: 'cleanHistoryMarkup',
-                    label: interactFields.cleanHistoryMarkup.label,
-                    tooltip: interactFields.cleanHistoryMarkup.tooltip,
+                    label: floorInteractFields.cleanHistoryMarkup.label,
+                    tooltip: floorInteractFields.cleanHistoryMarkup.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                 },
                 {
                     key: 'cleanHistoryArchive',
-                    label: interactFields.cleanHistoryArchive.label,
-                    tooltip: interactFields.cleanHistoryArchive.tooltip,
+                    label: floorInteractFields.cleanHistoryArchive.label,
+                    tooltip: floorInteractFields.cleanHistoryArchive.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                 },
             ]),
         },
         {
-            id: cardsCopy.display.id,
-            title: cardsCopy.display.title,
-            subtitle: cardsCopy.display.subtitle,
+            id: cardsCopy.displayAndStorage.id,
+            title: cardsCopy.displayAndStorage.title,
+            subtitle: cardsCopy.displayAndStorage.subtitle,
             fields: filterFields([
                 {
                     key: 'align',
-                    label: displayFields.align.label,
-                    tooltip: displayFields.align.tooltip,
+                    label: displayStorageFields.align.label,
+                    tooltip: displayStorageFields.align.tooltip,
                     type: 'segmented',
                     width: 'w-240',
                     disabledWhen: (m) => !m.enabled,
@@ -394,8 +401,8 @@ export function buildGeneralCardsSchema(
                 },
                 {
                     key: 'objectFit',
-                    label: displayFields.objectFit.label,
-                    tooltip: displayFields.objectFit.tooltip,
+                    label: displayStorageFields.objectFit.label,
+                    tooltip: displayStorageFields.objectFit.tooltip,
                     type: 'segmented',
                     width: 'w-240',
                     disabledWhen: (m) => !m.enabled,
@@ -407,74 +414,67 @@ export function buildGeneralCardsSchema(
                 },
                 {
                     key: 'maxWidthPct',
-                    label: displayFields.maxWidthPct.label,
-                    tooltip: displayFields.maxWidthPct.tooltip,
+                    label: displayStorageFields.maxWidthPct.label,
+                    tooltip: displayStorageFields.maxWidthPct.tooltip,
                     type: 'number',
                     width: 'w-240',
                     min: 10,
                     max: 100,
                     step: 5,
                     precision: 0,
-                    unit: displayFields.maxWidthPct.unit,
+                    unit: displayStorageFields.maxWidthPct.unit,
                     disabledWhen: (m) => !m.enabled,
                 },
                 {
                     key: 'maxHeight',
-                    label: displayFields.maxHeight.label,
-                    tooltip: displayFields.maxHeight.tooltip,
+                    label: displayStorageFields.maxHeight.label,
+                    tooltip: displayStorageFields.maxHeight.tooltip,
                     type: 'number',
                     width: 'w-240',
                     min: 100,
                     max: 2048,
                     step: 20,
                     precision: 0,
-                    unit: displayFields.maxHeight.unit,
+                    unit: displayStorageFields.maxHeight.unit,
                     disabledWhen: (m) => !m.enabled,
                 },
                 {
                     key: 'rounded',
-                    label: displayFields.rounded.label,
-                    tooltip: displayFields.rounded.tooltip,
+                    label: displayStorageFields.rounded.label,
+                    tooltip: displayStorageFields.rounded.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                     disabledWhen: (m) => !m.enabled,
                 },
                 {
                     key: 'displayMode',
-                    label: displayFields.displayMode.label,
-                    tooltip: displayFields.displayMode.tooltip,
+                    label: displayStorageFields.displayMode.label,
+                    tooltip: displayStorageFields.displayMode.tooltip,
                     type: 'segmented',
                     width: 'w-240',
                     disabledWhen: (m) => !m.enabled,
                     options: [
-                        { label: displayFields.displayMode.options.normal, value: 'normal' },
-                        { label: displayFields.displayMode.options.blur, value: 'blur' },
-                        { label: displayFields.displayMode.options.collapse, value: 'collapse' },
+                        { label: displayStorageFields.displayMode.options.normal, value: 'normal' },
+                        { label: displayStorageFields.displayMode.options.blur, value: 'blur' },
+                        { label: displayStorageFields.displayMode.options.collapse, value: 'collapse' },
                     ],
                 },
-            ]),
-        },
-        {
-            id: cardsCopy.storage.id,
-            title: cardsCopy.storage.title,
-            subtitle: cardsCopy.storage.subtitle,
-            fields: filterFields([
                 {
                     key: 'imageQuality',
-                    label: storageFields.imageQuality.label,
-                    tooltip: storageFields.imageQuality.tooltip,
+                    label: displayStorageFields.imageQuality.label,
+                    tooltip: displayStorageFields.imageQuality.tooltip,
                     type: 'select',
                     width: 'w-240',
                     disabledWhen: (m) => !m.enabled,
                     options: resolveMappedOptions(
                         IMAGE_STORAGE_QUALITY_OPTIONS,
-                        storageFields.imageQuality.options
+                        displayStorageFields.imageQuality.options
                     ),
                 },
                 {
                     key: 'saveToServer',
-                    label: storageFields.saveToServer.label,
-                    tooltip: storageFields.saveToServer.tooltip,
+                    label: displayStorageFields.saveToServer.label,
+                    tooltip: displayStorageFields.saveToServer.tooltip,
                     type: 'switch',
                     width: 'w-toggle',
                     disabledWhen: (m) => !m.enabled,

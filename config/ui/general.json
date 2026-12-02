@@ -1,10 +1,10 @@
 {
   "$schema": "st-drawassistant-ui-catalog-v1",
   "cards": {
-    "basic": {
-      "id": "general-basic",
-      "title": "基础配置",
-      "subtitle": "控制扩展总开关、当前生图服务、网络通道与超时取消策略",
+    "core": {
+      "id": "general-core",
+      "title": "核心设置",
+      "subtitle": "控制扩展总开关、默认生图服务、网络连接方式、请求超时与队列取消策略",
       "fields": {
         "enabled": {
           "label": "启用插件",
@@ -38,11 +38,20 @@
         }
       }
     },
-    "interact": {
-      "id": "general-interact",
-      "title": "交互与触发",
-      "subtitle": "配置正文生图标记识别、楼层交互入口与历史消息正则清理",
+    "generation": {
+      "id": "general-generation",
+      "title": "生图设置",
+      "subtitle": "配置自动出图触发、出图数量、正文指令标记识别与提示词标点整理",
       "fields": {
+        "autoGenerate": {
+          "label": "AI 回复后自动出图",
+          "tooltip": "开启后，当 AI 完成回复并解析出有效生图指令时自动触发出图，无需手动点击楼层按钮。"
+        },
+        "storyImageCount": {
+          "label": "出图数量",
+          "unit": "处",
+          "tooltip": "注入提示词模板的 {{出图数量}} 变量（1–10，默认 2）；内置故事插画预设会按此数量在正文中安排画面。"
+        },
         "promptStartTag": {
           "label": "生图开始标记",
           "placeholder": "例如: image###",
@@ -53,15 +62,21 @@
           "placeholder": "例如: ###",
           "tooltip": "与生图开始标记成对闭合（默认 ###），可在提示词模板中通过 {{生图结束标记}} 引用。"
         },
-        "storyImageCount": {
-          "label": "出图数量",
-          "unit": "处",
-          "tooltip": "注入提示词模板的 {{出图数量}} 变量（1–10，默认 2）；内置故事插画预设会按此数量在正文中安排画面。"
+        "cleanPromptPunctuation": {
+          "label": "标点与空行自动整理",
+          "tooltip": "开启后自动合并重复标点、清理多余逗号并压缩连续空白行；关闭后保留原始标点与换行。"
         },
-        "autoGenerate": {
-          "label": "AI 回复后自动出图",
-          "tooltip": "开启后，当 AI 完成回复并解析出有效生图指令时自动触发出图，无需手动点击楼层按钮。"
-        },
+        "normalizeChinesePunctuation": {
+          "label": "中文标点转英文逗号",
+          "tooltip": "开启后将中文全角逗号「，」与顿号「、」转为英文半角「, 」，兼容仅按英文逗号分词的模型；默认关闭。"
+        }
+      }
+    },
+    "floorInteract": {
+      "id": "general-floor-interact",
+      "title": "楼层交互",
+      "subtitle": "配置楼层操作入口、大图预览，以及写入酒馆全局正则的思考展示与历史清理（停用插件后仍生效）",
+      "fields": {
         "hideButtonOnDone": {
           "label": "出图后隐藏按钮",
           "tooltip": "开启后，出图完成将隐藏该楼层下方的生图按钮；需要重绘时可通过右键、长按或大图预览菜单操作。"
@@ -78,14 +93,6 @@
           "label": "历史对比保留上限",
           "unit": "张",
           "tooltip": "楼层图重绘后在放大预览中保留的翻页对比数量（默认 10 张，0 为不保留）；超出仅解除关联，不删原图。"
-        },
-        "cleanPromptPunctuation": {
-          "label": "标点与空行自动整理",
-          "tooltip": "开启后自动合并重复标点、清理多余逗号并压缩连续空白行；关闭后保留原始标点与换行。"
-        },
-        "normalizeChinesePunctuation": {
-          "label": "中文标点转英文逗号",
-          "tooltip": "开启后将中文全角逗号「，」与顿号「、」转为英文半角「, 」，兼容仅按英文逗号分词的模型；默认关闭。"
         },
         "thinkingDisplayMode": {
           "label": "思考标签显示",
@@ -110,10 +117,10 @@
         }
       }
     },
-    "display": {
-      "id": "general-display",
-      "title": "图片显示",
-      "subtitle": "调整楼层内生成图片的对齐位置、缩放填充方式与隐私遮罩",
+    "displayAndStorage": {
+      "id": "general-display-storage",
+      "title": "图像显示和存储",
+      "subtitle": "调整楼层内图片对齐、尺寸与隐私显示模式，以及本地图库格式与酒馆同步备份策略",
       "fields": {
         "align": {
           "label": "对齐方式",
@@ -165,14 +172,7 @@
             "blur": "模糊",
             "collapse": "折叠"
           }
-        }
-      }
-    },
-    "storage": {
-      "id": "general-storage",
-      "title": "存储设置",
-      "subtitle": "配置本地图库的图片保存格式与酒馆服务器同步备份策略",
-      "fields": {
+        },
         "imageQuality": {
           "label": "图片存储格式",
           "tooltip": "「原图」保留出图服务原始格式并写入绘图参数；「无损 PNG」兼容拖入 ComfyUI 读图；WebP / JPEG 体积更小且同样保留参数。",

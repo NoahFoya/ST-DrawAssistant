@@ -10,7 +10,7 @@
       "isProvider": false,
       "guideSection": "plugin",
       "quickPanelTabId": "general",
-      "description": "扩展总开关、网络连接方式、楼层交互行为与本地图片保存策略"
+      "description": "核心连接与队列策略、生图标记与标点处理、楼层交互正则与图像显示存储"
     },
     {
       "id": "comfyui",
@@ -198,7 +198,7 @@
     "closeTitle": "关闭快捷面板 (Esc)",
     "closeAriaLabel": "关闭快捷面板",
     "tabs": [
-      { "id": "general", "label": "插件设置", "description": "高频开关、代理方式与图片显示设置" },
+      { "id": "general", "label": "插件设置", "description": "核心连接、生图触发、楼层交互与图像显示存储" },
       { "id": "provider", "label": "服务设置", "description": "快速切换当前生图服务与模型参数" },
       { "id": "prompts", "label": "提示词", "description": "快速开关各注入通道与无素材跳过规则" },
       { "id": "materials", "label": "素材管理", "description": "快速浏览并切换当前会话启用角色" }

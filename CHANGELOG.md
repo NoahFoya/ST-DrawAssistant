@@ -4,9 +4,10 @@
 
 ---
 
-## [Unreleased]
+## [1.7.5] - 2026-12-03
 
 ### 变更与重构
+- **「插件设置」四组职责重排与文档/引导同步**：将 [general.json](./config/ui/general.json) 与 [general-schemas.tsx](./src/ui/composite/general-schemas.tsx) 原有 `基础配置 / 交互与触发 / 图片显示 / 存储设置` 重新规划为 **「核心设置 (`general-core`, 6 项) / 生图设置 (`general-generation`, 6 项) / 楼层交互 (`general-floor-interact`, 8 项) / 图像显示和存储 (`general-display-storage`, 8 项)」** 四张共享卡片（悬浮球快捷面板 `QuickGeneralTab` 同步更新为 5 / 4 / 7 / 6 项紧凑视图），将“停用插件后仍生效”的思考显示与三项历史全局正则开关统一归入「楼层交互」；同步更新 [navigation-and-modals.json](./config/ui/navigation-and-modals.json)、[onboarding.json](./config/ui/onboarding.json) 与 [04-presets-ui-and-theming.md](./docs/features/04-presets-ui-and-theming.md)，修复 [sync-ui-docs.mjs](./scripts/sync-ui-docs.mjs) `3.x` 章节编号硬编码问题，并更新版本标识与锁文件至 `1.7.5`。
 - **全量 UI 文案本地 JSON 归档与导航单一来源治理**：将 16 个主设置选项卡、悬浮球快捷面板、次级弹窗、媒体工作区与使用引导的静态标题、卡片副标题、字段标签、口语化 Tooltip、占位符及引导文案集中归档至 `config/ui/*.json`（拆分为 `navigation-and-modals`、`general`、`providers`、`prompts-and-materials`、`workspace-tools`、`onboarding` 6 份配置），新增编译期入口 [ui-catalog.ts](./src/config/ui-catalog.ts)（`uiCatalog`、`formatUiText`）与导航元数据模块 [tab-descriptors.ts](./src/config/tab-descriptors.ts)（`TAB_DESCRIPTORS`、`SETTINGS_PROVIDER_TAB_DEFS`、`SETTINGS_NORMAL_TAB_DEFS`、`resolveTabGuideContext`），同步从 `service-profiles.ts`、`http-client.ts` 与 `material-definitions.ts` 剥离 UI 专属提示词常量；新增 `scripts/sync-ui-docs.mjs` 与 `npm run docs:ui-catalog` / `docs:ui-catalog:check` 自动生成 `docs/ui-catalog.md` 审阅总表并接入 `tests/core/ui/ui-catalog.test.ts` 与 `tests/verify.mjs` 防漂移校验。
 - **全页面副标题、Tooltip 规范化与引导文案清理**：为此前缺失副标题的表单卡片、提示词/预览/素材/词库/预设面板及次级弹窗统一补全 1 句职责副标题与易懂 Tooltip；统一将 `sdwebui` 各处导航与引导命名归一化为 `SD-WebUI / Forge`，清除引导弹窗中陈旧的 `"V1.7.0 新增"` 角标，并将共享弹窗标题与服务选项消费收拢到统一入口。
 - **会话级素材严格隔离与 12 类预设体系精简**：新增 [session-material-store.ts](./src/store/session-material-store.ts) 与 [session-material-controller.ts](./src/ui/state/session-material-controller.ts)，将对话期间的角色/服装实例与启用规则隔离持久化在 SillyTavern 当前聊天的 `chatMetadata`；全面移除已下线的 `material_activations` 预设分类（本地预设体系从 13 类精简归并为 12 类），并在 `PresetLifecycle.importSettings` 中自动清理历史废弃字段；同步落地可复用分层部位标签管理器 (`MaterialPartsManager`) 与三端统一编辑表单 [material-profile-editor.tsx](./src/ui/views/materials/material-profile-editor.tsx)。
