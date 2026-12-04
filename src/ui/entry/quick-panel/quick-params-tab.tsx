@@ -24,6 +24,7 @@ import {
     OPENAI_MODEL_OPTIONS,
     SDWEBUI_DEFAULT_SAMPLERS,
     SDWEBUI_DEFAULT_SCHEDULERS,
+    assertNever,
     buildSelectOptionsWithCurrent,
     formatNovelAIModelLabel,
     getProviderServiceProfileRules,
@@ -139,181 +140,305 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
         );
     };
 
-    let topModelFields: FieldSchema<DrawingPresetData>[] = [];
-    if (provider === 'comfyui') {
-        topModelFields = [
-            ...createComfyWorkflowFields({
-                getTxt2ImgOptions: () =>
-                    buildSelectOptionsWithCurrent(
-                        workflowOptions,
-                        drawingData.txt2imgWorkflowId,
-                        quickCopy.unselectedOption
-                    ),
-                getInpaintOptions: () =>
-                    buildSelectOptionsWithCurrent(
-                        workflowOptions,
-                        drawingData.inpaintPresetId,
-                        quickCopy.unselectedOption
-                    ),
-            }),
-            ...createComfyModelFields({
-                getModelOptions: () =>
-                    buildSelectOptionsWithCurrent(
-                        cachedModels,
-                        drawingData.baseModel,
-                        quickCopy.unselectedOption
-                    ),
-                getClipOptions: () =>
-                    buildSelectOptionsWithCurrent(
-                        cachedClips,
-                        drawingData.clipName,
-                        quickCopy.builtinOption
-                    ),
-                getVaeOptions: () =>
-                    buildSelectOptionsWithCurrent(
-                        cachedVaes,
-                        drawingData.vaeName,
-                        quickCopy.builtinOption
-                    ),
-            }),
-        ];
-    } else if (provider === 'sdwebui') {
-        topModelFields = createSDWebUIModelFields({
-            includeClipSkip: false,
-            getModelOptions: () =>
-                buildSelectOptionsWithCurrent(
-                    cachedModels,
-                    drawingData.baseModel,
-                    quickCopy.unselectedOption
-                ),
-            getVaeOptions: () =>
-                buildSelectOptionsWithCurrent(
-                    [
-                        { label: quickCopy.vaeAutomaticOption, value: 'automatic' },
-                        { label: quickCopy.vaeNoneOption, value: 'None' },
-                        ...cachedVaes,
-                    ],
-                    drawingData.vaeName || 'automatic'
-                ),
-        });
-    } else if (provider === 'novelai') {
-        topModelFields = [
-            createNovelAIBaseModelField(() =>
-                buildSelectOptionsWithCurrent(
-                    OFFICIAL_NOVELAI_MODELS.map((id) => ({
-                        label: formatNovelAIModelLabel(id),
-                        value: id,
-                    })),
-                    drawingData.baseModel || 'nai-diffusion-4-5-full'
-                )
-            ),
-        ];
-    } else if (provider === 'openai') {
-        topModelFields = createCloudModelFields({
-            defaultBaseModel: 'gpt-image-1',
-            includeCustomModel: false,
-            getModelOptions: () =>
-                buildSelectOptionsWithCurrent(
-                    [...cachedModels, ...OPENAI_MODEL_OPTIONS],
-                    drawingData.baseModel || 'gpt-image-1'
-                ),
-        });
-    } else if (provider === 'gemini') {
-        topModelFields = createCloudModelFields({
-            defaultBaseModel: 'gemini-2.5-flash-image',
-            includeCustomModel: false,
-            getModelOptions: () =>
-                buildSelectOptionsWithCurrent(
-                    [...cachedModels, ...GEMINI_MODEL_OPTIONS],
-                    drawingData.baseModel || 'gemini-2.5-flash-image'
-                ),
-        });
-    } else if (provider === 'grok') {
-        topModelFields = createCloudModelFields({
-            defaultBaseModel: 'grok-imagine-image',
-            includeCustomModel: false,
-            getModelOptions: () =>
-                buildSelectOptionsWithCurrent(
-                    [...cachedModels, ...GROK_MODEL_OPTIONS],
-                    drawingData.baseModel || 'grok-imagine-image'
-                ),
-        });
-    }
-
-    const samplerFields =
-        provider === 'comfyui' || provider === 'sdwebui' || provider === 'novelai'
-            ? createQuickSamplerFields({
-                  provider,
-                  getSamplerOptions: (m) =>
-                      provider === 'novelai'
-                          ? buildSelectOptionsWithCurrent(
-                                resolveNovelAIViewModelState(m).capabilities.samplers,
-                                resolveNovelAIViewModelState(m).effectiveSampler
-                            )
-                          : buildSelectOptionsWithCurrent(
-                                cachedSamplers.length > 0
-                                    ? cachedSamplers
-                                    : provider === 'comfyui'
-                                      ? COMFY_DEFAULT_SAMPLERS
-                                      : SDWEBUI_DEFAULT_SAMPLERS,
-                                m.samplerName
+    const topModelFields = ((): FieldSchema<DrawingPresetData>[] => {
+        switch (provider) {
+            case 'comfyui':
+                return [
+                    ...createComfyWorkflowFields({
+                        getTxt2ImgOptions: () =>
+                            buildSelectOptionsWithCurrent(
+                                workflowOptions,
+                                drawingData.txt2imgWorkflowId,
+                                quickCopy.unselectedOption
                             ),
-                  getSchedulerOptions: (m) =>
-                      provider === 'novelai'
-                          ? buildSelectOptionsWithCurrent(
-                                resolveNovelAIViewModelState(m).capabilities.schedulers,
-                                resolveNovelAIViewModelState(m).effectiveScheduler
-                            )
-                          : buildSelectOptionsWithCurrent(
-                                cachedSchedulers.length > 0
-                                    ? cachedSchedulers
-                                    : provider === 'comfyui'
-                                      ? COMFY_DEFAULT_SCHEDULERS
-                                      : SDWEBUI_DEFAULT_SCHEDULERS,
-                                m.scheduler
+                        getInpaintOptions: () =>
+                            buildSelectOptionsWithCurrent(
+                                workflowOptions,
+                                drawingData.inpaintPresetId,
+                                quickCopy.unselectedOption
                             ),
-              })
-            : null;
+                    }),
+                    ...createComfyModelFields({
+                        getModelOptions: () =>
+                            buildSelectOptionsWithCurrent(
+                                cachedModels,
+                                drawingData.baseModel,
+                                quickCopy.unselectedOption
+                            ),
+                        getClipOptions: () =>
+                            buildSelectOptionsWithCurrent(
+                                cachedClips,
+                                drawingData.clipName,
+                                quickCopy.builtinOption
+                            ),
+                        getVaeOptions: () =>
+                            buildSelectOptionsWithCurrent(
+                                cachedVaes,
+                                drawingData.vaeName,
+                                quickCopy.builtinOption
+                            ),
+                    }),
+                ];
+            case 'sdwebui':
+                return createSDWebUIModelFields({
+                    includeClipSkip: false,
+                    getModelOptions: () =>
+                        buildSelectOptionsWithCurrent(
+                            cachedModels,
+                            drawingData.baseModel,
+                            quickCopy.unselectedOption
+                        ),
+                    getVaeOptions: () =>
+                        buildSelectOptionsWithCurrent(
+                            [
+                                { label: quickCopy.vaeAutomaticOption, value: 'automatic' },
+                                { label: quickCopy.vaeNoneOption, value: 'None' },
+                                ...cachedVaes,
+                            ],
+                            drawingData.vaeName || 'automatic'
+                        ),
+                });
+            case 'novelai':
+                return [
+                    createNovelAIBaseModelField(() =>
+                        buildSelectOptionsWithCurrent(
+                            OFFICIAL_NOVELAI_MODELS.map((id) => ({
+                                label: formatNovelAIModelLabel(id),
+                                value: id,
+                            })),
+                            drawingData.baseModel || 'nai-diffusion-4-5-full'
+                        )
+                    ),
+                ];
+            case 'openai':
+                return createCloudModelFields({
+                    defaultBaseModel: 'gpt-image-1',
+                    includeCustomModel: false,
+                    getModelOptions: () =>
+                        buildSelectOptionsWithCurrent(
+                            [...cachedModels, ...OPENAI_MODEL_OPTIONS],
+                            drawingData.baseModel || 'gpt-image-1'
+                        ),
+                });
+            case 'gemini':
+                return createCloudModelFields({
+                    defaultBaseModel: 'gemini-2.5-flash-image',
+                    includeCustomModel: false,
+                    getModelOptions: () =>
+                        buildSelectOptionsWithCurrent(
+                            [...cachedModels, ...GEMINI_MODEL_OPTIONS],
+                            drawingData.baseModel || 'gemini-2.5-flash-image'
+                        ),
+                });
+            case 'grok':
+                return createCloudModelFields({
+                    defaultBaseModel: 'grok-imagine-image',
+                    includeCustomModel: false,
+                    getModelOptions: () =>
+                        buildSelectOptionsWithCurrent(
+                            [...cachedModels, ...GROK_MODEL_OPTIONS],
+                            drawingData.baseModel || 'grok-imagine-image'
+                        ),
+                });
+            default:
+                return assertNever(provider, '未支持的快捷面板顶部模型服务类型');
+        }
+    })();
 
-    const classicRatioState =
-        provider === 'comfyui' || provider === 'sdwebui' || provider === 'novelai'
-            ? buildAspectRatioSelectState({
-                  ratios: DEFAULT_ASPECT_RATIOS,
-                  width: drawingData.width,
-                  height: drawingData.height,
-                  defaultWidth: 832,
-                  defaultHeight: 1216,
-              })
-            : null;
+    const buildClassicSamplerFields = (classicProvider: 'comfyui' | 'sdwebui' | 'novelai') =>
+        createQuickSamplerFields({
+            provider: classicProvider,
+            getSamplerOptions: (m) =>
+                classicProvider === 'novelai'
+                    ? buildSelectOptionsWithCurrent(
+                          resolveNovelAIViewModelState(m).capabilities.samplers,
+                          resolveNovelAIViewModelState(m).effectiveSampler
+                      )
+                    : buildSelectOptionsWithCurrent(
+                          cachedSamplers.length > 0
+                              ? cachedSamplers
+                              : classicProvider === 'comfyui'
+                                ? COMFY_DEFAULT_SAMPLERS
+                                : SDWEBUI_DEFAULT_SAMPLERS,
+                          m.samplerName
+                      ),
+            getSchedulerOptions: (m) =>
+                classicProvider === 'novelai'
+                    ? buildSelectOptionsWithCurrent(
+                          resolveNovelAIViewModelState(m).capabilities.schedulers,
+                          resolveNovelAIViewModelState(m).effectiveScheduler
+                      )
+                    : buildSelectOptionsWithCurrent(
+                          cachedSchedulers.length > 0
+                              ? cachedSchedulers
+                              : classicProvider === 'comfyui'
+                                ? COMFY_DEFAULT_SCHEDULERS
+                                : SDWEBUI_DEFAULT_SCHEDULERS,
+                          m.scheduler
+                      ),
+        });
 
-    const openaiCaps =
-        provider === 'openai'
-            ? resolveOpenAIModelCapabilities(resolveEffectiveCloudModel(drawingData, 'gpt-image-1'))
-            : null;
-    const openaiSupportsAuto = Boolean(
-        openaiCaps &&
-            openaiCaps.supportsAutoSize &&
-            !isSiliconFlowService(providerCfg.serviceId, providerCfg.serverUrl)
-    );
-    const openaiRatios = openaiCaps ? resolveOpenAIAspectRatiosForFamily(openaiCaps.family) : [];
-    const openaiRatioState = openaiCaps
-        ? buildAspectRatioSelectState({
-              ratios: openaiRatios,
-              width: drawingData.width,
-              height: drawingData.height,
-              defaultWidth: 1024,
-              defaultHeight: openaiCaps.family === 'gpt-image' ? 1536 : 1024,
-              supportsAuto: openaiSupportsAuto,
-              aspectRatio: drawingData.aspectRatio,
-          })
-        : null;
+    const renderClassicDimensionAndSampler = (
+        classicProvider: 'comfyui' | 'sdwebui' | 'novelai'
+    ): VNode => {
+        const classicRatioState = buildAspectRatioSelectState({
+            ratios: DEFAULT_ASPECT_RATIOS,
+            width: drawingData.width,
+            height: drawingData.height,
+            defaultWidth: 832,
+            defaultHeight: 1216,
+        });
+        const samplerFields = buildClassicSamplerFields(classicProvider);
+        return (
+            <>
+                <QuickSection title={quickCopy.dimensionsSectionTitle}>
+                    <QuickFormRow label={quickCopy.aspectRatioLabel}>
+                        <SelectControl
+                            value={classicRatioState.matchedId}
+                            options={classicRatioState.options}
+                            onChange={(val) => {
+                                const patch = buildAspectRatioSelectPatch({
+                                    selectedId: val,
+                                    ratios: DEFAULT_ASPECT_RATIOS,
+                                });
+                                if (patch) updateDrawingPatch(patch);
+                            }}
+                        />
+                    </QuickFormRow>
+                </QuickSection>
+                <QuickSection title={quickCopy.samplerSectionTitle}>
+                    <SchemaFieldsView
+                        density="compact"
+                        fields={samplerFields}
+                        model={drawingData}
+                        onFieldChange={updateDrawingField}
+                    />
+                </QuickSection>
+            </>
+        );
+    };
 
-    const grokCaps =
-        provider === 'grok'
-            ? resolveGrokModelCapabilities(
-                  resolveEffectiveCloudModel(drawingData, 'grok-imagine-image')
-              )
-            : null;
+    const renderProviderSpecificSections = (): VNode | null => {
+        if (!activeDrawingPreset) {
+            return null;
+        }
+        switch (provider) {
+            case 'comfyui':
+                return renderClassicDimensionAndSampler('comfyui');
+            case 'sdwebui':
+                return (
+                    <>
+                        {renderClassicDimensionAndSampler('sdwebui')}
+                        <QuickSection title={quickCopy.sdwebuiHiresSectionTitle}>
+                            <SchemaFieldsView
+                                density="compact"
+                                fields={SDWEBUI_HIRES_FIELDS}
+                                model={drawingData}
+                                onFieldChange={updateDrawingField}
+                            />
+                        </QuickSection>
+                    </>
+                );
+            case 'novelai':
+                return (
+                    <>
+                        {renderClassicDimensionAndSampler('novelai')}
+                        <QuickSection title={quickCopy.novelaiQualitySectionTitle}>
+                            <SchemaFieldsView
+                                density="compact"
+                                fields={NOVELAI_QUALITY_FIELDS}
+                                model={drawingData}
+                                onFieldChange={updateDrawingField}
+                            />
+                        </QuickSection>
+                    </>
+                );
+            case 'openai': {
+                const openaiCaps = resolveOpenAIModelCapabilities(
+                    resolveEffectiveCloudModel(drawingData, 'gpt-image-1')
+                );
+                const openaiSupportsAuto = Boolean(
+                    openaiCaps.supportsAutoSize &&
+                        !isSiliconFlowService(providerCfg.serviceId, providerCfg.serverUrl)
+                );
+                const openaiRatios = resolveOpenAIAspectRatiosForFamily(openaiCaps.family);
+                const openaiRatioState = buildAspectRatioSelectState({
+                    ratios: openaiRatios,
+                    width: drawingData.width,
+                    height: drawingData.height,
+                    defaultWidth: 1024,
+                    defaultHeight: openaiCaps.family === 'gpt-image' ? 1536 : 1024,
+                    supportsAuto: openaiSupportsAuto,
+                    aspectRatio: drawingData.aspectRatio,
+                });
+                return (
+                    <QuickSection title={quickCopy.cloudParamsSectionTitle}>
+                        <QuickFormRow label={quickCopy.aspectRatioLabel}>
+                            <SelectControl
+                                value={openaiRatioState.matchedId}
+                                options={openaiRatioState.options}
+                                onChange={(val) => {
+                                    const patch = buildAspectRatioSelectPatch({
+                                        selectedId: val,
+                                        ratios: openaiRatios,
+                                        supportsAuto: openaiSupportsAuto,
+                                    });
+                                    if (patch) updateDrawingPatch(patch);
+                                }}
+                            />
+                        </QuickFormRow>
+                        {openaiCaps.family === 'dall-e-3' && (
+                            <SchemaFieldsView
+                                density="compact"
+                                fields={OPENAI_DALLE3_FIELDS}
+                                model={drawingData}
+                                onFieldChange={updateDrawingField}
+                            />
+                        )}
+                        {openaiCaps.family === 'gpt-image' && (
+                            <SchemaFieldsView
+                                density="compact"
+                                fields={OPENAI_GPT_IMAGE_FIELDS}
+                                model={drawingData}
+                                onFieldChange={updateDrawingField}
+                            />
+                        )}
+                    </QuickSection>
+                );
+            }
+            case 'gemini':
+                return (
+                    <QuickSection title={quickCopy.cloudParamsSectionTitle}>
+                        <SchemaFieldsView
+                            density="compact"
+                            fields={GEMINI_IMAGE_CONFIG_FIELDS}
+                            model={drawingData}
+                            onFieldChange={updateDrawingField}
+                        />
+                    </QuickSection>
+                );
+            case 'grok': {
+                const grokCaps = resolveGrokModelCapabilities(
+                    resolveEffectiveCloudModel(drawingData, 'grok-imagine-image')
+                );
+                if (!grokCaps.supportsAspectRatio && !grokCaps.supportsResolution) {
+                    return null;
+                }
+                return (
+                    <QuickSection title={quickCopy.cloudParamsSectionTitle}>
+                        <SchemaFieldsView
+                            density="compact"
+                            fields={GROK_IMAGE_CONFIG_FIELDS}
+                            model={drawingData}
+                            onFieldChange={updateDrawingField}
+                        />
+                    </QuickSection>
+                );
+            }
+            default:
+                return assertNever(provider, '未支持的快捷面板后端参数渲染服务类型');
+        }
+    };
 
     return (
         <div className="da-fqp-tab-content" data-tab="provider">
@@ -359,115 +484,7 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                 )}
             </QuickSection>
 
-            {activeDrawingPreset && classicRatioState && samplerFields && (
-                <>
-                    <QuickSection title={quickCopy.dimensionsSectionTitle}>
-                        <QuickFormRow label={quickCopy.aspectRatioLabel}>
-                            <SelectControl
-                                value={classicRatioState.matchedId}
-                                options={classicRatioState.options}
-                                onChange={(val) => {
-                                    const patch = buildAspectRatioSelectPatch({
-                                        selectedId: val,
-                                        ratios: DEFAULT_ASPECT_RATIOS,
-                                    });
-                                    if (patch) updateDrawingPatch(patch);
-                                }}
-                            />
-                        </QuickFormRow>
-                    </QuickSection>
-                    <QuickSection title={quickCopy.samplerSectionTitle}>
-                        <SchemaFieldsView
-                            density="compact"
-                            fields={samplerFields}
-                            model={drawingData}
-                            onFieldChange={updateDrawingField}
-                        />
-                    </QuickSection>
-                </>
-            )}
-
-            {activeDrawingPreset && provider === 'sdwebui' && (
-                <QuickSection title={quickCopy.sdwebuiHiresSectionTitle}>
-                    <SchemaFieldsView
-                        density="compact"
-                        fields={SDWEBUI_HIRES_FIELDS}
-                        model={drawingData}
-                        onFieldChange={updateDrawingField}
-                    />
-                </QuickSection>
-            )}
-
-            {activeDrawingPreset && provider === 'novelai' && (
-                <QuickSection title={quickCopy.novelaiQualitySectionTitle}>
-                    <SchemaFieldsView
-                        density="compact"
-                        fields={NOVELAI_QUALITY_FIELDS}
-                        model={drawingData}
-                        onFieldChange={updateDrawingField}
-                    />
-                </QuickSection>
-            )}
-
-            {activeDrawingPreset && provider === 'openai' && openaiCaps && openaiRatioState && (
-                <QuickSection title={quickCopy.cloudParamsSectionTitle}>
-                    <QuickFormRow label={quickCopy.aspectRatioLabel}>
-                        <SelectControl
-                            value={openaiRatioState.matchedId}
-                            options={openaiRatioState.options}
-                            onChange={(val) => {
-                                const patch = buildAspectRatioSelectPatch({
-                                    selectedId: val,
-                                    ratios: openaiRatios,
-                                    supportsAuto: openaiSupportsAuto,
-                                });
-                                if (patch) updateDrawingPatch(patch);
-                            }}
-                        />
-                    </QuickFormRow>
-                    {openaiCaps.family === 'dall-e-3' && (
-                        <SchemaFieldsView
-                            density="compact"
-                            fields={OPENAI_DALLE3_FIELDS}
-                            model={drawingData}
-                            onFieldChange={updateDrawingField}
-                        />
-                    )}
-                    {openaiCaps.family === 'gpt-image' && (
-                        <SchemaFieldsView
-                            density="compact"
-                            fields={OPENAI_GPT_IMAGE_FIELDS}
-                            model={drawingData}
-                            onFieldChange={updateDrawingField}
-                        />
-                    )}
-                </QuickSection>
-            )}
-
-            {activeDrawingPreset && provider === 'gemini' && (
-                <QuickSection title={quickCopy.cloudParamsSectionTitle}>
-                    <SchemaFieldsView
-                        density="compact"
-                        fields={GEMINI_IMAGE_CONFIG_FIELDS}
-                        model={drawingData}
-                        onFieldChange={updateDrawingField}
-                    />
-                </QuickSection>
-            )}
-
-            {activeDrawingPreset &&
-                provider === 'grok' &&
-                grokCaps &&
-                (grokCaps.supportsAspectRatio || grokCaps.supportsResolution) && (
-                    <QuickSection title={quickCopy.cloudParamsSectionTitle}>
-                        <SchemaFieldsView
-                            density="compact"
-                            fields={GROK_IMAGE_CONFIG_FIELDS}
-                            model={drawingData}
-                            onFieldChange={updateDrawingField}
-                        />
-                    </QuickSection>
-                )}
+            {renderProviderSpecificSections()}
         </div>
     );
 }

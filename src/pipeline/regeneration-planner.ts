@@ -22,8 +22,10 @@ import type {
 } from '@types';
 import {
     ALL_PROVIDERS,
+    assertNever,
     isNovelAIUcPreset,
     resolveGeminiModelCapabilities,
+    resolveGrokModelCapabilities,
     resolveNovelAIModelCapabilities,
 } from '../domain';
 import { getTabDisplayTitle } from '../config/tab-descriptors';
@@ -112,7 +114,14 @@ interface OriginalReplayEvaluation {
 
 const VALID_PROVIDERS = new Set<ProviderType>(ALL_PROVIDERS);
 
-const SEED_CAPABLE_PROVIDERS = new Set<ProviderType>(['comfyui', 'sdwebui', 'novelai']);
+const SEED_CAPABLE_BY_PROVIDER: Readonly<Record<ProviderType, boolean>> = {
+    comfyui: true,
+    sdwebui: true,
+    novelai: true,
+    openai: false,
+    gemini: false,
+    grok: false,
+};
 
 /** 校验并归一化服务提供方标识 */
 function normalizeProviderType(engine: unknown): ProviderType | undefined {
@@ -172,7 +181,7 @@ export function resolveRegenCapabilities(
         targetProvider,
         supportsNegative: provider?.supportsNegativePrompt !== false,
         supportsInpaint: provider?.supportsInpaint === true,
-        supportsSeed: SEED_CAPABLE_PROVIDERS.has(targetProvider),
+        supportsSeed: SEED_CAPABLE_BY_PROVIDER[targetProvider],
     };
 }
 
@@ -441,7 +450,7 @@ function buildOriginalParameterOverrides(
             ? meta.resolvedPromptPresetId.trim()
             : '';
 
-    if (SEED_CAPABLE_PROVIDERS.has(providerType)) {
+    if (SEED_CAPABLE_BY_PROVIDER[providerType]) {
         const recordedSeed =
             typeof meta.seed === 'number' && Number.isFinite(meta.seed) && meta.seed >= 0
                 ? Math.floor(meta.seed)
@@ -473,40 +482,46 @@ function buildOriginalParameterOverrides(
         params.scheduler = meta.scheduler.trim();
     }
 
-    if (providerType === 'comfyui') {
-        if (evaluation.targetWorkflowId) {
-            params.workflowId = evaluation.targetWorkflowId;
-            if (inpaint) {
-                params.inpaintPresetId = evaluation.targetWorkflowId;
-            } else {
-                params.txt2imgWorkflowId = evaluation.targetWorkflowId;
-            }
-        }
-        if (
-            evaluation.loaderFamilyMatches &&
-            typeof meta.baseModel === 'string' &&
-            meta.baseModel.trim()
-        ) {
-            params.baseModel = meta.baseModel.trim();
-        }
-        if (evaluation.isSameComfyWorkflow) {
-            if (typeof meta.clipName === 'string' && meta.clipName.trim()) {
-                params.clipName = meta.clipName.trim();
-            }
-            if (typeof meta.vaeName === 'string' && meta.vaeName.trim()) {
-                params.vaeName = meta.vaeName.trim();
-            }
-            if (Array.isArray(meta.extraModels) && meta.extraModels.length > 0) {
-                params.extraModels = [...meta.extraModels];
-            }
-        }
-    } else {
+    const applyFixedBaseModelOverride = () => {
         if (typeof meta.baseModel === 'string' && meta.baseModel.trim()) {
             params.baseModel = meta.baseModel.trim();
             // 显式置空 customModel 覆盖当前预设自定义模型，确保复现原图模型而不被后续预设劫持
             params.customModel = '';
         }
-        if (providerType === 'sdwebui') {
+    };
+
+    switch (providerType) {
+        case 'comfyui': {
+            if (evaluation.targetWorkflowId) {
+                params.workflowId = evaluation.targetWorkflowId;
+                if (inpaint) {
+                    params.inpaintPresetId = evaluation.targetWorkflowId;
+                } else {
+                    params.txt2imgWorkflowId = evaluation.targetWorkflowId;
+                }
+            }
+            if (
+                evaluation.loaderFamilyMatches &&
+                typeof meta.baseModel === 'string' &&
+                meta.baseModel.trim()
+            ) {
+                params.baseModel = meta.baseModel.trim();
+            }
+            if (evaluation.isSameComfyWorkflow) {
+                if (typeof meta.clipName === 'string' && meta.clipName.trim()) {
+                    params.clipName = meta.clipName.trim();
+                }
+                if (typeof meta.vaeName === 'string' && meta.vaeName.trim()) {
+                    params.vaeName = meta.vaeName.trim();
+                }
+                if (Array.isArray(meta.extraModels) && meta.extraModels.length > 0) {
+                    params.extraModels = [...meta.extraModels];
+                }
+            }
+            break;
+        }
+        case 'sdwebui': {
+            applyFixedBaseModelOverride();
             if (typeof meta.vaeName === 'string' && meta.vaeName.trim()) {
                 params.vaeName = meta.vaeName.trim();
             }
@@ -519,12 +534,17 @@ function buildOriginalParameterOverrides(
                     if (meta.hiresUpscaler) params.hiresUpscaler = String(meta.hiresUpscaler);
                     if (typeof meta.hiresScale === 'number') params.hiresScale = meta.hiresScale;
                     if (typeof meta.hiresSteps === 'number') params.hiresSteps = meta.hiresSteps;
-                    if (typeof meta.hiresDenoise === 'number') params.hiresDenoise = meta.hiresDenoise;
+                    if (typeof meta.hiresDenoise === 'number') {
+                        params.hiresDenoise = meta.hiresDenoise;
+                    }
                 } else {
                     params.enableHires = false;
                 }
             }
-        } else if (providerType === 'novelai') {
+            break;
+        }
+        case 'novelai': {
+            applyFixedBaseModelOverride();
             const naiCaps =
                 typeof meta.baseModel === 'string' && meta.baseModel.trim()
                     ? resolveNovelAIModelCapabilities(meta.baseModel.trim(), meta.v5Effort ?? 'high')
@@ -561,24 +581,15 @@ function buildOriginalParameterOverrides(
             } else if (naiCaps?.supportsStraightAlpha) {
                 params.straightAlpha = false;
             }
-        } else {
+            break;
+        }
+        case 'openai': {
+            applyFixedBaseModelOverride();
             if (typeof meta.aspectRatio === 'string' && meta.aspectRatio.trim()) {
                 params.aspectRatio = meta.aspectRatio.trim();
-            } else if (providerType === 'openai' && !inpaint && params.width && params.height) {
+            } else if (!inpaint && params.width && params.height) {
                 // OpenAI 固定像素历史记录缺乏 aspectRatio 字段时显式锁定 custom，防止被预设默认值 'auto' 覆盖
                 params.aspectRatio = 'custom';
-            }
-            if (typeof meta.imageSize === 'string' && meta.imageSize.trim()) {
-                params.imageSize = meta.imageSize.trim();
-            } else if (
-                providerType === 'gemini' &&
-                meta.baseModel &&
-                resolveGeminiModelCapabilities(meta.baseModel).supportsImageSize
-            ) {
-                params.imageSize = 'auto';
-            }
-            if (typeof meta.resolution === 'string' && meta.resolution.trim()) {
-                params.resolution = meta.resolution.trim();
             }
             if (typeof meta.quality === 'string' && meta.quality.trim()) {
                 params.quality = meta.quality.trim();
@@ -592,7 +603,44 @@ function buildOriginalParameterOverrides(
             if (typeof meta.outputFormat === 'string' && meta.outputFormat.trim()) {
                 params.outputFormat = meta.outputFormat.trim();
             }
+            break;
         }
+        case 'gemini': {
+            applyFixedBaseModelOverride();
+            if (typeof meta.aspectRatio === 'string' && meta.aspectRatio.trim()) {
+                params.aspectRatio = meta.aspectRatio.trim();
+            }
+            if (typeof meta.imageSize === 'string' && meta.imageSize.trim()) {
+                params.imageSize = meta.imageSize.trim();
+            } else if (
+                meta.baseModel &&
+                resolveGeminiModelCapabilities(meta.baseModel).supportsImageSize
+            ) {
+                params.imageSize = 'auto';
+            }
+            break;
+        }
+        case 'grok': {
+            applyFixedBaseModelOverride();
+            const grokCaps = resolveGrokModelCapabilities(meta.baseModel);
+            if (
+                grokCaps.supportsAspectRatio &&
+                typeof meta.aspectRatio === 'string' &&
+                meta.aspectRatio.trim()
+            ) {
+                params.aspectRatio = meta.aspectRatio.trim();
+            }
+            if (
+                grokCaps.supportsResolution &&
+                typeof meta.resolution === 'string' &&
+                meta.resolution.trim()
+            ) {
+                params.resolution = meta.resolution.trim();
+            }
+            break;
+        }
+        default:
+            assertNever(providerType, '未支持重绘参数复现的服务类型');
     }
 
     return params;
@@ -661,7 +709,7 @@ export function buildRegenerationSubmitSpec(
         parameters.negativePrompt = trimmedNeg;
     }
 
-    if (SEED_CAPABLE_PROVIDERS.has(activeEngine)) {
+    if (SEED_CAPABLE_BY_PROVIDER[activeEngine]) {
         const recordedSeed =
             typeof meta?.seed === 'number' && Number.isFinite(meta.seed) && meta.seed >= 0
                 ? Math.floor(meta.seed)

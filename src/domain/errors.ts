@@ -80,3 +80,10 @@ export function extractUserFacingErrorMessage(
     }
     return fallbackMessage;
 }
+
+/**
+ * 编译期穷举断言辅助函数（用于 switch 默认分支，确保新增联合枚举成员时触发编译错误）。
+ */
+export function assertNever(value: never, context = '未处理的分支枚举值'): never {
+    throw new Error(`${context}: ${String(value)}`);
+}

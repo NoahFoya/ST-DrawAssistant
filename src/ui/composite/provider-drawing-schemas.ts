@@ -10,6 +10,7 @@ import type { DrawingPresetData, NovelAIUcPreset, ProviderType } from '@types';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import {
     type AspectRatioPreset,
+    assertNever,
     GPT_IMAGE_BACKGROUND_OPTIONS,
     GPT_IMAGE_OUTPUT_FORMAT_OPTIONS,
     GPT_IMAGE_QUALITY_OPTIONS,
@@ -63,43 +64,53 @@ export function resolveDrawingDraftPatch(
     patch: Partial<DrawingPresetData>,
     serviceContext?: { readonly serviceId?: string; readonly serverUrl?: string }
 ): Partial<DrawingPresetData> {
-    if (
-        provider === 'novelai' &&
-        ('baseModel' in patch || 'customModel' in patch || 'v5Effort' in patch)
-    ) {
-        const reconciled = reconcileNovelAIDraftForModel(draft, {
-            ...('baseModel' in patch ? { baseModel: String(patch.baseModel || '') } : {}),
-            ...('customModel' in patch ? { customModel: String(patch.customModel || '') } : {}),
-            ...('v5Effort' in patch
-                ? { v5Effort: patch.v5Effort === 'medium' ? 'medium' : 'high' }
-                : {}),
-        });
-        return { ...patch, ...reconciled };
+    switch (provider) {
+        case 'novelai': {
+            if (!('baseModel' in patch || 'customModel' in patch || 'v5Effort' in patch)) {
+                return patch;
+            }
+            const reconciled = reconcileNovelAIDraftForModel(draft, {
+                ...('baseModel' in patch ? { baseModel: String(patch.baseModel || '') } : {}),
+                ...('customModel' in patch ? { customModel: String(patch.customModel || '') } : {}),
+                ...('v5Effort' in patch
+                    ? { v5Effort: patch.v5Effort === 'medium' ? 'medium' : 'high' }
+                    : {}),
+            });
+            return { ...patch, ...reconciled };
+        }
+        case 'openai': {
+            if (!('baseModel' in patch || 'customModel' in patch)) {
+                return patch;
+            }
+            const merged: DrawingPresetData = { ...draft, ...patch };
+            const dimPatch = reconcileOpenAIDimensionsForModel({
+                baseModel: merged.baseModel,
+                customModel: merged.customModel,
+                serviceId: serviceContext?.serviceId,
+                serverUrl: serviceContext?.serverUrl,
+                aspectRatio: merged.aspectRatio,
+                width: merged.width,
+                height: merged.height,
+                quality: merged.quality,
+            });
+            return { ...patch, ...dimPatch };
+        }
+        case 'gemini': {
+            if (!('baseModel' in patch || 'customModel' in patch)) {
+                return patch;
+            }
+            const merged: DrawingPresetData = { ...draft, ...patch };
+            const effectiveModel = resolveEffectiveCloudModel(merged, 'gemini-2.5-flash-image');
+            const sizePatch = reconcileGeminiImageSizeForModel(effectiveModel, merged.imageSize);
+            return sizePatch ? { ...patch, ...sizePatch } : patch;
+        }
+        case 'comfyui':
+        case 'sdwebui':
+        case 'grok':
+            return patch;
+        default:
+            return assertNever(provider, '未处理的生图草稿校准服务类型');
     }
-
-    if (provider === 'openai' && ('baseModel' in patch || 'customModel' in patch)) {
-        const merged: DrawingPresetData = { ...draft, ...patch };
-        const dimPatch = reconcileOpenAIDimensionsForModel({
-            baseModel: merged.baseModel,
-            customModel: merged.customModel,
-            serviceId: serviceContext?.serviceId,
-            serverUrl: serviceContext?.serverUrl,
-            aspectRatio: merged.aspectRatio,
-            width: merged.width,
-            height: merged.height,
-            quality: merged.quality,
-        });
-        return { ...patch, ...dimPatch };
-    }
-
-    if (provider === 'gemini' && ('baseModel' in patch || 'customModel' in patch)) {
-        const merged: DrawingPresetData = { ...draft, ...patch };
-        const effectiveModel = resolveEffectiveCloudModel(merged, 'gemini-2.5-flash-image');
-        const sizePatch = reconcileGeminiImageSizeForModel(effectiveModel, merged.imageSize);
-        return sizePatch ? { ...patch, ...sizePatch } : patch;
-    }
-
-    return patch;
 }
 
 /**
@@ -768,7 +779,29 @@ export function createQuickSamplerFields(params: {
     readonly getSchedulerOptions: (draft: DrawingPresetData) => SelectOption[];
 }): FieldSchema<DrawingPresetData>[] {
     const isNovelAI = params.provider === 'novelai';
-    const rangeConfig = isNovelAI ? NOVELAI_RANGE_CONFIG : SD_RANGE_CONFIG;
+    let rangeConfig = SD_RANGE_CONFIG;
+    let defaultCfg: number;
+    let extraField: FieldSchema<DrawingPresetData> | null = null;
+
+    switch (params.provider) {
+        case 'comfyui':
+            rangeConfig = SD_RANGE_CONFIG;
+            defaultCfg = 6;
+            break;
+        case 'sdwebui':
+            rangeConfig = SD_RANGE_CONFIG;
+            defaultCfg = 5.5;
+            extraField = SDWEBUI_CLIP_SKIP_FIELD;
+            break;
+        case 'novelai':
+            rangeConfig = NOVELAI_RANGE_CONFIG;
+            defaultCfg = rangeConfig.cfgScale?.defaultValue ?? 5;
+            extraField = NOVELAI_CFG_RESCALE_FIELD;
+            break;
+        default:
+            return assertNever(params.provider, '未支持的采样器快捷字段服务类型');
+    }
+
     const stepsCfg = rangeConfig.steps ?? { min: 1, max: 100, step: 1, defaultValue: 25 };
     const cfgScaleCfg = rangeConfig.cfgScale ?? {
         min: 0.0,
@@ -776,12 +809,6 @@ export function createQuickSamplerFields(params: {
         step: 0.1,
         defaultValue: 7.0,
     };
-    const defaultCfg =
-        params.provider === 'sdwebui'
-            ? 5.5
-            : params.provider === 'comfyui'
-              ? 6
-              : (cfgScaleCfg.defaultValue ?? 5);
 
     const samplerCopy = uiCatalog.providers.shared.samplerCard.fields;
     const fields: FieldSchema<DrawingPresetData>[] = [
@@ -851,10 +878,8 @@ export function createQuickSamplerFields(params: {
         },
     ];
 
-    if (params.provider === 'sdwebui') {
-        fields.push(SDWEBUI_CLIP_SKIP_FIELD);
-    } else if (isNovelAI) {
-        fields.push(NOVELAI_CFG_RESCALE_FIELD);
+    if (extraField) {
+        fields.push(extraField);
     }
 
     return fields;
