@@ -728,6 +728,67 @@ function cleanTagSegments(
 }
 
 /**
+ * 提取单条绘画标签去除外层权重包壳后的标准化比对键（用于去重与精准移除）。
+ *
+ * @remarks
+ * 支持 `(tag:1.2)`、`((tag))`、`[tag]`、`{tag}` 与 NovelAI `1.2::tag::` / `1.2::tag` 语法，
+ * 同时保留 `hatsune miku (vocaloid)` 等词尾补充括号，不误伤标签语义。
+ */
+export function normalizeTagKey(rawTag: string): string {
+    let text = (rawTag || '').trim();
+    if (!text) {
+        return '';
+    }
+
+    // 剥离 NovelAI 前后数值权重定界符 `1.2::tag::` 或 `-0.5::tag`
+    text = text.replace(/^[-+]?\d+(?:\.\d+)?::\s*/, '');
+    text = text.replace(/\s*::$/, '');
+
+    // 剥离完整包住整串词条的外层括号组（含 `(tag:1.2)` 与多层嵌套 `((tag))` / `[tag]` / `{tag}`）
+    let changed = true;
+    while (changed && text.length >= 2) {
+        changed = false;
+        text = text.trim();
+        const first = text[0];
+        const last = text[text.length - 1];
+        const pairMatch =
+            (first === '(' && last === ')') ||
+            (first === '[' && last === ']') ||
+            (first === '{' && last === '}');
+        if (pairMatch) {
+            // 校验首尾括号确实配对包裹整段，而不是 `(a) foo (b)` 两端拼接
+            let depth = 0;
+            let closesAtEnd = true;
+            for (let i = 0; i < text.length; i += 1) {
+                const ch = text[i];
+                if (ch === '\\') {
+                    i += 1;
+                    continue;
+                }
+                if (ch === first) depth += 1;
+                else if (ch === last) {
+                    depth -= 1;
+                    if (depth === 0 && i < text.length - 1) {
+                        closesAtEnd = false;
+                        break;
+                    }
+                }
+            }
+            if (closesAtEnd && depth === 0) {
+                let inner = text.slice(1, -1).trim();
+                if (first === '(') {
+                    inner = inner.replace(/:[-+]?\d+(?:\.\d+)?$/, '').trim();
+                }
+                text = inner;
+                changed = true;
+            }
+        }
+    }
+
+    return text.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/**
  * 合并多段逗号分隔的标签字符串，按首次出现顺序不区分大小写去重。
  */
 export function dedupeCommaTags(segments: readonly string[]): string {

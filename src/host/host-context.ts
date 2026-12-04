@@ -52,6 +52,94 @@ export function getHostActiveChatId(): string | undefined {
     return ctx?.chatId;
 }
 
+/** 获取当前宿主聊天消息总条数；无会话或非宿主环境返回 0 */
+export function getHostChatLength(): number {
+    const chat = getHostContext()?.chat;
+    return Array.isArray(chat) ? chat.length : 0;
+}
+
+export interface HostChatMessageSliceItem {
+    readonly index: number;
+    readonly message: ChatMessage;
+}
+
+/** 按下标半开区间 `[fromIndex, toIndexExclusive)` 安全截取宿主聊天消息 */
+export function getHostChatMessages(
+    fromIndex: number,
+    toIndexExclusive?: number
+): HostChatMessageSliceItem[] {
+    const chat = getHostContext()?.chat;
+    if (!Array.isArray(chat) || chat.length === 0) {
+        return [];
+    }
+    const start = Math.max(0, Math.floor(fromIndex));
+    const end =
+        toIndexExclusive === undefined
+            ? chat.length
+            : Math.min(chat.length, Math.floor(toIndexExclusive));
+    if (start >= end) {
+        return [];
+    }
+    const items: HostChatMessageSliceItem[] = [];
+    for (let i = start; i < end; i += 1) {
+        const msg = chat[i];
+        if (msg) {
+            items.push({ index: i, message: msg });
+        }
+    }
+    return items;
+}
+
+export interface HostCharacterCardSummary {
+    readonly name: string;
+    readonly description: string;
+    readonly personality: string;
+    readonly scenario: string;
+    readonly userName?: string;
+}
+
+/** 只读读取当前活动角色卡基础设定摘要（不修改宿主对象） */
+export function getHostActiveCharacterCardInfo(): HostCharacterCardSummary | null {
+    const ctx = getHostContext();
+    if (!ctx) {
+        return null;
+    }
+    const chars = Array.isArray(ctx.characters) ? ctx.characters : [];
+    let activeCard: Record<string, unknown> | undefined;
+    if (ctx.characterId !== undefined && ctx.characterId !== null && ctx.characterId !== '') {
+        const numIdx = Number(ctx.characterId);
+        if (Number.isInteger(numIdx) && numIdx >= 0 && numIdx < chars.length) {
+            const candidate = chars[numIdx];
+            if (isPlainObject(candidate)) {
+                activeCard = candidate;
+            }
+        }
+    }
+
+    const pickString = (obj: Record<string, unknown> | undefined, key: string): string => {
+        const val = obj?.[key];
+        return typeof val === 'string' ? val.trim() : '';
+    };
+
+    const name = pickString(activeCard, 'name') || (typeof ctx.name2 === 'string' ? ctx.name2.trim() : '');
+    const description = pickString(activeCard, 'description');
+    const personality = pickString(activeCard, 'personality');
+    const scenario = pickString(activeCard, 'scenario');
+    const userName = typeof ctx.name1 === 'string' && ctx.name1.trim() ? ctx.name1.trim() : undefined;
+
+    if (!name && !description && !personality && !scenario) {
+        return null;
+    }
+
+    return {
+        name,
+        description,
+        personality,
+        scenario,
+        ...(userName ? { userName } : {}),
+    };
+}
+
 /** 按消息下标获取宿主聊天消息对象 */
 export function getHostChatMessage(messageId: number): ChatMessage | undefined {
     const chat = getHostContext()?.chat;

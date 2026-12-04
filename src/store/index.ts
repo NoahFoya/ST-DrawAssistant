@@ -16,5 +16,6 @@ export * from './settings-repository';
 export * from './preset-repository';
 export * from './preset-lifecycle';
 export * from './session-material-store';
+export * from './ai-change-log-store';
 export * from './settings-store';
 

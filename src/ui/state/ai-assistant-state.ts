@@ -18,18 +18,29 @@ import {
     type AiPromptPreset,
     type AiPromptSamplingOverride,
     type AiTaskId,
+    type AiTrackingSettings,
     type LlmCapability,
     type LlmChannelConfig,
     type LlmConnectionTestResult,
 } from '../../domain';
 import { aiAssistantService } from '../../pipeline/llm/ai-assistant-service';
-import { settingsStore } from '../../store';
+import {
+    TextChannelNotConfiguredError,
+    revertChangeLogEntry,
+    revertChangeLogOp,
+    runDnaTrackRecentFloorsTask,
+} from '../../pipeline/llm/tasks/dna-track-task';
+import {
+    aiChangeLogStore,
+    settingsStore,
+    type AiChangeLogEntry,
+} from '../../store';
 import { eventBus } from '../../util/event-bus';
 import { logger } from '../../util/logger';
 import { Toast } from '../feedback/toast';
 import type { Disposable } from '../types';
 
-export type AiAssistantSubTab = 'models' | 'prompts';
+export type AiAssistantSubTab = 'models' | 'prompts' | 'tracking';
 
 export interface ChannelTestFeedback {
     readonly status: 'idle' | 'testing' | 'ok' | 'error';
@@ -69,8 +80,18 @@ export class AiAssistantState implements Disposable {
         aiAssistantService.previewCompiledPreset(this.draftPreset.value)
     );
 
+    // ─── 楼层特征追踪与日志状态 (3A) ──────────────────────────
+    public readonly trackingRunning = signal<boolean>(false);
+    public readonly trackingFeedback = signal<{
+        readonly tone: 'idle' | 'ok' | 'warn' | 'error';
+        readonly message: string;
+    }>({ tone: 'idle', message: '' });
+    public readonly changeLogEntries = signal<AiChangeLogEntry[]>(aiChangeLogStore.listEntries());
+
     private disposed = false;
     private unlistenSettings: (() => void) | null = null;
+    private unlistenChangeLog: (() => void) | null = null;
+    private trackingAbortCtrl: AbortController | null = null;
 
     public constructor() {
         this.unlistenSettings = eventBus.on('settings:updated', (data) => {
@@ -89,11 +110,16 @@ export class AiAssistantState implements Disposable {
                 }
             }
         });
+        this.unlistenChangeLog = eventBus.on('ai-change-log:updated', () => {
+            if (this.disposed) return;
+            this.changeLogEntries.value = aiChangeLogStore.listEntries();
+        });
     }
 
     public activate(): void {
         if (this.disposed) return;
         this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        this.changeLogEntries.value = aiChangeLogStore.listEntries();
         if (!this.presetDirty.peek()) {
             this.draftPreset.value = aiAssistantService.getActiveTaskPreset(
                 this.activeTaskId.peek()
@@ -102,15 +128,21 @@ export class AiAssistantState implements Disposable {
     }
 
     public deactivate(): void {
+        this.cancelManualTracking();
         aiAssistantService.abortAll();
     }
 
     public dispose(): void {
         if (this.disposed) return;
         this.disposed = true;
+        this.cancelManualTracking();
         if (this.unlistenSettings) {
             this.unlistenSettings();
             this.unlistenSettings = null;
+        }
+        if (this.unlistenChangeLog) {
+            this.unlistenChangeLog();
+            this.unlistenChangeLog = null;
         }
         aiAssistantService.abortAll();
     }
@@ -540,5 +572,111 @@ export class AiAssistantState implements Disposable {
             next.add(groupName);
         }
         this.collapsedGroups.value = next;
+    }
+
+    // ─── 楼层追踪配置与变更回退 (3A) ──────────────────────────
+
+    public updateTracking(patch: Partial<AiTrackingSettings>): void {
+        const current = settingsStore.get('aiAssistant');
+        const nextTracking: AiTrackingSettings = {
+            ...current.tracking,
+            ...patch,
+        };
+        settingsStore.set('aiAssistant', {
+            ...current,
+            tracking: nextTracking,
+        });
+        this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+    }
+
+    public cancelManualTracking(): void {
+        if (this.trackingAbortCtrl) {
+            this.trackingAbortCtrl.abort(new DOMException('用户取消追踪', 'AbortError'));
+            this.trackingAbortCtrl = null;
+        }
+    }
+
+    public async runManualTracking(): Promise<void> {
+        if (this.trackingRunning.peek()) return;
+        this.trackingRunning.value = true;
+        this.trackingFeedback.value = { tone: 'idle', message: '' };
+        const controller = new AbortController();
+        this.trackingAbortCtrl = controller;
+
+        try {
+            const res = await runDnaTrackRecentFloorsTask({
+                source: 'manual',
+                signal: controller.signal,
+            });
+            if (this.disposed) return;
+
+            this.changeLogEntries.value = aiChangeLogStore.listEntries();
+            if (res.status === 'skipped') {
+                this.trackingFeedback.value = { tone: 'warn', message: res.summary };
+                Toast.info(res.summary);
+            } else if (res.status === 'noop') {
+                this.trackingFeedback.value = {
+                    tone: 'ok',
+                    message: `${res.summary}（本轮无需修改档案）`,
+                };
+                Toast.info('分析完成：近期剧情无需调整角色或服装档案');
+            } else if (res.entry) {
+                const count = res.entry.ops.length;
+                const msg = `已完成追踪 (#${res.floorRange.from}-#${res.floorRange.to})：应用 ${count} 项变更 · ${res.summary}`;
+                this.trackingFeedback.value = { tone: 'ok', message: msg };
+                Toast.success(msg);
+            }
+        } catch (err: unknown) {
+            if (this.disposed) return;
+            if (err instanceof DOMException && err.name === 'AbortError') {
+                this.trackingFeedback.value = { tone: 'warn', message: '已取消本轮追踪分析' };
+                Toast.info('已取消本轮追踪分析');
+                return;
+            }
+            const message =
+                err instanceof TextChannelNotConfiguredError
+                    ? err.message
+                    : err instanceof Error
+                      ? err.message
+                      : String(err || '楼层追踪失败');
+            logger.warn('[AiAssistantState] 手动楼层追踪失败:', message);
+            this.trackingFeedback.value = { tone: 'error', message };
+            Toast.error(`楼层追踪失败: ${message}`);
+        } finally {
+            this.trackingAbortCtrl = null;
+            if (!this.disposed) {
+                this.trackingRunning.value = false;
+            }
+        }
+    }
+
+    public async revertSingleOp(entryId: string, opId: string): Promise<void> {
+        const res = await revertChangeLogOp(entryId, opId);
+        if (this.disposed) return;
+        this.changeLogEntries.value = aiChangeLogStore.listEntries();
+        if (res.status === 'reverted') {
+            Toast.success('已回退该条 AI 修改');
+        } else if (res.status === 'conflict') {
+            Toast.warning(res.detail || '检测到后续修改冲突，已跳过回退');
+        }
+    }
+
+    public async revertBatchEntry(entryId: string): Promise<void> {
+        const outcomes = await revertChangeLogEntry(entryId);
+        if (this.disposed) return;
+        this.changeLogEntries.value = aiChangeLogStore.listEntries();
+        const revertedCount = outcomes.filter((o) => o.status === 'reverted').length;
+        const conflictCount = outcomes.filter((o) => o.status === 'conflict').length;
+        if (conflictCount > 0) {
+            Toast.warning(`已回退 ${revertedCount} 项，${conflictCount} 项因后续修改冲突跳过`);
+        } else if (revertedCount > 0) {
+            Toast.success(`已撤销本批全部 ${revertedCount} 项 AI 修改`);
+        }
+    }
+
+    public clearChangeLogs(): void {
+        aiChangeLogStore.clearAll();
+        this.changeLogEntries.value = [];
+        Toast.info('已清空当前会话 AI 追踪历史日志');
     }
 }

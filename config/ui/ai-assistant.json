@@ -2,7 +2,8 @@
   "$schema": "st-drawassistant-ui-catalog-v1",
   "subTabs": {
     "models": "模型与接口",
-    "prompts": "提示词预设"
+    "prompts": "提示词预设",
+    "tracking": "楼层追踪"
   },
   "modelsPanel": {
     "channels": {
@@ -227,5 +228,64 @@
     "runningBtn": "正在识别分析...",
     "cancelTaskBtn": "取消识别",
     "closeBtn": "关闭"
+  },
+  "trackingPanel": {
+    "settingsCard": {
+      "title": "近期楼层角色特征动态追踪",
+      "subtitle": "阅读故事近期对话，自动提取外观变动、临时损伤与换装行为并同步至当前会话档案（不改写全局预设库）"
+    },
+    "fields": {
+      "enabled": {
+        "label": "启用楼层追踪模块",
+        "tooltip": "开启后允许通过手动或（下一批提供的）自动模式同步近期故事中的角色外观与服装变化。"
+      },
+      "mode": {
+        "label": "触发执行模式",
+        "tooltip": "当前版本开放「手动触发」；审阅弹窗与全自动后台触发将在下一阶段补齐后开放。",
+        "options": {
+          "manual": "手动触发（当前可用 · 审阅与自动模式下一批开放）"
+        }
+      },
+      "windowFloors": {
+        "label": "分析窗口楼层数",
+        "unit": "层",
+        "tooltip": "每次分析抽取最近 N 条有效对话楼层（范围 1–10 层）。"
+      },
+      "everyNFloors": {
+        "label": "自动追踪间隔（预留）",
+        "unit": "层",
+        "tooltip": "设定每累计产生多少个有效 AI 回复楼层后触发一轮追踪（下一批开放自动触发时生效）。"
+      },
+      "onlyMatchedCharacters": {
+        "label": "仅追踪出场/已激活角色",
+        "tooltip": "开启后仅当近期楼层中出现当前会话角色的名称/别名，或存在常驻激活角色时才调用文本大模型；无人出场时自动跳过请求。"
+      },
+      "allowNewOutfits": {
+        "label": "允许自动新建服装档案",
+        "tooltip": "允许 AI 在检测到角色换穿全新款式服装时于当前会话下新建对应服装并自动绑定。"
+      },
+      "includeCardInfo": {
+        "label": "注入角色卡基础设定",
+        "tooltip": "附带当前聊天所绑角色卡的名称、性格与外貌设定摘要，帮助追踪模型更准确理解人物特征。"
+      }
+    },
+    "actionCard": {
+      "title": "手动执行与诊断",
+      "subtitle": "对当前聊天近期对话立即执行一次追踪分析，调用前会自动校验「纯文本推理」模型通道",
+      "notConfiguredTitle": "尚未配置纯文本推理模型通道",
+      "notConfiguredDesc": "运行角色追踪前需先在「模型与接口」开启「纯文本推理通道」并完成服务地址与模型填写。",
+      "goModelsBtn": "前往配置纯文本模型",
+      "runNowBtn": "立即追踪近期楼层",
+      "runningBtn": "正在分析近期楼层...",
+      "cancelBtn": "取消本次追踪"
+    },
+    "historyCard": {
+      "title": "当前会话变更日志与回退",
+      "subtitle": "记录每轮 AI 修改的触发依据与字段前后快照（最多保存 50 批），支持单条精确回退及冲突防覆盖保护",
+      "emptyHint": "当前聊天会话下暂无 AI 追踪变更记录。",
+      "clearAllBtn": "清空日志",
+      "revertEntryBtn": "撤销本批",
+      "revertOpBtn": "回退此项"
+    }
   }
 }

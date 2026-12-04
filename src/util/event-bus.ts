@@ -97,7 +97,14 @@ export type AppEventMap = {
             | 'config-updated'
             | 'material-synced'
             | 'session-changed'
-            | 'reset';
+            | 'reset'
+            | 'ai-tracked'
+            | 'ai-reverted';
+    };
+    /** AI 助手角色追踪历史变更日志更新通知 */
+    'ai-change-log:updated': {
+        chatId?: string;
+        reason: 'appended' | 'reverted' | 'marked-stale' | 'cleared' | 'session-changed';
     };
 };
 

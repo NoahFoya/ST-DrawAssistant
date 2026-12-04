@@ -55,10 +55,20 @@ export interface SessionMaterialStoreOptions {
     readonly globalPort?: GlobalMaterialStorePort;
 }
 
+export type SessionMaterialCommitReason =
+    | 'rule-updated'
+    | 'config-updated'
+    | 'material-synced'
+    | 'session-changed'
+    | 'reset'
+    | 'ai-tracked'
+    | 'ai-reverted';
+
 export interface UpsertSessionMaterialOptions {
     readonly enable?: boolean;
     readonly triggerMode?: ActivationTriggerMode;
     readonly globalSyncId?: string;
+    readonly reason?: SessionMaterialCommitReason;
 }
 
 export interface ImportGlobalToSessionOptions {
@@ -396,7 +406,7 @@ export class SessionMaterialStore {
 
     private commitState(
         nextState: SessionMaterialState,
-        reason: 'rule-updated' | 'config-updated' | 'material-synced' | 'session-changed' | 'reset'
+        reason: SessionMaterialCommitReason
     ): SessionMaterialState {
         const normalized = normalizeSessionMaterialState(nextState);
         const hostMeta = getHostChatMetadata();
@@ -534,7 +544,7 @@ export class SessionMaterialStore {
                 [ruleGroup]: nextRules,
                 syncMeta: nextSyncMeta,
             },
-            'material-synced'
+            options?.reason ?? 'material-synced'
         );
         return savedItem;
     }
@@ -542,7 +552,11 @@ export class SessionMaterialStore {
     /**
      * 从当前会话中移除一条角色或服装档案（不影响全局预设库；移除服装时同步清理会话角色上的对应引用）。
      */
-    public deleteSessionMaterial(kind: 'character' | 'outfit', materialId: string): boolean {
+    public deleteSessionMaterial(
+        kind: 'character' | 'outfit',
+        materialId: string,
+        reason: SessionMaterialCommitReason = 'material-synced'
+    ): boolean {
         const cleanId = (materialId || '').trim();
         if (!cleanId) return false;
         const cur = this.getState();
@@ -575,7 +589,7 @@ export class SessionMaterialStore {
                 [ruleGroup]: nextRules,
                 syncMeta: nextSyncMeta,
             },
-            'material-synced'
+            reason
         );
         return true;
     }

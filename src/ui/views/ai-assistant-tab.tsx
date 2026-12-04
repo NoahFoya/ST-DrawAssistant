@@ -17,6 +17,7 @@ import {
 import { AiAssistantState, type AiAssistantSubTab } from '../state/ai-assistant-state';
 import { ModelsPanel } from './ai-assistant/models-panel';
 import { PromptsPanel } from './ai-assistant/prompts-panel';
+import { TrackingPanel } from './ai-assistant/tracking-panel';
 
 const AI_UI = uiCatalog.aiAssistant;
 
@@ -33,6 +34,7 @@ export function AiAssistantTab(props: { readonly state: AiAssistantState }): VNo
                     options={[
                         { label: AI_UI.subTabs.models, value: 'models' },
                         { label: AI_UI.subTabs.prompts, value: 'prompts' },
+                        { label: AI_UI.subTabs.tracking, value: 'tracking' },
                     ]}
                     onChange={(val) => {
                         state.subTab.value = val as AiAssistantSubTab;
@@ -42,6 +44,7 @@ export function AiAssistantTab(props: { readonly state: AiAssistantState }): VNo
 
             {currentTab === 'models' && <ModelsPanel state={state} />}
             {currentTab === 'prompts' && <PromptsPanel state={state} />}
+            {currentTab === 'tracking' && <TrackingPanel state={state} />}
         </div>
     );
 }
@@ -58,7 +61,7 @@ export function createAiAssistantTabView(): StatefulSettingsView<AiAssistantStat
         onDeactivate: () => state.deactivate(),
         onDispose: () => state.dispose(),
         onNavigateSubTab: (sub) => {
-            if (sub === 'models' || sub === 'prompts') {
+            if (sub === 'models' || sub === 'prompts' || sub === 'tracking') {
                 state.subTab.value = sub;
             }
         },
