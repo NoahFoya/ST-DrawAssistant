@@ -4,6 +4,13 @@
 
 ---
 
+## [1.8.0] - 2026-12-05
+
+### 变更与准备
+- **前置版本升级与基础梳理**：将 `package.json`、`package-lock.json`、`manifest.json`、`EXTENSION_VERSION`（[constants.ts](./src/config/constants.ts)）及 [changelog.json](./config/changelog.json) 统一更新为 `1.8.0`，承接配置版本迁移基础（`migrateSettingsSchema`）与核心调度/预处理拆解重构，作为「AI 助手」模块分批实施的前置基线版本。
+
+---
+
 ## [1.7.5] - 2026-12-03
 
 ### 变更与重构
