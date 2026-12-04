@@ -15,6 +15,7 @@
 import localforage from 'localforage';
 import type { LocalLexiconFileMeta, LocalCustomWordItem } from '@types';
 import { eventBus } from '../util/event-bus';
+import { logger } from '../util/logger';
 import { isQuotaExceededError } from '../util/object-safety';
 
 const KEY_FILES_META = 'files_meta';
@@ -442,8 +443,10 @@ export class LocalLexiconStorage {
         this._memoryFallback.delete(key);
         try {
             await this._store.removeItem(key);
-        } catch {
-            // 忽略非浏览器环境驱动缺失异常
+        } catch (err) {
+            if (typeof indexedDB !== 'undefined') {
+                logger.debug(`[LocalLexiconStorage] 移除本地词库项失败 (${key}):`, err);
+            }
         }
     }
 
@@ -534,10 +537,14 @@ export class LocalLexiconStorage {
             } catch (err) {
                 if (existingPreset && previousEntries !== null) {
                     await this._setItem(`${KEY_FILE_ENTRIES_PREFIX}${id}`, previousEntries).catch(
-                        () => {}
+                        (rollbackErr) => {
+                            logger.warn(`[LocalLexiconStorage] 恢复旧词库条目失败 (${id}):`, rollbackErr);
+                        }
                     );
                 } else {
-                    await this._removeItem(`${KEY_FILE_ENTRIES_PREFIX}${id}`).catch(() => {});
+                    await this._removeItem(`${KEY_FILE_ENTRIES_PREFIX}${id}`).catch((rollbackErr) => {
+                        logger.warn(`[LocalLexiconStorage] 回滚删除词库条目失败 (${id}):`, rollbackErr);
+                    });
                 }
                 throw err;
             }
@@ -860,8 +867,10 @@ export class LocalLexiconStorage {
             this._memoryFallback.clear();
             try {
                 await this._store.clear();
-            } catch {
-                // 忽略非浏览器环境异常
+            } catch (err) {
+                if (typeof indexedDB !== 'undefined') {
+                    logger.debug('[LocalLexiconStorage] 清空本地词库失败:', err);
+                }
             }
             eventBus.emit('lexicon:local-updated', { reason: 'all-cleared' });
         });

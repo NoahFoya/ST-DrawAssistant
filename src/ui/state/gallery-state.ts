@@ -384,8 +384,8 @@ export class GalleryState implements Disposable {
                         this.temporaryPreviewUrls.set(record.imageId, displayUrl);
                     }
                 }
-            } catch {
-                // 忽略临时 URL 解析异常
+            } catch (err) {
+                logger.debug(`[GalleryState] 生成重绘临时预览失败 (${record.imageId}):`, err);
             }
         }
 
@@ -662,8 +662,8 @@ export class GalleryState implements Disposable {
                             newUrls.push(created);
                         }
                     }
-                } catch {
-                    // 忽略单张图片 Blob 读取异常
+                } catch (err) {
+                    logger.debug(`[GalleryState] 读取图库图像预览失败 (${record.imageId}):`, err);
                 }
             }
 

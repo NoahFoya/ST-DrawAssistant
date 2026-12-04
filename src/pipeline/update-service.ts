@@ -296,6 +296,7 @@ export class UpdateService {
                         ? err
                         : new DOMException('Aborted', 'AbortError');
                 }
+                logger.debug(`[UpdateService] 宿主 Git 版本接口查询异常 (${target}):`, err);
             } finally {
                 cleanup();
             }
@@ -370,6 +371,7 @@ export class UpdateService {
                     ? err
                     : new DOMException('Aborted', 'AbortError');
             }
+            logger.debug(`[UpdateService] 解析仓库默认分支异常 (${repo}):`, err);
         } finally {
             cleanup();
         }
@@ -465,11 +467,11 @@ export class UpdateService {
                 if (typeof json?.version === 'string' && json.version.trim()) {
                     return json.version.trim();
                 }
-            } catch {
+            } catch (err: unknown) {
                 if (externalSignal?.aborted) {
                     throw new DOMException('Aborted', 'AbortError');
                 }
-                // 继续尝试下一个静态清单源
+                logger.debug(`[UpdateService] 静态版本清单拉取失败 (${url}):`, err);
             } finally {
                 cleanup();
             }
@@ -722,8 +724,8 @@ export class UpdateService {
                                 );
                                 remoteSha = commit.sha;
                                 remoteMessage = commit.message;
-                            } catch {
-                                // 宿主已确认存在远程新提交；补充摘要失败不影响一键更新可用性
+                            } catch (err: unknown) {
+                                logger.debug('[UpdateService] 补充远端最新提交摘要失败:', err);
                             }
                         }
 
@@ -788,10 +790,11 @@ export class UpdateService {
                         resolvedBranch = defaultBranch;
                         this.setState({ currentBranch: resolvedBranch });
                     }
-                } catch {
+                } catch (err: unknown) {
                     if (!isCurrentGen() || options?.signal?.aborted) {
                         return this.cancelCheckWithoutError(generation);
                     }
+                    logger.debug('[UpdateService] 获取仓库默认分支失败，将使用 HEAD 检查:', err);
                 }
             }
 
@@ -1008,7 +1011,10 @@ export class UpdateService {
 
                     if (resp.ok) {
                         this._cachedHostTarget = target;
-                        const data = (await resp.json().catch(() => ({}))) as HostExtensionUpdateResponse;
+                        const data = (await resp.json().catch((err) => {
+                            logger.debug('[UpdateService] 解析宿主更新响应 JSON 失败:', err);
+                            return {};
+                        })) as HostExtensionUpdateResponse;
                         if (typeof data?.currentCommitHash === 'string' && data.currentCommitHash.trim()) {
                             pulledSha = data.currentCommitHash.trim().slice(0, 7);
                         }
@@ -1051,8 +1057,8 @@ export class UpdateService {
                     if (fresh?.branch) {
                         refreshedBranch = fresh.branch;
                     }
-                } catch {
-                    // 回查失败时回退既有状态值
+                } catch (err: unknown) {
+                    logger.debug('[UpdateService] 更新后回查宿主 Git 状态失败，沿用既有状态:', err);
                 }
             }
 

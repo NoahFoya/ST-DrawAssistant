@@ -159,6 +159,7 @@ export interface ResolveDrawingPresetOptions {
 
 /** 插件核心配置结构定义 */
 export interface DrawAssistantSettings {
+    schemaVersion: number;
     isInitialized: boolean;
     lastSeenChangelogVersion?: string;
     enabled: boolean;

@@ -848,9 +848,15 @@ export class FloorSlotRenderer {
                 continue;
             }
             let histUrl = urlPool.getUrl(histId);
-            const record = await imageStorage.getImageRecord(histId).catch(() => undefined);
+            const record = await imageStorage.getImageRecord(histId).catch((err) => {
+                logger.debug(`[SlotRenderer] 读取历史图像记录失败 (${histId}):`, err);
+                return undefined;
+            });
             if (!histUrl) {
-                const blob = await imageStorage.getImageBlob(histId).catch(() => undefined);
+                const blob = await imageStorage.getImageBlob(histId).catch((err) => {
+                    logger.debug(`[SlotRenderer] 读取历史图像 Blob 失败 (${histId}):`, err);
+                    return undefined;
+                });
                 if (blob && blob.size > 0) {
                     histUrl = urlPool.createUrl(histId, blob);
                 } else if (record?.remotePath) {
@@ -915,7 +921,10 @@ export class FloorSlotRenderer {
         }
 
         const currentRecord = currentImageId
-            ? await imageStorage.getImageRecord(currentImageId).catch(() => undefined)
+            ? await imageStorage.getImageRecord(currentImageId).catch((err) => {
+                  logger.debug(`[SlotRenderer] 读取当前图像记录失败 (${currentImageId}):`, err);
+                  return undefined;
+              })
             : undefined;
         items.push({
             url: currentUrl,

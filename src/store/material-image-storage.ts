@@ -80,8 +80,10 @@ export class MaterialImageStorage {
             if (val instanceof Blob) {
                 return val;
             }
-        } catch {
-            // 无 IndexedDB 驱动环境时忽略配置异常
+        } catch (err) {
+            if (typeof indexedDB !== 'undefined') {
+                logger.debug(`[MaterialImageStorage] 读取素材预览图失败 (${trimmed}):`, err);
+            }
         }
 
         return null;
@@ -98,8 +100,10 @@ export class MaterialImageStorage {
         this._memoryFallback.delete(trimmed);
         try {
             await this._store.removeItem(trimmed);
-        } catch {
-            // 忽略驱动异常
+        } catch (err) {
+            if (typeof indexedDB !== 'undefined') {
+                logger.debug(`[MaterialImageStorage] 删除素材预览图失败 (${trimmed}):`, err);
+            }
         }
     }
 
@@ -137,8 +141,10 @@ export class MaterialImageStorage {
         this._memoryFallback.clear();
         try {
             await this._store.clear();
-        } catch {
-            // 忽略驱动异常
+        } catch (err) {
+            if (typeof indexedDB !== 'undefined') {
+                logger.debug('[MaterialImageStorage] 清空素材预览图失败:', err);
+            }
         }
     }
 }
@@ -176,7 +182,8 @@ export async function importEmbeddedAvatarFromData(
     let avatarId = '';
     try {
         avatarId = (await materialImageStorage.importAvatarFromDataUrl(embedded)) ?? '';
-    } catch {
+    } catch (err) {
+        logger.warn('[MaterialImageStorage] 还原内嵌素材预览图失败:', err);
         avatarId = '';
     }
     if (isDisposed?.()) {

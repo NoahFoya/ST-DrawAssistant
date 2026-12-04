@@ -197,6 +197,51 @@ export function pruneObsoleteSettingsFields(
     return pruned;
 }
 
+/** 当前插件持久化配置的 Schema 版本号 */
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 1;
+
+/** 配置 Schema 迁移结果 */
+export interface SettingsSchemaMigrationResult {
+    readonly migrated: boolean;
+    readonly previousVersion: number;
+    readonly currentVersion: number;
+}
+
+/**
+ * 幂等顺序迁移外部载入或导入的配置对象，并清理历史废弃字段。
+ */
+export function migrateSettingsSchema(
+    raw: Record<string, unknown>,
+    baseDefaults: DrawAssistantSettings = buildDefaultSettings()
+): SettingsSchemaMigrationResult {
+    const rawVer = raw.schemaVersion;
+    const previousVersion =
+        typeof rawVer === 'number' && Number.isFinite(rawVer) && rawVer >= 1
+            ? Math.floor(rawVer)
+            : 0;
+
+    let mutated = false;
+    if (previousVersion < 1) {
+        raw.schemaVersion = CURRENT_SETTINGS_SCHEMA_VERSION;
+        mutated = true;
+    }
+
+    if (pruneObsoleteSettingsFields(raw, baseDefaults)) {
+        mutated = true;
+    }
+
+    const currentVersion =
+        typeof raw.schemaVersion === 'number' && Number.isFinite(raw.schemaVersion)
+            ? Math.floor(raw.schemaVersion)
+            : CURRENT_SETTINGS_SCHEMA_VERSION;
+
+    return {
+        migrated: mutated,
+        previousVersion,
+        currentVersion,
+    };
+}
+
 /**
  * 细粒度只读配置信号切片集合。
  * UI 层直接订阅对应切片，避免整体快照 `structuredClone` 与无关组件重渲染。
@@ -245,7 +290,13 @@ export class SettingsRepository {
         const initialData = options.initialData;
         this.onSaveToHost = options.onSaveToHost;
         const baseDefaults = buildDefaultSettings();
-        this._settings = deepMerge(baseDefaults, initialData);
+        let normalizedInitial = initialData;
+        if (isPlainObject(initialData)) {
+            const initialCopy = structuredClone(initialData) as Record<string, unknown>;
+            migrateSettingsSchema(initialCopy, baseDefaults);
+            normalizedInitial = initialCopy as Partial<DrawAssistantSettings>;
+        }
+        this._settings = deepMerge(baseDefaults, normalizedInitial);
 
         this._settingsSig = signal(this._settings);
         this._enabledSig = signal(this._settings.enabled);

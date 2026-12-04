@@ -34,7 +34,7 @@ import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
 import {
     buildDefaultSettings,
     deepMerge,
-    pruneObsoleteSettingsFields,
+    migrateSettingsSchema,
     SettingsRepository,
 } from './settings-repository';
 import {
@@ -628,13 +628,12 @@ export class PresetLifecycle {
                 | undefined;
 
             const baseDefaults = buildDefaultSettings();
-            let hadObsoleteHostFields = false;
+            let hadMigratedHostSettings = false;
             if (isPlainObject(rawSettings)) {
-                const mergedRaw = deepMerge(this.repo.getRaw(), rawSettings);
-                hadObsoleteHostFields = pruneObsoleteSettingsFields(
-                    mergedRaw as unknown as Record<string, unknown>,
-                    baseDefaults
-                );
+                const rawCopy = structuredClone(rawSettings);
+                const migration = migrateSettingsSchema(rawCopy, baseDefaults);
+                const mergedRaw = deepMerge(this.repo.getRaw(), rawCopy);
+                hadMigratedHostSettings = migration.migrated;
                 this.repo.replaceRaw(mergedRaw);
             }
 
@@ -681,7 +680,7 @@ export class PresetLifecycle {
             } else {
                 this.repo.setHasInitializedFromHost(true);
                 const pointersReconciled = this.presets.reconcileActivePresetPointers();
-                if (pointersReconciled || hadObsoleteHostFields) {
+                if (pointersReconciled || hadMigratedHostSettings) {
                     this.repo.saveToHost();
                     if (pointersReconciled) {
                         eventBus.emit('settings:updated', {
@@ -751,8 +750,8 @@ export class PresetLifecycle {
                 };
             }
 
-            // 统一按当前活跃 Schema 剔除顶层、presets、materialConfig、promptInjection、providers 与 ui 中的历史废弃字段
-            pruneObsoleteSettingsFields(parsedRecord, baseDefaults);
+            // 统一按当前活跃 Schema 迁移版本号并剔除顶层、presets、materialConfig、promptInjection、providers 与 ui 中的历史废弃字段
+            migrateSettingsSchema(parsedRecord, baseDefaults);
 
             if ('presets' in parsedRecord) {
                 if (!isPlainObject(parsedRecord.presets)) {

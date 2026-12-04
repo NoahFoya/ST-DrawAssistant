@@ -17,7 +17,7 @@ import type {
     ResolvedLoraSpec,
 } from '@types';
 import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
-import { type SettingsStore, settingsStore } from '../store/settings-store';
+import { type DrawAssistantSettings, type SettingsStore, settingsStore } from '../store/settings-store';
 import {
     DEFAULT_PROMPT_END_TAG,
     DEFAULT_PROMPT_START_TAG,
@@ -453,55 +453,140 @@ export class PromptPipeline {
         const supportsNegative = provider
             ? providerRegistry.getProvider(provider)?.supportsNegativePrompt !== false
             : true;
-
-        // 1 & 2. 统一按单一 raw 管线清洗思考链/代码块；仅在服务支持负向提示词时按顶层 `|` 分离正负向
-        const sanitizedRaw = sanitizeMessageText(options.rawPrompt);
-        const { positive: rawPositive, negative: parsedNegative } = supportsNegative
-            ? separatePromptByPipe(sanitizedRaw)
-            : { positive: sanitizedRaw.trim(), negative: '' };
-        const rawNegative = supportsNegative ? parsedNegative : '';
         const paramNegative =
             supportsNegative && typeof params.negativePrompt === 'string'
                 ? params.negativePrompt.trim()
                 : '';
+
+        const unresolvedMacros: string[] = [];
+        const prepared = this.preparePromptInputs(
+            options.rawPrompt,
+            paramNegative,
+            supportsNegative,
+            currentSettings,
+            unresolvedMacros
+        );
+        const bindings = this.resolvePresetBindings(provider, params);
+        const compiled = this.compilePresetAndLoras({
+            provider,
+            supportsNegative,
+            prepared,
+            promptPreset: bindings.promptPreset,
+            currentSettings,
+            unresolvedMacros,
+        });
+
+        if (unresolvedMacros.length > 0) {
+            const uniqueUnresolved = Array.from(new Set(unresolvedMacros));
+            logger.warn(`未找到角色/服装宏定义：${uniqueUnresolved.map((m) => `$${m}$`).join(', ')}`);
+        }
+
+        const finalized = this.finalizePromptSegments({
+            supportsNegative,
+            cleanOptions: {
+                cleanPunctuation: shouldCleanPunctuation,
+                normalizeChinesePunctuation,
+            },
+            presetPrefix: compiled.presetPrefix,
+            positiveBody: compiled.positiveBody,
+            presetSuffix: compiled.presetSuffix,
+            presetDefaultNeg: compiled.presetDefaultNeg,
+            userNegative: compiled.userNegative,
+        });
+
+        return {
+            prompt: finalized.cleanPositive,
+            negativePrompt: finalized.cleanNegative || undefined,
+            rawPrompt: prepared.rawPositiveInput,
+            rawNegativePrompt: prepared.rawNegativeInput || undefined,
+            promptSegments: finalized.promptSegments,
+            loras: compiled.resolvedLoras.length > 0 ? compiled.resolvedLoras : undefined,
+            sourceImage: options.sourceImage ?? (params.sourceImage as Blob | string | undefined),
+            maskImage: options.maskImage ?? (params.maskImage as Blob | string | undefined),
+            resolvedPromptPresetId: bindings.resolvedPromptPresetId,
+            resolvedPromptPresetName: bindings.resolvedPromptPresetName,
+            resolvedDrawingPresetId: bindings.resolvedDrawingPresetId,
+            resolvedDrawingPresetName: bindings.resolvedDrawingPresetName,
+            parameters: options.parameters,
+        };
+    }
+
+    /** 展开单个文本片段中的本地素材宏并收集未解析标记 */
+    private expandMaterialMacros(
+        input: string,
+        currentSettings: DrawAssistantSettings,
+        unresolvedMacros: string[]
+    ): string {
+        if (!input || !input.includes('$')) {
+            return input;
+        }
+        const res = resolvePromptMacros(
+            input,
+            currentSettings,
+            this._settingsStore.sessionMaterials.getState()
+        );
+        if (res.unresolvedMacros.length > 0) {
+            unresolvedMacros.push(...res.unresolvedMacros);
+        }
+        return res.text;
+    }
+
+    /** 阶段一：清洗原始输入标签、按后端能力分离正负向并展开素材宏 */
+    private preparePromptInputs(
+        rawPromptInput: string,
+        paramNegative: string,
+        supportsNegative: boolean,
+        currentSettings: DrawAssistantSettings,
+        unresolvedMacros: string[]
+    ): {
+        rawPositiveInput: string;
+        rawNegativeInput: string;
+        macroExpandedPositive: string;
+        positive: string;
+        negative: string;
+    } {
+        const sanitizedRaw = sanitizeMessageText(rawPromptInput);
+        const { positive: rawPositive, negative: parsedNegative } = supportsNegative
+            ? separatePromptByPipe(sanitizedRaw)
+            : { positive: sanitizedRaw.trim(), negative: '' };
+        const rawNegative = supportsNegative ? parsedNegative : '';
         const combinedNegative = [rawNegative, paramNegative].filter(Boolean).join(', ');
 
-        const rawPositiveInput = rawPositive.trim();
-        const rawNegativeInput = combinedNegative.trim();
+        const positive = this.expandMaterialMacros(rawPositive, currentSettings, unresolvedMacros);
+        const negative = this.expandMaterialMacros(
+            combinedNegative,
+            currentSettings,
+            unresolvedMacros
+        );
 
-        // 3. 展开本地素材库宏 ($ID$ / $ID-key1-key2$)
-        let positive = rawPositive;
-        let negative = combinedNegative;
-
-        const allUnresolvedMacros: string[] = [];
-
-        const applyMaterialMacros = (input: string): string => {
-            if (!input || !input.includes('$')) {
-                return input;
-            }
-            const res = resolvePromptMacros(
-                input,
-                currentSettings,
-                this._settingsStore.sessionMaterials.getState()
-            );
-            if (res.unresolvedMacros.length > 0) {
-                allUnresolvedMacros.push(...res.unresolvedMacros);
-            }
-            return res.text;
+        return {
+            rawPositiveInput: rawPositive.trim(),
+            rawNegativeInput: combinedNegative.trim(),
+            // 保留仅包含当次生图正文与素材宏展开的快照，供关键词触发 LoRA 判定
+            macroExpandedPositive: positive,
+            positive,
+            negative,
         };
+    }
 
-        positive = applyMaterialMacros(positive);
-        negative = applyMaterialMacros(negative);
-        // 保留仅包含当次生图正文与素材宏展开的快照，供关键词触发 LoRA 判定（不纳入预设自身前后缀）
-        const macroExpandedPositive = positive;
-
-        // 4. 解析关联的生图参数预设与提示词预设（显式传入 promptPresetId='' 表示确定不绑预设，不回退默认生图预设）
+    /** 阶段二：解析关联生图预设与提示词预设（包含轮询池选择） */
+    private resolvePresetBindings(
+        provider: ProviderType | undefined,
+        params: Record<string, unknown>
+    ): {
+        promptPreset?: PromptPresetData;
+        resolvedDrawingPresetId?: string;
+        resolvedDrawingPresetName?: string;
+        resolvedPromptPresetId?: string;
+        resolvedPromptPresetName?: string;
+    } {
         let promptPreset: PromptPresetData | undefined;
         let drawingPreset: DrawingPresetData | undefined;
         let resolvedDrawingPresetId: string | undefined;
         let resolvedDrawingPresetName: string | undefined;
         let resolvedPromptPresetId: string | undefined;
         let resolvedPromptPresetName: string | undefined;
+
         const hasExplicitPromptPreset =
             Object.prototype.hasOwnProperty.call(params, 'promptPresetId') &&
             params.promptPresetId !== undefined;
@@ -509,6 +594,7 @@ export class PromptPipeline {
             typeof params.promptPresetId === 'string' && params.promptPresetId.trim()
                 ? params.promptPresetId.trim()
                 : undefined;
+
         if (provider) {
             const explicitDrawingId =
                 typeof params.drawingPresetId === 'string' && params.drawingPresetId.trim()
@@ -524,6 +610,7 @@ export class PromptPipeline {
                 promptPresetId = drawingPreset?.promptPresetId;
             }
         }
+
         if (promptPresetId === PROMPT_POLLING_PRESET_ID) {
             if (!provider) {
                 throw new Error('使用提示词轮询时必须指定生图服务');
@@ -561,37 +648,73 @@ export class PromptPipeline {
             resolvedPromptPresetName = pp.name;
         }
 
-        // 5. 应用提示词预设与关键词触发 LoRA
+        return {
+            promptPreset,
+            resolvedDrawingPresetId,
+            resolvedDrawingPresetName,
+            resolvedPromptPresetId,
+            resolvedPromptPresetName,
+        };
+    }
+
+    /** 阶段三：合并风格预设前后缀、提取触发 LoRA 并按能力剥离不兼容语法 */
+    private compilePresetAndLoras(args: {
+        provider: ProviderType | undefined;
+        supportsNegative: boolean;
+        prepared: {
+            rawPositiveInput: string;
+            macroExpandedPositive: string;
+            positive: string;
+            negative: string;
+        };
+        promptPreset: PromptPresetData | undefined;
+        currentSettings: DrawAssistantSettings;
+        unresolvedMacros: string[];
+    }): {
+        resolvedLoras: ResolvedLoraSpec[];
+        presetPrefix: string;
+        positiveBody: string;
+        presetSuffix: string;
+        presetDefaultNeg: string;
+        userNegative: string;
+    } {
+        const { provider, supportsNegative, prepared, promptPreset, currentSettings, unresolvedMacros } =
+            args;
         let resolvedLoras: ResolvedLoraSpec[] = [];
         let presetPrefix = '';
-        let positiveBody = positive;
+        let positiveBody = prepared.positive;
         let presetSuffix = '';
         let presetDefaultNeg = '';
-        let userNegative = supportsNegative ? negative : '';
+        let userNegative = supportsNegative ? prepared.negative : '';
 
         if (promptPreset) {
-            presetPrefix = applyMaterialMacros((promptPreset.positivePrefix || '').trim());
-            presetSuffix = applyMaterialMacros((promptPreset.positiveSuffix || '').trim());
+            presetPrefix = this.expandMaterialMacros(
+                (promptPreset.positivePrefix || '').trim(),
+                currentSettings,
+                unresolvedMacros
+            );
+            presetSuffix = this.expandMaterialMacros(
+                (promptPreset.positiveSuffix || '').trim(),
+                currentSettings,
+                unresolvedMacros
+            );
             presetDefaultNeg = supportsNegative
-                ? applyMaterialMacros((promptPreset.negativePrompt || '').trim())
+                ? this.expandMaterialMacros(
+                      (promptPreset.negativePrompt || '').trim(),
+                      currentSettings,
+                      unresolvedMacros
+                  )
                 : '';
 
-            // 6. 对支持 LoRA 的后端（SD-WebUI / ComfyUI）筛选当次触发的结构化 LoRA 列表，交由各 Provider 按实际工作流/协议转译
             if (Array.isArray(promptPreset.loras) && promptPreset.loras.length > 0 && supportsLoraSyntax(provider)) {
                 resolvedLoras = resolveTriggeredLoras(
                     promptPreset.loras,
-                    rawPositiveInput,
-                    macroExpandedPositive
+                    prepared.rawPositiveInput,
+                    prepared.macroExpandedPositive
                 );
             }
         }
 
-        if (allUnresolvedMacros.length > 0) {
-            const uniqueUnresolved = Array.from(new Set(allUnresolvedMacros));
-            logger.warn(`未找到角色/服装宏定义：${uniqueUnresolved.map((m) => `$${m}$`).join(', ')}`);
-        }
-
-        // 7. 针对不支持 LoRA 的后端（NovelAI、OpenAI、Gemini、Grok），自动剥离残留的手写 <lora:...> 与 <wlr:...> 并显式提醒
         if (provider && !supportsLoraSyntax(provider)) {
             const loraOptions = {
                 allowLora: false,
@@ -616,11 +739,39 @@ export class PromptPipeline {
             }
         }
 
-        // 8. 按配置仅整理连续重复标点/多余空行与可选中文标点，不删减词元也不改写预设或正文的权重/逗号格式
-        const cleanOptions: CleanPromptOptions = {
-            cleanPunctuation: shouldCleanPunctuation,
-            normalizeChinesePunctuation,
+        return {
+            resolvedLoras,
+            presetPrefix,
+            positiveBody,
+            presetSuffix,
+            presetDefaultNeg,
+            userNegative,
         };
+    }
+
+    /** 阶段四：规范化各片段标点空白并拼接生成正文与分块结果 */
+    private finalizePromptSegments(args: {
+        supportsNegative: boolean;
+        cleanOptions: CleanPromptOptions;
+        presetPrefix: string;
+        positiveBody: string;
+        presetSuffix: string;
+        presetDefaultNeg: string;
+        userNegative: string;
+    }): {
+        cleanPositive: string;
+        cleanNegative: string;
+        promptSegments: PromptSegments | undefined;
+    } {
+        const {
+            supportsNegative,
+            cleanOptions,
+            presetPrefix,
+            positiveBody,
+            presetSuffix,
+            presetDefaultNeg,
+            userNegative,
+        } = args;
         const cleanPrefix = presetPrefix ? cleanPromptText(presetPrefix, cleanOptions) : '';
         const cleanBody = positiveBody ? cleanPromptText(positiveBody, cleanOptions) : '';
         const cleanSuffix = presetSuffix ? cleanPromptText(presetSuffix, cleanOptions) : '';
@@ -651,19 +802,9 @@ export class PromptPipeline {
                 : undefined;
 
         return {
-            prompt: cleanPositive,
-            negativePrompt: cleanNegative || undefined,
-            rawPrompt: rawPositiveInput,
-            rawNegativePrompt: rawNegativeInput || undefined,
+            cleanPositive,
+            cleanNegative,
             promptSegments,
-            loras: resolvedLoras.length > 0 ? resolvedLoras : undefined,
-            sourceImage: options.sourceImage ?? (params.sourceImage as Blob | string | undefined),
-            maskImage: options.maskImage ?? (params.maskImage as Blob | string | undefined),
-            resolvedPromptPresetId,
-            resolvedPromptPresetName,
-            resolvedDrawingPresetId,
-            resolvedDrawingPresetName,
-            parameters: options.parameters,
         };
     }
 
