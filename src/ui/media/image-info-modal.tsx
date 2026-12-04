@@ -25,6 +25,9 @@ import { providerRegistry } from '../../provider/registry';
 import { imageStorage } from '../../store/image-storage';
 import { urlPool } from '../../store/url-pool';
 import { copyTextToClipboard, downloadImageAsset } from '../../util/browser-io';
+import { dataUrlToBlob } from '../../util/http-client';
+import { ICONS } from '../components/icons';
+import { openAiVisionArchiveModal } from '../modal/ai-vision-archive-modal';
 import { DEFAULT_LORA_WEIGHTS } from '../../domain/lora/lora-syntax';
 import { formatNovelAIUcPresetLabel } from '../../domain';
 import { logger } from '../../util/logger';
@@ -447,6 +450,38 @@ function ImageInfoModalView(props: {
         }
     }, [activeImageUrl, imageId]);
 
+    const openVisionExtract = useCallback(async () => {
+        try {
+            let blob: Blob | null =
+                (imageId ? await imageStorage.getImageBlob(imageId) : null) ?? null;
+            if (!blob && activeImageUrl) {
+                if (activeImageUrl.startsWith('data:')) {
+                    blob = dataUrlToBlob(activeImageUrl);
+                } else {
+                    const resp = await fetch(activeImageUrl);
+                    if (resp.ok) {
+                        blob = await resp.blob();
+                    }
+                }
+            }
+            if (!blob || blob.size === 0) {
+                Toast.error('未能获取当前图像的二进制内容，无法发起识图建档');
+                return;
+            }
+            openAiVisionArchiveModal({
+                mode: 'extract',
+                defaultScope: 'both',
+                allowScopeSwitch: true,
+                initialImageBlob: blob,
+                initialImageOrigin: 'temp',
+                onNavigateToSettings: () => shellControllerRef.current?.forceClose(),
+            });
+        } catch (err) {
+            logger.warn('[ImageInfoModal] 准备识图建档图像失败:', err);
+            Toast.error('读取当前图片失败，请尝试下载后再上传识图');
+        }
+    }, [activeImageUrl, imageId]);
+
     const handleImageError = useCallback(async () => {
         if (!mountedRef.current || !isStillOpen() || fallbackTriedRef.current || !imageId) {
             return;
@@ -650,12 +685,21 @@ function ImageInfoModalView(props: {
                     )}
 
                     {(activeImageUrl || imageId) && (
-                        <ButtonControl
-                            variant="secondary"
-                            size="sm"
-                            label={IMAGE_INFO_UI.downloadBtn}
-                            onClick={() => void downloadImage()}
-                        />
+                        <>
+                            <ButtonControl
+                                variant="secondary"
+                                size="sm"
+                                icon={ICONS.sparkles}
+                                label="AI 识图建档"
+                                onClick={() => void openVisionExtract()}
+                            />
+                            <ButtonControl
+                                variant="secondary"
+                                size="sm"
+                                label={IMAGE_INFO_UI.downloadBtn}
+                                onClick={() => void downloadImage()}
+                            />
+                        </>
                     )}
 
                     <ButtonControl

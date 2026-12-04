@@ -23,6 +23,8 @@ import {
 } from '../../pipeline/archive-extractor';
 import { validateMaterialPartsMap } from '../../pipeline/material-definitions';
 import { settingsStore, type SettingsStore } from '../../store/settings-store';
+import { materialImageStorage } from '../../store/material-image-storage';
+import { createBlobObjectUrl, revokeBlobObjectUrl } from '../../util/browser-io';
 import { promptInjector } from '../../pipeline/prompt-injector';
 import {
     ButtonControl,
@@ -57,6 +59,8 @@ export interface ArchiveConfirmModalOptions {
     readonly onConfirmed?: (savedCount: number) => void;
     /** 弹窗关闭回调 */
     readonly onClose?: () => void;
+    /** 临时上传或画廊图像 Blob：仅在用户点击确认保存后才写入 MaterialImageStorage 并绑定 avatarId */
+    readonly deferredAvatarBlob?: Blob;
 }
 
 let activeModalInstance: Disposable | null = null;
@@ -159,12 +163,20 @@ interface ArchiveConfirmViewProps {
     readonly initialItems: ExtractedArchiveItem[];
     readonly store: SettingsStore;
     readonly hasSessionTarget: boolean;
+    readonly deferredAvatarBlob?: Blob;
     readonly onConfirmed?: (savedCount: number) => void;
     readonly onClose: () => void;
 }
 
 function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
-    const { initialItems, store, hasSessionTarget, onConfirmed, onClose } = props;
+    const {
+        initialItems,
+        store,
+        hasSessionTarget,
+        deferredAvatarBlob,
+        onConfirmed,
+        onClose,
+    } = props;
 
     const [workingItems, setWorkingItems] = useState<ExtractedArchiveItem[]>(() =>
         structuredClone(initialItems)
@@ -182,6 +194,24 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
     const [autoActivate, setAutoActivate] = useState(true);
     const [alsoExportGlobal, setAlsoExportGlobal] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [clearedDeferredIndices, setClearedDeferredIndices] = useState<Set<number>>(
+        () => new Set()
+    );
+    const [deferredPreviewUrl, setDeferredPreviewUrl] = useState('');
+
+    useEffect(() => {
+        if (!deferredAvatarBlob) {
+            setDeferredPreviewUrl('');
+            return;
+        }
+        const objUrl = createBlobObjectUrl(deferredAvatarBlob);
+        setDeferredPreviewUrl(objUrl || '');
+        return () => {
+            if (objUrl) {
+                revokeBlobObjectUrl(objUrl);
+            }
+        };
+    }, [deferredAvatarBlob]);
 
     const livePartErrorsRef = useRef<Record<number, Record<string, string>>>({});
     const modalCtrlRef = useRef<ModalShellController | null>(null);
@@ -302,7 +332,28 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
         [store, hasSessionTarget]
     );
 
-    const handleConfirmSubmit = () => {
+    const canUseDeferredAvatar = useCallback(
+        (
+            idx: number,
+            item: ExtractedArchiveItem,
+            strategy: ArchiveImportStrategy,
+            existing: PresetItem<CharacterPresetData | OutfitPresetData> | undefined
+        ): boolean => {
+            if (!deferredAvatarBlob || clearedDeferredIndices.has(idx)) {
+                return false;
+            }
+            if (item.avatarId !== undefined) {
+                return false;
+            }
+            if (strategy === 'fill_empty' && (existing?.data?.avatarId || '').trim()) {
+                return false;
+            }
+            return true;
+        },
+        [deferredAvatarBlob, clearedDeferredIndices]
+    );
+
+    const handleConfirmSubmit = async () => {
         if (isSubmitting) return;
 
         const missingIdx = workingItems.findIndex(
@@ -351,9 +402,36 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                     return a.item.kind === 'outfit' ? -1 : 1;
                 });
 
+            let committedDeferredAvatarId: string | undefined;
+            if (deferredAvatarBlob) {
+                const needsDeferredSave = ordered.some(({ item, idx }) => {
+                    const strategy = strategies[idx];
+                    if (strategy === 'skip') return false;
+                    const existing = findExistingConflict(store, hasSessionTarget, item);
+                    return canUseDeferredAvatar(idx, item, strategy, existing);
+                });
+                if (needsDeferredSave) {
+                    committedDeferredAvatarId = await materialImageStorage.saveAvatar(
+                        deferredAvatarBlob
+                    );
+                }
+            }
+
             for (const { item, idx } of ordered) {
                 const strategy = strategies[idx];
                 if (strategy === 'skip') continue;
+
+                const existingPreset = findExistingConflict(store, hasSessionTarget, {
+                    ...item,
+                    name: item.name.trim(),
+                });
+                const resolvedItemAvatarId =
+                    item.avatarId !== undefined
+                        ? item.avatarId
+                        : committedDeferredAvatarId &&
+                            canUseDeferredAvatar(idx, item, strategy, existingPreset)
+                          ? committedDeferredAvatarId
+                          : undefined;
 
                 const cleanItem: ExtractedArchiveItem = {
                     ...item,
@@ -361,9 +439,11 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                     aliases: item.aliases.trim(),
                     trigger: item.trigger.trim(),
                     description: item.description.trim(),
+                    ...(resolvedItemAvatarId !== undefined
+                        ? { avatarId: resolvedItemAvatarId }
+                        : {}),
                 };
                 const category = cleanItem.kind === 'character' ? 'characters' : 'outfits';
-                const existingPreset = findExistingConflict(store, hasSessionTarget, cleanItem);
                 const prevExistingAvatarId = (existingPreset?.data?.avatarId || '').trim();
                 if (prevExistingAvatarId) {
                     candidateCleanupIdsRef.current.add(prevExistingAvatarId);
@@ -563,7 +643,7 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                         className="da-archive-confirm-submit"
                         label={ARCHIVE_CONFIRM_UI.confirmBtn}
                         disabled={isSubmitting}
-                        onClick={handleConfirmSubmit}
+                        onClick={() => void handleConfirmSubmit()}
                     />
                 </>
             }
@@ -581,7 +661,9 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                 const effectiveAvatarId = resolveEffectiveAvatarId(item, strategy, existing);
                 const avatarUrl = effectiveAvatarId
                     ? avatarPool.avatarUrlsSignal.value[effectiveAvatarId] || ''
-                    : '';
+                    : canUseDeferredAvatar(idx, item, strategy, existing)
+                      ? deferredPreviewUrl
+                      : '';
 
                 return (
                     <div
@@ -650,6 +732,11 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                 avatarUrl,
                                 onEnsureAvatarLoaded: (id) => avatarPool.ensureAvatarLoaded(id),
                                 onUploadAvatar: async (file) => {
+                                    setClearedDeferredIndices((prev) => {
+                                        const next = new Set(prev);
+                                        next.add(idx);
+                                        return next;
+                                    });
                                     const newId = await avatarPool.uploadStandaloneAvatar(
                                         file,
                                         avatarHoldTokenRef.current
@@ -669,6 +756,11 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                                     return newId;
                                 },
                                 onRemoveAvatar: () => {
+                                    setClearedDeferredIndices((prev) => {
+                                        const next = new Set(prev);
+                                        next.add(idx);
+                                        return next;
+                                    });
                                     const prevUploaded = item.avatarId;
                                     updateWorkingItem(idx, (cur) => ({
                                         ...cur,
@@ -803,6 +895,7 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
                 initialItems={options.items}
                 store={store}
                 hasSessionTarget={hasSessionTarget}
+                deferredAvatarBlob={options.deferredAvatarBlob}
                 onConfirmed={options.onConfirmed}
                 onClose={dispose}
             />

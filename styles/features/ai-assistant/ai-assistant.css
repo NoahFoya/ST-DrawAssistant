@@ -322,4 +322,100 @@
     .da-ai-entry-meta-grid {
         grid-template-columns: minmax(0, 1fr);
     }
+
+    .da-ai-vision-image-section {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+.da-ai-material-vision-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.da-ai-vision-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.da-ai-vision-unconfigured {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--da-radius-md, 8px);
+    border: 1px solid rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.4);
+    background: var(--da-color-warn-subtle, rgba(245, 158, 11, 0.12));
+    font-size: var(--da-font-size-xs, 12px);
+}
+
+.da-ai-vision-unconfigured-text strong {
+    display: block;
+    color: var(--da-text-primary);
+    margin-bottom: 4px;
+}
+
+.da-ai-vision-unconfigured-text p {
+    margin: 0;
+    color: var(--da-text-secondary);
+    line-height: 1.45;
+}
+
+.da-ai-vision-image-section {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    border-radius: var(--da-radius-md, 8px);
+    border: 1px solid var(--da-border-color);
+    background: var(--da-bg-secondary);
+}
+
+.da-ai-vision-preview-box {
+    width: 96px;
+    height: 128px;
+    border-radius: var(--da-radius-sm, 6px);
+    border: 1px dashed var(--da-border-color);
+    background: var(--da-bg-input);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.da-ai-vision-preview-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.da-ai-vision-empty-hint {
+    font-size: var(--da-font-size-xs, 12px);
+    color: var(--da-text-muted);
+    text-align: center;
+    padding: 6px;
+}
+
+.da-ai-vision-image-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+
+.da-ai-vision-image-meta,
+.da-ai-vision-image-btns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
 }

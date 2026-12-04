@@ -69,6 +69,14 @@ export type AppEventMap = {
     };
     /** 常驻悬浮球位置复位交互动作 */
     'ui:reset-fab-position': void;
+    /** 跨弹窗打开或跳转至主设置页签（可选附带子页签） */
+    'ui:open-settings-tab': { tabId: string; subTab?: string };
+    /** 打开角色与服装提取确认弹窗（用于解除跨浮层静态导入循环） */
+    'ui:open-archive-confirm': {
+        items: unknown[];
+        deferredAvatarBlob?: Blob;
+        onConfirmed?: (savedCount: number) => void;
+    };
     /** 界面反馈提示条显示 */
     'toast:show': { type: 'info' | 'success' | 'warn' | 'error'; message: string; duration?: number };
     /** 本地词库（导入词汇文件或自定义词汇）变更通知 */

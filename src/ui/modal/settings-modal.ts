@@ -116,6 +116,7 @@ export class SettingsModal implements Disposable {
     private unlistenSettings: (() => void) | null = null;
     private unlistenUpdate: (() => void) | null = null;
     private unlistenHealthUpdate: (() => void) | null = null;
+    private unlistenOpenTab: (() => void) | null = null;
     private unlistenViewport: (() => void) | null = null;
     private unwatchHealthSnapshot: (() => void) | null = null;
     private removeOverlayEntry: (() => void) | null = null;
@@ -150,6 +151,17 @@ export class SettingsModal implements Disposable {
 
         this.unlistenHealthUpdate = eventBus.on('provider:health-updated', (payload) => {
             this.healthMonitor.handleExternalHealthUpdate(payload.providerType, payload.result);
+        });
+
+        this.unlistenOpenTab = eventBus.on('ui:open-settings-tab', (payload) => {
+            if (!payload?.tabId) return;
+            if (!this.isOpenState) {
+                this.open(payload.tabId);
+            }
+            void this.navigateToPresetTarget({
+                tabId: payload.tabId,
+                ...(payload.subTab ? { subTab: payload.subTab } : {}),
+            });
         });
 
         this.unlistenSettings = eventBus.on('settings:updated', (data) => {
@@ -550,6 +562,10 @@ export class SettingsModal implements Disposable {
         if (this.unlistenHealthUpdate) {
             this.unlistenHealthUpdate();
             this.unlistenHealthUpdate = null;
+        }
+        if (this.unlistenOpenTab) {
+            this.unlistenOpenTab();
+            this.unlistenOpenTab = null;
         }
         if (this.unlistenViewport) {
             this.unlistenViewport();

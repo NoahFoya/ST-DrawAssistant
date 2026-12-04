@@ -197,5 +197,35 @@
       "title": "实时编译预览",
       "subtitle": "使用示例上下文即时演示注释剥离、变量求值、动态占位填充与估算 Token 预算"
     }
+  },
+  "visionModal": {
+    "extractTitle": "AI 参考图识图建档",
+    "extractSubtitle": "调用多模态视觉模型分析参考图像，提取角色与服装标签后提交审阅确认",
+    "refineTitle": "AI 对照参考图修正档案",
+    "refineSubtitle": "对照参考图像与当前编辑器草稿合并修补字段（仅写入草稿区，确认无误后需手动保存）",
+    "scopeLabel": "识别范围",
+    "scopes": {
+      "character": "仅角色档案",
+      "both": "角色 + 配套服装",
+      "outfit": "仅服装档案"
+    },
+    "strategyLabel": "草稿合并策略",
+    "strategies": {
+      "fill_empty": "仅补全空字段与空部位",
+      "overwrite": "覆盖更新已识别部位（未提及保留）"
+    },
+    "imageLabel": "参考图片来源",
+    "useCurrentAvatarBtn": "使用当前参考图",
+    "uploadTempBtn": "选择/上传临时图片",
+    "noteLabel": "补充识别提示（可选）",
+    "notePlaceholder": "例如：重点关注发型颜色、耳饰细节或外衣层搭结构...",
+    "notConfiguredTitle": "尚未配置多模态视觉模型通道",
+    "notConfiguredDesc": "使用 AI 识图功能前，需在「AI 助手 → 模型与接口」开启「多模态视觉通道」并填写接口地址与模型 ID。",
+    "goConfigBtn": "前往配置视觉模型",
+    "startExtractBtn": "开始识图建档",
+    "startRefineBtn": "开始对照修正",
+    "runningBtn": "正在识别分析...",
+    "cancelTaskBtn": "取消识别",
+    "closeBtn": "关闭"
   }
 }

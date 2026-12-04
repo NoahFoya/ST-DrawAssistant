@@ -6,6 +6,10 @@ import type { VNode } from 'preact';
 import type { Signal } from '@preact/signals';
 import type { OutfitPresetData, OutfitPartKey } from '@types';
 import { PresetToolbar, type PresetActionType } from '../../composite';
+import { ICONS } from '../../components/icons';
+import { ButtonControl } from '../../framework';
+import { openAiVisionArchiveModal } from '../../modal/ai-vision-archive-modal';
+import { openArchiveConfirmModal } from '../../modal/archive-confirm-modal';
 import type { PresetController } from '../../state';
 import { normalizeOutfitData } from '../../../pipeline/material-definitions';
 import { MaterialProfileEditor } from './material-profile-editor';
@@ -41,6 +45,36 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
     const isDirty = outfitController.isDirty.value;
     const dirtySet = outfitController.dirtyFields.value;
 
+    const handleOpenVisionExtract = () => {
+        openAiVisionArchiveModal({
+            mode: 'extract',
+            defaultScope: 'outfit',
+            allowScopeSwitch: true,
+            sourceAvatarId: draft.avatarId || undefined,
+            onConfirmExtract: (payload) => openArchiveConfirmModal(payload),
+        });
+    };
+
+    const handleOpenVisionRefine = () => {
+        openAiVisionArchiveModal({
+            mode: 'refine',
+            defaultScope: 'outfit',
+            allowScopeSwitch: false,
+            sourceAvatarId: draft.avatarId || undefined,
+            existingArchive: { outfit: draft },
+            onRefinedDraft: ({ outfit }) => {
+                if (!outfit) return;
+                if (!draft.name.trim() && outfit.name) {
+                    outfitController.updateDraft('name', outfit.name);
+                }
+                outfitController.updateDraft('aliases', outfit.aliases);
+                outfitController.updateDraft('description', outfit.description);
+                outfitController.updateDraft('trigger', outfit.trigger);
+                outfitController.updateDraft('parts', { ...outfit.parts });
+            },
+        });
+    };
+
     return (
         <div className="da-material-subpanel">
             <div className="da-material-preset-bar">
@@ -50,6 +84,23 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                     dirty={isDirty}
                     onAction={(action, id) => onAction(action, id)}
                     onImportFiles={onImportFiles}
+                />
+            </div>
+
+            <div className="da-ai-material-vision-bar">
+                <ButtonControl
+                    size="sm"
+                    variant="secondary"
+                    icon={ICONS.sparkles}
+                    label="AI 识图建档"
+                    onClick={handleOpenVisionExtract}
+                />
+                <ButtonControl
+                    size="sm"
+                    variant="secondary"
+                    icon={ICONS.image}
+                    label="AI 对照修正"
+                    onClick={handleOpenVisionRefine}
                 />
             </div>
 

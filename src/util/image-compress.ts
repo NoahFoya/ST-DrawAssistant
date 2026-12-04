@@ -14,6 +14,7 @@
  */
 
 import type { ImageStorageQuality } from '@types';
+import { blobToBase64 } from './http-client';
 import { detectImageMimeFromHeader } from './image-metadata';
 
 function computeScaledDimensions(
@@ -31,10 +32,16 @@ function computeScaledDimensions(
     };
 }
 
+interface CanvasEncodeResult {
+    readonly blob: Blob;
+    readonly width: number;
+    readonly height: number;
+}
+
 /**
  * 内部共用的 Canvas 图像格式转码与可选等比缩放实现。
  */
-async function encodeImageWithCanvas(
+async function encodeImageWithCanvasDetailed(
     blob: Blob,
     options: {
         targetMime: 'image/png' | 'image/webp' | 'image/jpeg';
@@ -42,7 +49,7 @@ async function encodeImageWithCanvas(
         maxEdge?: number;
         fillOpaqueBackground?: boolean;
     }
-): Promise<Blob> {
+): Promise<CanvasEncodeResult> {
     const { targetMime, quality, maxEdge, fillOpaqueBackground } = options;
 
     try {
@@ -70,14 +77,24 @@ async function encodeImageWithCanvas(
                         type: targetMime,
                         ...(quality !== undefined ? { quality } : {}),
                     });
-                    return converted && converted.size > 0 && converted.type === targetMime
-                        ? converted
-                        : blob;
+                    if (converted && converted.size > 0 && converted.type === targetMime) {
+                        return { blob: converted, width, height };
+                    }
+                    return {
+                        blob,
+                        width: bitmap.width || width,
+                        height: bitmap.height || height,
+                    };
                 }
             } finally {
                 bitmap.close();
             }
         } else if (typeof document !== 'undefined' && typeof URL.createObjectURL === 'function') {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            if (!ctx || typeof canvas.toBlob !== 'function') {
+                return { blob, width: 0, height: 0 };
+            }
             const img = document.createElement('img');
             const url = URL.createObjectURL(blob);
             try {
@@ -89,31 +106,32 @@ async function encodeImageWithCanvas(
                 const sourceW = img.naturalWidth || 512;
                 const sourceH = img.naturalHeight || 512;
                 const { width, height } = computeScaledDimensions(sourceW, sourceH, maxEdge);
-                const canvas = document.createElement('canvas');
                 canvas.width = width;
                 canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                if (ctx && typeof canvas.toBlob === 'function') {
-                    if (fillOpaqueBackground) {
-                        ctx.fillStyle = '#ffffff';
-                        ctx.fillRect(0, 0, width, height);
-                    }
-                    if (width === sourceW && height === sourceH) {
-                        ctx.drawImage(img, 0, 0);
-                    } else {
-                        ctx.drawImage(img, 0, 0, width, height);
-                    }
-                    return await new Promise<Blob>((resolve) => {
-                        canvas.toBlob(
-                            (b) =>
-                                resolve(
-                                    b && b.size > 0 && b.type === targetMime ? b : blob
-                                ),
-                            targetMime,
-                            quality
-                        );
-                    });
+                if (fillOpaqueBackground) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, width, height);
                 }
+                if (width === sourceW && height === sourceH) {
+                    ctx.drawImage(img, 0, 0);
+                } else {
+                    ctx.drawImage(img, 0, 0, width, height);
+                }
+                const resultBlob = await new Promise<Blob>((resolve) => {
+                    canvas.toBlob(
+                        (b) =>
+                            resolve(
+                                b && b.size > 0 && b.type === targetMime ? b : blob
+                            ),
+                        targetMime,
+                        quality
+                    );
+                });
+                return {
+                    blob: resultBlob,
+                    width: resultBlob === blob ? sourceW : width,
+                    height: resultBlob === blob ? sourceH : height,
+                };
             } finally {
                 URL.revokeObjectURL(url);
             }
@@ -122,7 +140,20 @@ async function encodeImageWithCanvas(
         // 环境不支持或编码异常时保留原始 Blob
     }
 
-    return blob;
+    return { blob, width: 0, height: 0 };
+}
+
+async function encodeImageWithCanvas(
+    blob: Blob,
+    options: {
+        targetMime: 'image/png' | 'image/webp' | 'image/jpeg';
+        quality?: number;
+        maxEdge?: number;
+        fillOpaqueBackground?: boolean;
+    }
+): Promise<Blob> {
+    const res = await encodeImageWithCanvasDetailed(blob, options);
+    return res.blob;
 }
 
 /**
@@ -184,4 +215,66 @@ export async function compressMaterialAvatar(blob: Blob, maxEdge = 1024): Promis
         quality: 0.86,
         maxEdge,
     });
+}
+
+export interface PrepareVisionImageOptions {
+    /** 最大边长限制（像素），默认 1024 */
+    readonly maxEdge?: number;
+    /** 转码质量（0-1），默认 0.85 */
+    readonly quality?: number;
+    /** 目标视觉 API 兼容格式（默认 'image/jpeg'，不用 WebP） */
+    readonly targetMime?: 'image/jpeg' | 'image/png';
+}
+
+export interface PreparedVisionImage {
+    readonly blob: Blob;
+    readonly mimeType: string;
+    readonly base64: string;
+    readonly dataUrl: string;
+    readonly width: number;
+    readonly height: number;
+}
+
+/**
+ * 将任意素材图或本地图片标准化为多模态视觉接口兼容的 JPEG/PNG 编码与 Base64 分片数据。
+ */
+export async function prepareImageForVisionApi(
+    blob: Blob,
+    options: PrepareVisionImageOptions = {}
+): Promise<PreparedVisionImage> {
+    if (!blob) {
+        throw new Error('缺少待识别的图像数据');
+    }
+    const maxEdge = options.maxEdge ?? 1024;
+    const quality = options.quality ?? 0.85;
+    const targetMime = options.targetMime ?? 'image/jpeg';
+
+    const encoded = await encodeImageWithCanvasDetailed(blob, {
+        targetMime,
+        quality,
+        maxEdge,
+        fillOpaqueBackground: targetMime === 'image/jpeg',
+    });
+
+    let resolvedMime = encoded.blob.type;
+    if (!resolvedMime && typeof encoded.blob.arrayBuffer === 'function') {
+        try {
+            const head = new Uint8Array(await encoded.blob.slice(0, 12).arrayBuffer());
+            resolvedMime = detectImageMimeFromHeader(head) || '';
+        } catch {
+            // 忽略文件头魔数读取异常
+        }
+    }
+    const mimeType = resolvedMime || targetMime;
+    const base64 = await blobToBase64(encoded.blob, false);
+    const dataUrl = `data:${mimeType};base64,${base64}`;
+
+    return {
+        blob: encoded.blob,
+        mimeType,
+        base64,
+        dataUrl,
+        width: encoded.width,
+        height: encoded.height,
+    };
 }

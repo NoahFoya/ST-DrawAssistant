@@ -24,7 +24,9 @@ import { Toast, toastService, tooltipService } from './ui/feedback';
 import { messageDecorator } from './ui/floor/message-decorator';
 import { overlayStack } from './ui/framework/overlay-stack';
 import { viewportService } from './ui/layout';
+import type { ExtractedArchiveItem } from './pipeline/archive-extractor';
 import { imageInfoModal, lightboxModal } from './ui/media';
+import { openArchiveConfirmModal } from './ui/modal/archive-confirm-modal';
 import { SettingsModal } from './ui/modal/settings-modal';
 import { themeService } from './ui/theme';
 import { registerDefaultViews } from './ui/views/registry';
@@ -66,6 +68,7 @@ let settingsModalInstance: SettingsModal | null = null;
 let fabInstance: FloatingActionButton | null = null;
 let drawerEntryInstance: DrawerEntry | null = null;
 let unbindSettingsSync: (() => void) | null = null;
+let unbindArchiveConfirmOpen: (() => void) | null = null;
 const hostEventBridge = new HostEventBridge();
 
 async function scheduleStableAutoGenerate(params: {
@@ -249,6 +252,14 @@ export async function initOnce(): Promise<void> {
             themeService.listenSettings();
             tooltipService.mount();
             toastService.bindEventBus();
+            unbindArchiveConfirmOpen?.();
+            unbindArchiveConfirmOpen = eventBus.on('ui:open-archive-confirm', (payload) => {
+                openArchiveConfirmModal({
+                    items: (payload.items || []) as ExtractedArchiveItem[],
+                    deferredAvatarBlob: payload.deferredAvatarBlob,
+                    onConfirmed: payload.onConfirmed,
+                });
+            });
 
             // 3. 挂载主设置弹窗、悬浮球与扩展抽屉入口
             settingsModalInstance = new SettingsModal();
@@ -416,6 +427,10 @@ export function disposeExtension(): void {
     if (unbindSettingsSync) {
         unbindSettingsSync();
         unbindSettingsSync = null;
+    }
+    if (unbindArchiveConfirmOpen) {
+        unbindArchiveConfirmOpen();
+        unbindArchiveConfirmOpen = null;
     }
 
     sessionLifecycle.unbindHostEvents();

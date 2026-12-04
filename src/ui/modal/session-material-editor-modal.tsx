@@ -28,6 +28,8 @@ import {
 } from '../../pipeline/material-definitions';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
+import { ICONS } from '../components/icons';
+import { openAiVisionArchiveModal } from './ai-vision-archive-modal';
 import {
     ButtonControl,
     ModalShell,
@@ -481,6 +483,48 @@ function SessionMaterialEditorView(props: {
                         />
                     </div>
                 )}
+
+                <ButtonControl
+                    size="sm"
+                    variant="secondary"
+                    icon={ICONS.sparkles}
+                    label="AI 对照修正"
+                    disabled={isSaving}
+                    onClick={() => {
+                        openAiVisionArchiveModal({
+                            mode: 'refine',
+                            defaultScope: isChar ? 'character' : 'outfit',
+                            allowScopeSwitch: false,
+                            sourceAvatarId: draft.avatarId || undefined,
+                            existingArchive: isChar
+                                ? { character: draft as CharacterPresetData }
+                                : { outfit: draft as OutfitPresetData },
+                            onRefinedDraft: ({ character, outfit }) => {
+                                if (isChar && character) {
+                                    setDraft((prev) => ({
+                                        ...(prev as CharacterPresetData),
+                                        name: prev.name.trim() ? prev.name : character.name,
+                                        aliases: character.aliases,
+                                        description: character.description,
+                                        trigger: character.trigger,
+                                        parts: { ...character.parts },
+                                    }));
+                                    return;
+                                }
+                                if (!isChar && outfit) {
+                                    setDraft((prev) => ({
+                                        ...(prev as OutfitPresetData),
+                                        name: prev.name.trim() ? prev.name : outfit.name,
+                                        aliases: outfit.aliases,
+                                        description: outfit.description,
+                                        trigger: outfit.trigger,
+                                        parts: { ...outfit.parts },
+                                    }));
+                                }
+                            },
+                        });
+                    }}
+                />
             </div>
 
             <MaterialProfileEditor
