@@ -19,12 +19,12 @@ import {
     SchemaFieldsView,
     SchemaFieldRenderer,
     type FieldSchema,
-    PromptPollingPanelView,
 } from '../framework';
 import {
     DimensionPicker,
     SamplerCard,
     PresetToolbar,
+    PromptPollingPanelView,
     NOVELAI_CFG_RESCALE_FIELD,
     createNovelAIModelFields,
     resolveDrawingDraftPatch,

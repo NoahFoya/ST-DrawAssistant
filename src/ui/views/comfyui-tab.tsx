@@ -14,12 +14,12 @@ import {
     CardView,
     SchemaFieldsView,
     type FieldSchema,
-    PromptPollingPanelView,
 } from '../framework';
 import {
     DimensionPicker,
     SamplerCard,
     PresetToolbar,
+    PromptPollingPanelView,
     createComfyModelFields,
     createComfyWorkflowFields,
 } from '../composite';

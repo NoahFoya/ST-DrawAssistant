@@ -22,4 +22,5 @@ export * from './prompt-polling-manager';
 export * from './static-preset-manager-card';
 export * from './session-activation-list';
 export * from './provider-drawing-schemas';
+export * from './prompt-polling-panel-view';
 

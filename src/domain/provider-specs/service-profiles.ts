@@ -36,6 +36,16 @@ import {
     GROK_OFFICIAL_SERVICE_ID,
 } from './grok-specs';
 
+/** 全部受支持的生图服务提供方有序清单 */
+export const ALL_PROVIDERS: readonly ProviderType[] = [
+    'comfyui',
+    'sdwebui',
+    'novelai',
+    'openai',
+    'gemini',
+    'grok',
+] as const;
+
 /** 服务商连接模板项规范 */
 export interface ProviderServiceProfileSpec {
     readonly id: string;

@@ -15,6 +15,7 @@ import type {
     WorkflowPresetData,
 } from '@types';
 import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
+import { getTabDisplayTitle } from '../config/tab-descriptors';
 import { normalizePresetNameKey } from '../domain/preset/preset-validation';
 import { getHostContext } from '../host';
 import { eventBus } from '../util/event-bus';
@@ -91,15 +92,6 @@ const OFFICIAL_SYNC_CATEGORY_LABELS: Readonly<Record<OfficialPresetSyncCategory,
     drawing: '生图参数预设',
     materialsAndThemes: '角色 / 服装 / 主题外观',
     injectionAndRules: '提示词通道与素材规则',
-};
-
-const PROVIDER_BUCKET_LABELS: Readonly<Record<string, string>> = {
-    comfyui: 'ComfyUI',
-    sdwebui: 'SD-WebUI',
-    novelai: 'NovelAI',
-    openai: 'OpenAI 兼容',
-    gemini: 'Google Gemini',
-    grok: 'xAI Grok',
 };
 
 const INJECTION_BUCKET_LABELS: Readonly<Record<string, string>> = {
@@ -362,7 +354,7 @@ function planOfficialPresetSync(
                     now,
                     category: 'prompts',
                     bucketKey: provKey,
-                    bucketLabel: PROVIDER_BUCKET_LABELS[provKey] || provKey,
+                    bucketLabel: getTabDisplayTitle(provKey),
                     mode,
                     selectedKeys,
                 });
@@ -435,7 +427,7 @@ function planOfficialPresetSync(
                 now,
                 category: 'drawing',
                 bucketKey: provKey,
-                bucketLabel: PROVIDER_BUCKET_LABELS[provKey] || provKey,
+                bucketLabel: getTabDisplayTitle(provKey),
                 mode,
                 selectedKeys,
                 transformData: (data) => {
@@ -1111,7 +1103,7 @@ export class PresetLifecycle {
                 case 'prompts':
                     return ALL_PROVIDERS.map((prov) => ({
                         bucketKey: prov,
-                        bucketLabel: PROVIDER_BUCKET_LABELS[prov] || prov,
+                        bucketLabel: getTabDisplayTitle(prov),
                         officialList: (official.prompts?.[prov] || []) as PresetItem<unknown>[],
                         localList: (local.prompts?.[prov] || []) as PresetItem<unknown>[],
                     }));
@@ -1127,7 +1119,7 @@ export class PresetLifecycle {
                 case 'drawing':
                     return ALL_PROVIDERS.map((prov) => ({
                         bucketKey: prov,
-                        bucketLabel: PROVIDER_BUCKET_LABELS[prov] || prov,
+                        bucketLabel: getTabDisplayTitle(prov),
                         officialList: (official.drawing?.[prov] || []) as PresetItem<unknown>[],
                         localList: (local.drawing?.[prov] || []) as PresetItem<unknown>[],
                     }));

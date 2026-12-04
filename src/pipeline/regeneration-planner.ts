@@ -21,10 +21,12 @@ import type {
     WorkflowPresetData,
 } from '@types';
 import {
+    ALL_PROVIDERS,
     isNovelAIUcPreset,
     resolveGeminiModelCapabilities,
     resolveNovelAIModelCapabilities,
 } from '../domain';
+import { getTabDisplayTitle } from '../config/tab-descriptors';
 import { providerRegistry } from '../provider/registry';
 import { settingsStore, type SettingsStore } from '../store/settings-store';
 import type { SubmitTaskOptions } from './generation-orchestrator';
@@ -108,25 +110,9 @@ interface OriginalReplayEvaluation {
     readonly loaderFamilyMatches: boolean;
 }
 
-const VALID_PROVIDERS = new Set<ProviderType>([
-    'comfyui',
-    'sdwebui',
-    'novelai',
-    'openai',
-    'gemini',
-    'grok',
-]);
+const VALID_PROVIDERS = new Set<ProviderType>(ALL_PROVIDERS);
 
 const SEED_CAPABLE_PROVIDERS = new Set<ProviderType>(['comfyui', 'sdwebui', 'novelai']);
-
-const PROVIDER_DISPLAY_NAMES: Readonly<Record<ProviderType, string>> = {
-    comfyui: 'ComfyUI',
-    sdwebui: 'SD-WebUI / Forge',
-    novelai: 'NovelAI',
-    openai: 'OpenAI 兼容',
-    gemini: 'Google Gemini',
-    grok: 'xAI Grok',
-};
 
 /** 校验并归一化服务提供方标识 */
 function normalizeProviderType(engine: unknown): ProviderType | undefined {
@@ -142,7 +128,7 @@ function getProviderDisplayLabel(provider?: ProviderType): string {
     if (!provider) {
         return '未知服务';
     }
-    return PROVIDER_DISPLAY_NAMES[provider] || provider;
+    return getTabDisplayTitle(provider);
 }
 
 /** 识别 ComfyUI 工作流节点图的主模型加载器架构类型，避免跨工作流注入不兼容模型 */

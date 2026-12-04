@@ -37,10 +37,10 @@ import {
     normalizeCharacterData,
     normalizeOutfitData,
     dedupeCommaTags,
-    splitKeywordTokens,
     resolveActiveMaterialFormatConfig,
     resolvePartTagsForState,
 } from './material-definitions';
+import { splitKeywordTokens } from '../domain';
 import { logger } from '../util/logger';
 
 /** 统一的可展开宏预设条目结构（角色或服装） */

@@ -24,14 +24,8 @@ import type {
 } from '@types';
 import type { DrawAssistantSettings } from '../store/settings-store';
 import {
-    collectKeywordRegexErrors,
     findSingleLinePairedAngleIndices,
-    hasValidUniqueRegexFlags,
-    parseKeywordRegexLiteral,
-    splitCommaKeywordTokens,
     splitKeywordTokens,
-    validateKeywordRegexToken,
-    type KeywordTokenSplitOptions,
 } from '../domain';
 import defaultMaterialExtractionsJson from '../../config/presets/material-extractions.json';
 import defaultMaterialFormatsJson from '../../config/presets/material-formats.json';
@@ -551,16 +545,6 @@ export function normalizeOutfitData(
         parts,
     };
 }
-
-export {
-    hasValidUniqueRegexFlags,
-    parseKeywordRegexLiteral,
-    validateKeywordRegexToken,
-    type KeywordTokenSplitOptions,
-    collectKeywordRegexErrors,
-    splitKeywordTokens,
-    splitCommaKeywordTokens,
-};
 
 /**
  * 严格按预设 ID 判断服装是否被角色 boundOutfitIds 绑定。

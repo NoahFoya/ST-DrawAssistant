@@ -17,7 +17,7 @@ import type { Disposable, SelectOption } from '../types';
 import type { PromptInjectionEntry, PromptChannelPresetData, PresetItem } from '@types';
 import type { ParsedStWorldbookResult } from '../../pipeline/worldbook-converter';
 import { exportToStWorldbookJson } from '../../pipeline/worldbook-converter';
-import { splitCommaKeywordTokens } from '../../pipeline/material-definitions';
+import { splitCommaKeywordTokens } from '../../domain';
 import {
     BadgeView,
     ButtonControl,

@@ -6,10 +6,10 @@ import { useRef } from 'preact/hooks';
 import type { VNode } from 'preact';
 import { PROMPT_POLLING_PRESET_ID } from '../../config/constants';
 import { uiCatalog } from '../../config/ui-catalog';
-import { summarizePromptPollingPool } from '../composite/prompt-polling-manager';
+import { summarizePromptPollingPool } from './prompt-polling-manager';
 import { openPromptPollingModal } from '../modal/prompt-polling-modal';
 import type { ProviderTabState } from '../state/provider-tab-state';
-import { BadgeView, ButtonControl, FormFieldView } from './controls';
+import { BadgeView, ButtonControl, FormFieldView } from '../framework/controls';
 
 export interface PromptPollingPanelViewProps {
     readonly vm: ProviderTabState;

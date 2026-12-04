@@ -15,6 +15,7 @@ import type {
     ProviderType,
 } from '@types';
 import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
+import { ALL_PROVIDERS } from '../domain';
 import { normalizePresetNameKey } from '../domain/preset/preset-validation';
 import { eventBus } from '../util/event-bus';
 import { EMBEDDED_AVATAR_FIELD, materialImageStorage } from './material-image-storage';
@@ -25,14 +26,7 @@ import type {
     ResolveDrawingPresetOptions,
 } from './settings-store';
 
-export const ALL_PROVIDERS: readonly ProviderType[] = [
-    'comfyui',
-    'sdwebui',
-    'novelai',
-    'openai',
-    'gemini',
-    'grok',
-] as const;
+export { ALL_PROVIDERS };
 
 export interface UpsertPresetResult<P> {
     readonly nextList: PresetItem<P>[];

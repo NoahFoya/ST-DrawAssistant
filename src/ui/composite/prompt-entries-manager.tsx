@@ -18,7 +18,7 @@ import type {
     ActivationTriggerMode,
 } from '@types';
 import { bindDelegatedTagAutocomplete } from './tag-autocomplete';
-import { collectKeywordRegexErrors } from '../../pipeline/material-definitions';
+import { collectKeywordRegexErrors } from '../../domain';
 import { ICONS } from '../components/icons';
 import {
     ButtonControl,

@@ -23,11 +23,11 @@ import {
     normalizeOutfitData,
     mergeLayeredPartTags,
     resolveOutfitIdsFromRefs,
-    splitKeywordTokens,
 } from './material-definitions';
 import {
     DEFAULT_PROMPT_START_TAG,
     extractPairedTagBlocks,
+    splitKeywordTokens,
     stripThinkingAndComments,
 } from '../domain';
 

@@ -16,7 +16,7 @@ import type {
     PromptChannelPresetData,
 } from '@types';
 import { isPlainObject } from '../util/object-safety';
-import { splitCommaKeywordTokens, splitKeywordTokens } from './material-definitions';
+import { splitCommaKeywordTokens, splitKeywordTokens } from '../domain';
 
 /** 导入 JSON 文件结构识别结果 */
 export type PromptImportFormat = 'plugin-preset' | 'st-worldbook' | 'invalid';

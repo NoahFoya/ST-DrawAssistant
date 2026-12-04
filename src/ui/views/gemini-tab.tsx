@@ -9,10 +9,10 @@ import {
     CardView,
     SchemaFieldsView,
     type FieldSchema,
-    PromptPollingPanelView,
 } from '../framework';
 import {
     PresetToolbar,
+    PromptPollingPanelView,
     GEMINI_IMAGE_CONFIG_FIELDS,
     createCloudModelFields,
     resolveDrawingDraftPatch,

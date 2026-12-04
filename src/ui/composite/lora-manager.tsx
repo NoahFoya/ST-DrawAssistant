@@ -23,7 +23,7 @@ import {
 import { renderIcon } from '../components/icons';
 import { overlayStack } from '../framework/overlay-stack';
 import { computeAnchoredPosition, viewportService } from '../layout/viewport';
-import { collectKeywordRegexErrors } from '../../pipeline/material-definitions';
+import { collectKeywordRegexErrors } from '../../domain';
 import { DEFAULT_LORA_WEIGHTS, formatLoraWeightSummary } from '../../domain/lora/lora-syntax';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { attachTagAutocomplete } from './tag-autocomplete';

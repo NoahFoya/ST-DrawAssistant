@@ -4,12 +4,10 @@
  * @remarks
  * 管理临时 Object URL 的创建与释放，避免内存泄漏：
  * 1. 同 key 覆盖：创建同 key 的 URL 时自动释放旧 URL；
- * 2. 会话联动：会话切换或插件卸载时全量调用 revokeAll 批量释放；
- * 3. 状态广播：URL 释放时通过 eventBus 发送通知。
+ * 2. 会话联动：会话切换或插件卸载时全量调用 revokeAll 批量释放。
  */
 
 import type { ImageUrlPool } from '@types';
-import { eventBus } from '../util/event-bus';
 import { logger } from '../util/logger';
 
 /**
@@ -70,7 +68,6 @@ export class UrlPool implements ImageUrlPool {
             logger.warn(`释放 Object URL 异常 (key: ${key}):`, err);
         }
 
-        eventBus.emit('url:revoked', { key });
         return true;
     }
 
@@ -86,7 +83,6 @@ export class UrlPool implements ImageUrlPool {
         }
 
         const entries = Array.from(this._urls.entries());
-        // 先清空池映射，避免 url:revoked 监听重入读取到已失效 URL
         this._urls.clear();
 
         for (const [key, url] of entries) {
@@ -95,7 +91,6 @@ export class UrlPool implements ImageUrlPool {
             } catch (err) {
                 logger.warn(`批量释放 Object URL 异常 (key: ${key}):`, err);
             }
-            eventBus.emit('url:revoked', { key });
         }
     }
 

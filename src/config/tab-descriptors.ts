@@ -7,7 +7,7 @@
  */
 
 import type { ProviderType } from '@types';
-import navigationAndModalsJson from '../../config/ui/navigation-and-modals.json';
+import { uiCatalog } from './ui-catalog';
 
 /** 与新生引导弹窗一致的六大功能板块标识 */
 export type UiGuideSectionId =
@@ -51,7 +51,7 @@ export interface ProviderTabNavItem {
     readonly name: string;
 }
 
-const rawTabs = navigationAndModalsJson.tabs as ReadonlyArray<TabDescriptor>;
+const rawTabs = uiCatalog.navigation.tabs as ReadonlyArray<TabDescriptor>;
 
 /** 全部 16 个主设置页签按导航顺序排列的规范列表 */
 export const TAB_DESCRIPTORS: readonly TabDescriptor[] = Object.freeze(

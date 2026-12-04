@@ -17,11 +17,11 @@ import {
     CardView,
     SchemaFieldsView,
     type FieldSchema,
-    PromptPollingPanelView,
 } from '../framework';
 import {
     DimensionPicker,
     PresetToolbar,
+    PromptPollingPanelView,
     OPENAI_DALLE3_FIELDS,
     OPENAI_GPT_IMAGE_FIELDS,
     createCloudModelFields,

@@ -11,6 +11,7 @@
 import type {
     PresetItem,
     PresetSettings,
+    ProviderType,
     DrawingPresetData,
     PromptPresetData,
     WorkflowPresetData,
@@ -21,6 +22,7 @@ import type {
     MaterialFormatPresetData,
     PromptChannelPresetData,
 } from '@types';
+import { ALL_PROVIDERS } from '../domain';
 import { readStaticConfigText, resolveStaticConfigUrl } from './static-config-reader';
 
 /**
@@ -69,29 +71,24 @@ const STATIC_PRESET_FILES = {
 let cachedOfficialPresets: PresetSettings | null = null;
 let inflightOfficialPresetsPromise: Promise<PresetSettings> | null = null;
 
+/** 按 ProviderType 集合初始化空预设分桶映射 */
+function createEmptyProviderBuckets<T>(): Record<ProviderType, PresetItem<T>[]> {
+    const buckets = {} as Record<ProviderType, PresetItem<T>[]>;
+    for (const provider of ALL_PROVIDERS) {
+        buckets[provider] = [];
+    }
+    return buckets;
+}
+
 /**
  * 构建空的预设池结构。
  */
 export function createEmptyPresetSettings(): PresetSettings {
     return {
         themes: [],
-        prompts: {
-            comfyui: [],
-            sdwebui: [],
-            novelai: [],
-            openai: [],
-            gemini: [],
-            grok: [],
-        },
+        prompts: createEmptyProviderBuckets<PromptPresetData>(),
         workflows: [],
-        drawing: {
-            comfyui: [],
-            sdwebui: [],
-            novelai: [],
-            openai: [],
-            gemini: [],
-            grok: [],
-        },
+        drawing: createEmptyProviderBuckets<DrawingPresetData>(),
         characters: [],
         outfits: [],
         material_extractions: [],

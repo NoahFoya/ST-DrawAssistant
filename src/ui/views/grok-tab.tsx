@@ -9,10 +9,10 @@ import {
     CardView,
     SchemaFieldsView,
     type FieldSchema,
-    PromptPollingPanelView,
 } from '../framework';
 import {
     PresetToolbar,
+    PromptPollingPanelView,
     GROK_IMAGE_CONFIG_FIELDS,
     createCloudModelFields,
     resolveEffectiveCloudModel,

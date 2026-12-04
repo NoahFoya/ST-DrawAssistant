@@ -71,8 +71,6 @@ export type AppEventMap = {
     'ui:reset-fab-position': void;
     /** 界面反馈提示条显示 */
     'toast:show': { type: 'info' | 'success' | 'warn' | 'error'; message: string; duration?: number };
-    /** Object URL 资源注销释放 */
-    'url:revoked': { key: string };
     /** 本地词库（导入词汇文件或自定义词汇）变更通知 */
     'lexicon:local-updated': {
         reason:

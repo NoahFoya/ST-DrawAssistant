@@ -16,12 +16,12 @@ import {
     SchemaCard,
     SchemaFieldsView,
     type FieldSchema,
-    PromptPollingPanelView,
 } from '../framework';
 import {
     DimensionPicker,
     SamplerCard,
     PresetToolbar,
+    PromptPollingPanelView,
     SDWEBUI_HIRES_FIELDS,
     createSDWebUIModelFields,
 } from '../composite';
