@@ -3,7 +3,8 @@
  */
 
 .da-ai-view-container,
-.da-ai-models-panel {
+.da-ai-models-panel,
+.da-ai-prompts-panel {
     display: flex;
     flex-direction: column;
     gap: var(--da-space-card-gap, 14px);
@@ -12,7 +13,8 @@
 }
 
 .da-ai-view-container > .da-card + .da-card,
-.da-ai-models-panel > .da-card + .da-card {
+.da-ai-models-panel > .da-card + .da-card,
+.da-ai-prompts-panel > .da-card + .da-card {
     margin-top: 0;
 }
 
@@ -44,5 +46,280 @@
     .da-ai-channel-card .da-card__header-right {
         width: 100%;
         justify-content: flex-start;
+    }
+}
+
+.da-ai-task-desc {
+    margin: 4px 0 10px;
+    color: var(--da-text-secondary);
+    font-size: var(--da-font-size-xs, 12px);
+    line-height: 1.5;
+}
+
+.da-ai-prompts-subactions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.da-ai-import-warnings {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--da-radius-md, 8px);
+    border: 1px solid rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.35);
+    background: var(--da-color-warn-subtle, rgba(245, 158, 11, 0.12));
+    font-size: var(--da-font-size-xs, 12px);
+    color: var(--da-text-primary);
+}
+
+.da-ai-import-warnings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.da-ai-import-warnings-list {
+    margin: 0;
+    padding-left: 18px;
+    line-height: 1.5;
+    color: var(--da-text-secondary);
+}
+
+.da-ai-entries-toolbar {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.da-ai-entries-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.da-ai-entry-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.da-ai-group-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 10px;
+    border: 1px solid var(--da-border-subtle);
+    border-radius: var(--da-radius-md, 8px);
+    background: var(--da-bg-tertiary);
+    color: var(--da-text-primary);
+    font-size: var(--da-font-size-xs, 12px);
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+}
+
+.da-ai-group-header:hover {
+    background: var(--da-bg-hover);
+}
+
+.da-ai-group-arrow {
+    display: inline-flex;
+    align-items: center;
+    color: var(--da-text-muted);
+}
+
+.da-ai-entry-item {
+    border: 1px solid var(--da-border-color);
+    border-radius: var(--da-radius-md, 8px);
+    background: var(--da-bg-secondary);
+    transition: border-color 0.15s ease, opacity 0.15s ease;
+    min-width: 0;
+}
+
+.da-ai-entry-item.is-disabled {
+    opacity: 0.72;
+}
+
+.da-ai-entry-item.is-drag-over {
+    border-color: var(--da-border-highlight);
+}
+
+.da-ai-entry-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px;
+    min-width: 0;
+}
+
+.da-ai-entry-grip {
+    display: inline-flex;
+    align-items: center;
+    color: var(--da-text-muted);
+    cursor: grab;
+    flex-shrink: 0;
+}
+
+.da-ai-entry-expand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--da-text-secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.da-ai-entry-title-area {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1 1 160px;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.da-ai-entry-name {
+    font-size: var(--da-font-size-sm, 13px);
+    color: var(--da-text-primary);
+    font-weight: 500;
+    word-break: break-word;
+}
+
+.da-ai-entry-badges {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.da-ai-entry-ops {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.da-ai-entry-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--da-border-subtle);
+    background: var(--da-bg-tertiary);
+}
+
+.da-ai-entry-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.da-ai-entry-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.da-ai-inline-label {
+    font-size: var(--da-font-size-xs, 12px);
+    color: var(--da-text-secondary);
+}
+
+.da-ai-entry-snippets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.da-ai-snippet-chip {
+    padding: 3px 8px;
+    border-radius: var(--da-radius-sm, 6px);
+    border: 1px solid var(--da-border-color);
+    background: var(--da-bg-input);
+    color: var(--da-text-secondary);
+    font-size: var(--da-font-size-xs, 12px);
+    cursor: pointer;
+}
+
+.da-ai-snippet-chip:hover {
+    border-color: var(--da-border-highlight);
+    color: var(--da-text-primary);
+}
+
+.da-ai-preview-stats {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.da-ai-preview-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.da-ai-preview-item {
+    border: 1px solid var(--da-border-subtle);
+    border-radius: var(--da-radius-md, 8px);
+    background: var(--da-bg-input);
+    padding: 8px 10px;
+    min-width: 0;
+}
+
+.da-ai-preview-item-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: var(--da-font-size-xs, 12px);
+}
+
+.da-ai-preview-seq {
+    color: var(--da-text-muted);
+    font-weight: 600;
+}
+
+.da-ai-preview-title {
+    color: var(--da-text-primary);
+    font-weight: 500;
+}
+
+.da-ai-preview-tokens {
+    margin-left: auto;
+    color: var(--da-text-muted);
+}
+
+.da-ai-preview-text {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: inherit;
+    font-size: var(--da-font-size-xs, 12px);
+    line-height: 1.5;
+    color: var(--da-text-secondary);
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+@media (max-width: 640px) {
+    .da-ai-entry-meta-grid {
+        grid-template-columns: minmax(0, 1fr);
     }
 }

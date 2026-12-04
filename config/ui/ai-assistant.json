@@ -1,7 +1,8 @@
 {
   "$schema": "st-drawassistant-ui-catalog-v1",
   "subTabs": {
-    "models": "模型与接口"
+    "models": "模型与接口",
+    "prompts": "提示词预设"
   },
   "modelsPanel": {
     "channels": {
@@ -95,6 +96,106 @@
       "idle": "未测试",
       "ok": "连通正常",
       "error": "连接异常"
+    }
+  },
+  "promptsPanel": {
+    "taskCard": {
+      "title": "任务与提示词预设",
+      "subtitle": "按任务选择或定制模块化提示词预设，支持条目前后排布、分组开关、[单选] 互斥与 SillyTavern 对话预设导入"
+    },
+    "taskSelector": {
+      "label": "目标任务",
+      "tooltip": "切换要编辑和使用的内置 AI 助手任务。",
+      "options": {
+        "archive_from_image": "参考图识图建档",
+        "archive_refine_from_image": "参考图对照修正",
+        "dna_track_recent_floors": "近期楼层角色追踪"
+      }
+    },
+    "actions": {
+      "restoreBuiltin": "恢复内置默认",
+      "importSt": "导入 ST 预设",
+      "addEntry": "新增条目",
+      "expandAll": "展开全部",
+      "collapseAll": "折叠全部",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "duplicateEntry": "复制条目",
+      "deleteEntry": "删除条目",
+      "clearWarnings": "收起提醒"
+    },
+    "samplingCard": {
+      "title": "预设采样参数覆盖",
+      "subtitle": "仅作用于当前提示词预设；选择「跟随通道默认」或留空时自动沿用模型通道的基础配置"
+    },
+    "samplingFields": {
+      "temperature": {
+        "label": "覆盖采样温度",
+        "placeholder": "跟随通道（留空表示不覆盖）",
+        "tooltip": "可选范围 0.0–2.0；填 0–2 的数值即可单独覆盖所选通道默认温度，清空即恢复跟随通道。"
+      },
+      "maxTokens": {
+        "label": "覆盖最大输出 Token",
+        "placeholder": "跟随通道（留空表示不覆盖）",
+        "tooltip": "可选范围 128–65536；留空表示沿用通道默认上限。"
+      },
+      "reasoningEffort": {
+        "label": "覆盖推理强度",
+        "tooltip": "单独为当前预设覆盖推理思考强度（或选择「跟随通道默认」）。",
+        "options": {
+          "inherit": "跟随通道默认",
+          "default": "默认（不传）",
+          "none": "关闭思考 (none)",
+          "low": "低 (low)",
+          "medium": "中 (medium)",
+          "high": "高 (high)",
+          "max": "最高 (max)"
+        }
+      }
+    },
+    "entriesCard": {
+      "title": "模块化提示词条目",
+      "subtitle": "按顺序拼装请求消息；支持 [分组] 名称 [单选] 互斥与 {{// 注释}}、{{setvar}}、{{getvar}} 宏"
+    },
+    "entryFields": {
+      "name": {
+        "label": "条目名称",
+        "placeholder": "例如: [输出风格] 严格 JSON [单选]",
+        "tooltip": "支持 [分组] 前缀与 [单选] / [多选] 后缀；同一分组下的 [单选] 条目启用时会自动互斥关闭其余项。"
+      },
+      "role": {
+        "label": "消息角色",
+        "tooltip": "提交给大模型 API 时该消息条目所使用的对话角色。",
+        "options": {
+          "system": "System（系统）",
+          "user": "User（用户）",
+          "assistant": "Assistant（助手）"
+        }
+      },
+      "marker": {
+        "label": "动态占位标记",
+        "tooltip": "指定由运行期上下文自动填入的动态标记；上下文为空时将自动省略整条消息。",
+        "options": {
+          "none": "无（普通文本条目）",
+          "schema_spec": "schema_spec · 输出结构说明",
+          "reference_image": "reference_image · 参考图片输入",
+          "existing_archive": "existing_archive · 已有档案草稿",
+          "session_materials": "session_materials · 当前会话档案",
+          "recent_floors": "recent_floors · 近期对话楼层",
+          "recent_changes": "recent_changes · 近期追踪变动",
+          "card_info": "card_info · 角色卡基础设定",
+          "task_instruction": "task_instruction · 任务补充说明"
+        }
+      },
+      "content": {
+        "label": "提示词正文",
+        "placeholder": "支持 {{// 注释}}、{{setvar::k::v}}、{{getvar::k}}、{{task.*}} 与 {{marker_content}} 宏",
+        "tooltip": "条目的正文本体；动态占位条目可在正文中添加 <tag>{{marker_content}}</tag> 作为外层包装。"
+      }
+    },
+    "previewCard": {
+      "title": "实时编译预览",
+      "subtitle": "使用示例上下文即时演示注释剥离、变量求值、动态占位填充与估算 Token 预算"
     }
   }
 }

@@ -1,0 +1,104 @@
+/**
+ * 内置默认预设：近期楼层角色特征动态追踪 (`dna_track_recent_floors`)。
+ */
+
+import type { AiPromptPreset } from '../../../domain';
+
+export const BUILTIN_DNA_TRACK_RECENT_FLOORS_PRESET: AiPromptPreset = {
+    id: 'builtin_dna_track_recent_floors',
+    name: '内置默认 · 近期楼层角色追踪',
+    taskId: 'dna_track_recent_floors',
+    builtin: true,
+    description: '阅读近期对话楼层正文与当前会话档案状态，输出标签级增量调整与换装记录。',
+    sampling: {
+        temperature: 0.2,
+        maxTokens: 2048,
+        reasoningEffort: 'default',
+    },
+    entries: [
+        {
+            id: 'dna_sys_role',
+            name: '系统角色定位',
+            role: 'system',
+            enabled: true,
+            content: [
+                '你是剧情视觉状态同步助手，负责分析近期故事楼层中明确发生的角色外观变化、状态变动与服装穿脱换装。',
+                '请以客观文本依据为准，避免猜测未明说的外形细节，输出严格合法的 JSON 增量操作指令。',
+            ].join('\n'),
+        },
+        {
+            id: 'dna_rules_core',
+            name: '[追踪边界] 增量操作安全约束',
+            role: 'system',
+            enabled: true,
+            content: [
+                '1. 仅输出白名单内的操作类型与合法部位键；绝不允许修改角色或服装的 name、trigger 或 avatarId。',
+                '2. 优先使用 add_tags / remove_tags 精准增删变化标签，不要无故整段清空无关原有标签。',
+                '3. 若剧情明确换穿了另一套已有服装请用 switch_outfit / bind_outfit；若穿着了全新款式服装且任务允许新建服装，可使用 create_outfit 并绑定。',
+                '4. 每条操作都必须提供简短清晰的中文 reason 字段说明依据。',
+            ].join('\n'),
+        },
+        {
+            id: 'dna_focus_clothing',
+            name: '[关注维度] 重点关注换装与破损凌乱状态 [多选]',
+            role: 'system',
+            enabled: true,
+            content: '留意衣物的穿戴、脱卸、湿透、撕裂与 disheveled 凌乱细节，及时反映到服装或身体暴露层级。',
+        },
+        {
+            id: 'dna_focus_appearance',
+            name: '[关注维度] 留意临时伤痕、污渍、饰品与发型变化 [多选]',
+            role: 'system',
+            enabled: true,
+            content: '留意新出现的伤痕、纹身、配饰戴卸、汗水泪痕、披发扎发等角色外貌临时变动。',
+        },
+        {
+            id: 'dna_schema',
+            name: '动态占位 · 增量指令结构说明',
+            role: 'system',
+            enabled: true,
+            marker: 'schema_spec',
+            content: '',
+        },
+        {
+            id: 'dna_card_info',
+            name: '动态占位 · 角色卡基础设定（可选）',
+            role: 'system',
+            enabled: true,
+            marker: 'card_info',
+            content: '<character_card>\n{{marker_content}}\n</character_card>',
+        },
+        {
+            id: 'dna_session_materials',
+            name: '动态占位 · 当前会话档案快照',
+            role: 'user',
+            enabled: true,
+            marker: 'session_materials',
+            content: '<session_materials>\n{{marker_content}}\n</session_materials>',
+        },
+        {
+            id: 'dna_recent_changes',
+            name: '动态占位 · 近期已执行变更摘要',
+            role: 'user',
+            enabled: true,
+            marker: 'recent_changes',
+            content: '<recent_changes>\n{{marker_content}}\n</recent_changes>',
+        },
+        {
+            id: 'dna_recent_floors',
+            name: '动态占位 · 近期故事楼层正文',
+            role: 'user',
+            enabled: true,
+            marker: 'recent_floors',
+            content: '<recent_floors>\n{{marker_content}}\n</recent_floors>',
+        },
+        {
+            id: 'dna_task_instruction',
+            name: '动态占位 · 任务补充指示',
+            role: 'user',
+            enabled: true,
+            marker: 'task_instruction',
+            content: '',
+        },
+    ],
+};

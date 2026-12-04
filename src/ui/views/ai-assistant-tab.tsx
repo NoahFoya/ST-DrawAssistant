@@ -16,6 +16,7 @@ import {
 } from '../framework';
 import { AiAssistantState, type AiAssistantSubTab } from '../state/ai-assistant-state';
 import { ModelsPanel } from './ai-assistant/models-panel';
+import { PromptsPanel } from './ai-assistant/prompts-panel';
 
 const AI_UI = uiCatalog.aiAssistant;
 
@@ -29,7 +30,10 @@ export function AiAssistantTab(props: { readonly state: AiAssistantState }): VNo
                 <SegmentedControlView
                     size="lg"
                     value={currentTab}
-                    options={[{ label: AI_UI.subTabs.models, value: 'models' }]}
+                    options={[
+                        { label: AI_UI.subTabs.models, value: 'models' },
+                        { label: AI_UI.subTabs.prompts, value: 'prompts' },
+                    ]}
                     onChange={(val) => {
                         state.subTab.value = val as AiAssistantSubTab;
                     }}
@@ -37,6 +41,7 @@ export function AiAssistantTab(props: { readonly state: AiAssistantState }): VNo
             </div>
 
             {currentTab === 'models' && <ModelsPanel state={state} />}
+            {currentTab === 'prompts' && <PromptsPanel state={state} />}
         </div>
     );
 }
@@ -53,7 +58,7 @@ export function createAiAssistantTabView(): StatefulSettingsView<AiAssistantStat
         onDeactivate: () => state.deactivate(),
         onDispose: () => state.dispose(),
         onNavigateSubTab: (sub) => {
-            if (sub === 'models') {
+            if (sub === 'models' || sub === 'prompts') {
                 state.subTab.value = sub;
             }
         },

@@ -4,15 +4,23 @@
  * @remarks
  * 严格遵循 `src/ui/state/**` 架构边界，不直接引用 DOM 或浏览器全局对象：
  * - 托管纯文本 / 多模态视觉双通道配置编辑、连通性测试反馈与模型列表拉取状态；
+ * - 托管模块化提示词预设的任务切换、条目增删改排、`[单选]` 互斥、SillyTavern 预设导入与实时编译预览；
  * - 监听 `settings:updated` 同步配置快照并在销毁时中止全部在途请求。
  */
 
-import { signal } from '@preact/signals';
-import type {
-    AiAssistantSettings,
-    LlmCapability,
-    LlmChannelConfig,
-    LlmConnectionTestResult,
+import { computed, signal } from '@preact/signals';
+import {
+    generatePromptEntryId,
+    movePromptEntry,
+    toggleEntryEnabled,
+    type AiAssistantSettings,
+    type AiPromptEntry,
+    type AiPromptPreset,
+    type AiPromptSamplingOverride,
+    type AiTaskId,
+    type LlmCapability,
+    type LlmChannelConfig,
+    type LlmConnectionTestResult,
 } from '../../domain';
 import { aiAssistantService } from '../../pipeline/llm/ai-assistant-service';
 import { settingsStore } from '../../store';
@@ -21,7 +29,7 @@ import { logger } from '../../util/logger';
 import { Toast } from '../feedback/toast';
 import type { Disposable } from '../types';
 
-export type AiAssistantSubTab = 'models';
+export type AiAssistantSubTab = 'models' | 'prompts';
 
 export interface ChannelTestFeedback {
     readonly status: 'idle' | 'testing' | 'ok' | 'error';
@@ -46,6 +54,21 @@ export class AiAssistantState implements Disposable {
         vision: false,
     });
 
+    // ─── 提示词预设工作台状态 (1B) ────────────────────────────
+    public readonly activeTaskId = signal<AiTaskId>('archive_from_image');
+    public readonly draftPreset = signal<AiPromptPreset>(
+        aiAssistantService.getActiveTaskPreset('archive_from_image')
+    );
+    public readonly presetDirty = signal<boolean>(false);
+    public readonly expandedEntryIds = signal<ReadonlySet<string>>(new Set());
+    public readonly collapsedGroups = signal<ReadonlySet<string>>(new Set());
+    public readonly stImportWarnings = signal<readonly string[]>([]);
+
+    /** 当前草稿在示例上下文下的实时编译预览 */
+    public readonly previewCompiled = computed(() =>
+        aiAssistantService.previewCompiledPreset(this.draftPreset.value)
+    );
+
     private disposed = false;
     private unlistenSettings: (() => void) | null = null;
 
@@ -59,6 +82,11 @@ export class AiAssistantState implements Disposable {
                 data.keys?.includes('aiAssistant')
             ) {
                 this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+                if (!this.presetDirty.peek()) {
+                    this.draftPreset.value = aiAssistantService.getActiveTaskPreset(
+                        this.activeTaskId.peek()
+                    );
+                }
             }
         });
     }
@@ -66,6 +94,11 @@ export class AiAssistantState implements Disposable {
     public activate(): void {
         if (this.disposed) return;
         this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        if (!this.presetDirty.peek()) {
+            this.draftPreset.value = aiAssistantService.getActiveTaskPreset(
+                this.activeTaskId.peek()
+            );
+        }
     }
 
     public deactivate(): void {
@@ -81,6 +114,8 @@ export class AiAssistantState implements Disposable {
         }
         aiAssistantService.abortAll();
     }
+
+    // ─── 双能力通道管理 (1A) ──────────────────────────────────
 
     /** 更新指定能力通道字段（切换协议且当前地址仍为默认地址时自动切换示例地址） */
     public updateChannel(
@@ -202,5 +237,308 @@ export class AiAssistantState implements Disposable {
                 };
             }
         }
+    }
+
+    // ─── 提示词预设工作台交互 (1B) ────────────────────────────
+
+    public getPresetsForActiveTask(): AiPromptPreset[] {
+        return aiAssistantService.listTaskPresets(this.activeTaskId.value);
+    }
+
+    public selectTask(taskId: AiTaskId): void {
+        if (this.activeTaskId.peek() === taskId) {
+            return;
+        }
+        this.activeTaskId.value = taskId;
+        this.draftPreset.value = aiAssistantService.getActiveTaskPreset(taskId);
+        this.presetDirty.value = false;
+        this.expandedEntryIds.value = new Set();
+        this.collapsedGroups.value = new Set();
+        this.stImportWarnings.value = [];
+    }
+
+    public selectPreset(presetId: string): void {
+        const taskId = this.activeTaskId.peek();
+        aiAssistantService.setActiveTaskPreset(taskId, presetId);
+        this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        this.draftPreset.value = aiAssistantService.getActiveTaskPreset(taskId);
+        this.presetDirty.value = false;
+        this.expandedEntryIds.value = new Set();
+        this.collapsedGroups.value = new Set();
+        this.stImportWarnings.value = [];
+    }
+
+    public saveDraftPreset(): void {
+        const saved = aiAssistantService.saveTaskPreset(this.draftPreset.peek(), true);
+        this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        this.draftPreset.value = saved;
+        this.presetDirty.value = false;
+        Toast.success(`已保存提示词预设「${saved.name}」`);
+    }
+
+    public resetDraftToSaved(): void {
+        this.draftPreset.value = aiAssistantService.getActiveTaskPreset(this.activeTaskId.peek());
+        this.presetDirty.value = false;
+        Toast.info('已撤回未保存的编辑内容');
+    }
+
+    public createNewPreset(name: string, copyCurrent = true): AiPromptPreset {
+        const taskId = this.activeTaskId.peek();
+        const created = aiAssistantService.createTaskPreset(
+            taskId,
+            name,
+            copyCurrent ? this.draftPreset.peek() : undefined
+        );
+        this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        this.draftPreset.value = created;
+        this.presetDirty.value = false;
+        Toast.success(`已另存提示词预设「${created.name}」`);
+        return created;
+    }
+
+    public renameActivePreset(nextName: string): void {
+        const taskId = this.activeTaskId.peek();
+        const currentDraft = this.draftPreset.peek();
+        const renamed = aiAssistantService.saveTaskPreset(
+            {
+                ...currentDraft,
+                name: nextName.trim(),
+            },
+            true
+        );
+        this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        this.draftPreset.value = renamed;
+        this.presetDirty.value = false;
+        void taskId;
+        Toast.success(`已重命名为「${renamed.name}」`);
+    }
+
+    public deleteActivePreset(): boolean {
+        const taskId = this.activeTaskId.peek();
+        const currentId = this.draftPreset.peek().id;
+        const deleted = aiAssistantService.deleteTaskPreset(taskId, currentId);
+        if (!deleted) {
+            Toast.info('内置默认预设不可删除，如需还原请使用「恢复内置默认」');
+            return false;
+        }
+        this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        this.draftPreset.value = aiAssistantService.getActiveTaskPreset(taskId);
+        this.presetDirty.value = false;
+        Toast.success('已删除自定义预设并切换回内置默认');
+        return true;
+    }
+
+    public restoreBuiltinDefault(): void {
+        const taskId = this.activeTaskId.peek();
+        const restored = aiAssistantService.restoreBuiltinTaskPreset(taskId);
+        this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        this.draftPreset.value = restored;
+        this.presetDirty.value = false;
+        this.stImportWarnings.value = [];
+        Toast.success(`已恢复「${restored.name}」为出厂默认内容`);
+    }
+
+    public importStPresetText(rawText: string, presetName?: string): void {
+        const taskId = this.activeTaskId.peek();
+        const res = aiAssistantService.importStPresetForTask(taskId, rawText, presetName);
+        this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        this.draftPreset.value = res.preset;
+        this.presetDirty.value = false;
+        this.expandedEntryIds.value = new Set();
+        this.collapsedGroups.value = new Set();
+        this.stImportWarnings.value = res.warnings;
+        Toast.success(
+            `已导入酒馆预设「${res.preset.name}」：共 ${res.stats.totalEntries} 条（启用 ${res.stats.enabledEntries} 条）`
+        );
+    }
+
+    public importAiPresetTexts(rawTexts: readonly string[]): void {
+        const fallbackTaskId = this.activeTaskId.peek();
+        let totalImported = 0;
+        let lastTaskId = fallbackTaskId;
+
+        for (const text of rawTexts) {
+            const list = aiAssistantService.importPromptPresetsJson(text, fallbackTaskId);
+            totalImported += list.length;
+            if (list[0]) {
+                lastTaskId = list[0].taskId;
+            }
+        }
+
+        this.aiSettingsSignal.value = settingsStore.get('aiAssistant');
+        this.activeTaskId.value = lastTaskId;
+        this.draftPreset.value = aiAssistantService.getActiveTaskPreset(lastTaskId);
+        this.presetDirty.value = false;
+        this.expandedEntryIds.value = new Set();
+        this.collapsedGroups.value = new Set();
+        Toast.success(`已导入 ${totalImported} 套 AI 助手提示词预设`);
+    }
+
+    public buildExportActivePayload(): { filename: string; content: string } {
+        const current = this.draftPreset.peek();
+        const safeName = current.name.replace(/[^\w\u4e00-\u9fff-]+/g, '_');
+        return {
+            filename: `ai-preset-${safeName || current.taskId}.json`,
+            content: aiAssistantService.exportPromptPresets([current]),
+        };
+    }
+
+    public buildExportTaskAllPayload(): { filename: string; content: string } {
+        const taskId = this.activeTaskId.peek();
+        const list = aiAssistantService.listTaskPresets(taskId);
+        return {
+            filename: `ai-presets-${taskId}-all.json`,
+            content: aiAssistantService.exportPromptPresets(list),
+        };
+    }
+
+    public clearStImportWarnings(): void {
+        this.stImportWarnings.value = [];
+    }
+
+    // ─── 条目与采样草稿编辑 ────────────────────────────────────
+
+    private updateDraft(mutator: (prev: AiPromptPreset) => AiPromptPreset): void {
+        this.draftPreset.value = mutator(this.draftPreset.peek());
+        this.presetDirty.value = true;
+    }
+
+    public updateDraftSampling(nextSampling: AiPromptSamplingOverride | undefined): void {
+        this.updateDraft((prev) => {
+            if (!nextSampling || Object.keys(nextSampling).length === 0) {
+                const { sampling: _removed, ...rest } = prev;
+                void _removed;
+                return rest;
+            }
+            return {
+                ...prev,
+                sampling: nextSampling,
+            };
+        });
+    }
+
+    public toggleEntry(entryId: string, nextEnabled?: boolean): void {
+        this.updateDraft((prev) => ({
+            ...prev,
+            entries: toggleEntryEnabled(prev.entries, entryId, nextEnabled),
+        }));
+    }
+
+    public moveEntry(fromIndex: number, toIndex: number): void {
+        this.updateDraft((prev) => ({
+            ...prev,
+            entries: movePromptEntry(prev.entries, fromIndex, toIndex),
+        }));
+    }
+
+    public addEntry(): void {
+        const newEntry: AiPromptEntry = {
+            id: generatePromptEntryId('entry'),
+            name: '新提示词条目',
+            role: 'system',
+            enabled: true,
+            content: '',
+        };
+        this.updateDraft((prev) => ({
+            ...prev,
+            entries: [...prev.entries, newEntry],
+        }));
+        const nextSet = new Set(this.expandedEntryIds.peek());
+        nextSet.add(newEntry.id);
+        this.expandedEntryIds.value = nextSet;
+    }
+
+    public duplicateEntry(entryId: string): void {
+        const prev = this.draftPreset.peek();
+        const idx = prev.entries.findIndex((e) => e.id === entryId);
+        if (idx === -1) return;
+        const src = prev.entries[idx];
+        const copy: AiPromptEntry = {
+            ...src,
+            id: generatePromptEntryId('entry'),
+            name: `${src.name} (副本)`,
+        };
+        const nextEntries = [...prev.entries];
+        nextEntries.splice(idx + 1, 0, copy);
+        this.draftPreset.value = { ...prev, entries: nextEntries };
+        this.presetDirty.value = true;
+
+        const nextSet = new Set(this.expandedEntryIds.peek());
+        nextSet.add(copy.id);
+        this.expandedEntryIds.value = nextSet;
+    }
+
+    public removeEntry(entryId: string): void {
+        this.updateDraft((prev) => ({
+            ...prev,
+            entries: prev.entries.filter((e) => e.id !== entryId),
+        }));
+        const nextSet = new Set(this.expandedEntryIds.peek());
+        if (nextSet.delete(entryId)) {
+            this.expandedEntryIds.value = nextSet;
+        }
+    }
+
+    public updateEntry(
+        entryId: string,
+        patch: Partial<Omit<AiPromptEntry, 'marker'>> & { marker?: AiPromptEntry['marker'] | null }
+    ): void {
+        this.updateDraft((prev) => ({
+            ...prev,
+            entries: prev.entries.map((entry) => {
+                if (entry.id !== entryId) return entry;
+                const nextMarker = patch.marker === null ? undefined : (patch.marker ?? entry.marker);
+                const updated: AiPromptEntry = {
+                    ...entry,
+                    ...(patch.name !== undefined ? { name: patch.name } : {}),
+                    ...(patch.role !== undefined ? { role: patch.role } : {}),
+                    ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+                    ...(patch.content !== undefined ? { content: patch.content } : {}),
+                };
+                if (nextMarker) {
+                    return { ...updated, marker: nextMarker };
+                }
+                const { marker: _removed, ...withoutMarker } = updated;
+                void _removed;
+                return withoutMarker;
+            }),
+        }));
+    }
+
+    public appendSnippetToEntry(entryId: string, snippet: string): void {
+        const entry = this.draftPreset.peek().entries.find((e) => e.id === entryId);
+        if (!entry) return;
+        const sep = entry.content && !entry.content.endsWith('\n') ? '\n' : '';
+        this.updateEntry(entryId, { content: `${entry.content}${sep}${snippet}` });
+    }
+
+    public toggleEntryExpanded(entryId: string): void {
+        const next = new Set(this.expandedEntryIds.peek());
+        if (next.has(entryId)) {
+            next.delete(entryId);
+        } else {
+            next.add(entryId);
+        }
+        this.expandedEntryIds.value = next;
+    }
+
+    public expandAllEntries(): void {
+        const all = this.draftPreset.peek().entries.map((e) => e.id);
+        this.expandedEntryIds.value = new Set(all);
+        this.collapsedGroups.value = new Set();
+    }
+
+    public collapseAllEntries(): void {
+        this.expandedEntryIds.value = new Set();
+    }
+
+    public toggleGroupCollapsed(groupName: string): void {
+        const next = new Set(this.collapsedGroups.peek());
+        if (next.has(groupName)) {
+            next.delete(groupName);
+        } else {
+            next.add(groupName);
+        }
+        this.collapsedGroups.value = next;
     }
 }

@@ -9,18 +9,36 @@
  */
 
 import type { TransportMode } from '@types';
-import type {
-    AiAssistantSettings,
-    LlmCapability,
-    LlmChannelConfig,
-    LlmChatRequest,
-    LlmChatResponse,
-    LlmConnectionTestResult,
-    LlmTransportSetting,
+import {
+    compilePromptPreset,
+    generatePromptPresetId,
+    importSillyTavernPreset,
+    parseAiPromptPresetJson,
+    serializeAiPromptPresets,
+    type AiAssistantSettings,
+    type AiPromptPreset,
+    type AiTaskId,
+    type CompilePromptResult,
+    type LlmCapability,
+    type LlmChannelConfig,
+    type LlmChatRequest,
+    type LlmChatResponse,
+    type LlmConnectionTestResult,
+    type LlmTransportSetting,
+    type PromptRuntimeContext,
+    type StPresetImportResult,
 } from '../../domain';
 import { createLlmClient, type LlmClient, type LlmClientContext } from '../../provider/llm';
 import { settingsStore as defaultSettingsStore, type SettingsStore } from '../../store';
 import { logger } from '../../util/logger';
+import {
+    buildSampleRuntimeContext,
+    getAiTaskDefinition,
+    getBuiltinPresetForTask,
+    listPresetsForTask,
+    resolveActivePresetForTask,
+} from './ai-task-registry';
+import { buildTaskSchemaSpec } from './default-presets/schema-spec-builder';
 
 export interface AiAssistantServiceDeps {
     readonly store?: Pick<SettingsStore, 'get' | 'set' | 'getSettings'>;
@@ -251,6 +269,238 @@ export class AiAssistantService {
         } finally {
             release();
         }
+    }
+
+    /** 列出指定任务的全部可用提示词预设（含内置默认基线与用户保存/自定义版本） */
+    public listTaskPresets(taskId: AiTaskId): AiPromptPreset[] {
+        return listPresetsForTask(taskId, this.getAiSettings());
+    }
+
+    /** 解析指定任务当前激活的提示词预设 */
+    public getActiveTaskPreset(taskId: AiTaskId): AiPromptPreset {
+        return resolveActivePresetForTask(taskId, this.getAiSettings());
+    }
+
+    /** 切换指定任务当前激活的提示词预设 */
+    public setActiveTaskPreset(taskId: AiTaskId, presetId: string): void {
+        const current = this.getAiSettings();
+        const available = listPresetsForTask(taskId, current);
+        if (!available.some((p) => p.id === presetId)) {
+            throw new Error(`未找到适用于当前任务的提示词预设 (${presetId})`);
+        }
+        this.store.set('aiAssistant', {
+            ...current,
+            activePromptPresetIds: {
+                ...current.activePromptPresetIds,
+                [taskId]: presetId,
+            },
+        });
+    }
+
+    /** 保存或更新提示词预设，并按需激活 */
+    public saveTaskPreset(preset: AiPromptPreset, activate = true): AiPromptPreset {
+        const current = this.getAiSettings();
+        const copy = structuredClone(preset);
+        this.store.set('aiAssistant', {
+            ...current,
+            promptPresets: {
+                ...current.promptPresets,
+                [copy.id]: copy,
+            },
+            activePromptPresetIds: activate
+                ? {
+                      ...current.activePromptPresetIds,
+                      [copy.taskId]: copy.id,
+                  }
+                : current.activePromptPresetIds,
+        });
+        return structuredClone(copy);
+    }
+
+    /** 基于模板或已有预设创建新的自定义预设并激活 */
+    public createTaskPreset(
+        taskId: AiTaskId,
+        name: string,
+        copyFrom?: AiPromptPreset
+    ): AiPromptPreset {
+        const trimmedName = name.trim();
+        if (!trimmedName) {
+            throw new Error('预设名称不能为空');
+        }
+        const source = copyFrom ? structuredClone(copyFrom) : getBuiltinPresetForTask(taskId);
+        const created: AiPromptPreset = {
+            ...source,
+            id: generatePromptPresetId(taskId),
+            name: trimmedName,
+            taskId,
+            builtin: false,
+        };
+        return this.saveTaskPreset(created, true);
+    }
+
+    /** 重命名已保存的自定义预设（或将内置基线另存/更新名称后保存） */
+    public renameTaskPreset(
+        taskId: AiTaskId,
+        presetId: string,
+        nextName: string
+    ): AiPromptPreset {
+        const trimmedName = nextName.trim();
+        if (!trimmedName) {
+            throw new Error('预设名称不能为空');
+        }
+        const available = this.listTaskPresets(taskId);
+        const target = available.find((p) => p.id === presetId);
+        if (!target) {
+            throw new Error(`未找到待重命名的预设 (${presetId})`);
+        }
+        const renamed: AiPromptPreset = {
+            ...target,
+            name: trimmedName,
+        };
+        return this.saveTaskPreset(renamed, true);
+    }
+
+    /** 删除用户自定义提示词预设（内置基线预设不可删除，仅可恢复默认） */
+    public deleteTaskPreset(taskId: AiTaskId, presetId: string): boolean {
+        const builtin = getBuiltinPresetForTask(taskId);
+        if (presetId === builtin.id) {
+            return false;
+        }
+        const current = this.getAiSettings();
+        if (!current.promptPresets?.[presetId]) {
+            return false;
+        }
+        const nextPresets = { ...current.promptPresets };
+        delete nextPresets[presetId];
+        const nextActiveIds = { ...current.activePromptPresetIds };
+        if (nextActiveIds[taskId] === presetId) {
+            nextActiveIds[taskId] = builtin.id;
+        }
+        this.store.set('aiAssistant', {
+            ...current,
+            promptPresets: nextPresets,
+            activePromptPresetIds: nextActiveIds,
+        });
+        return true;
+    }
+
+    /** 将指定任务的内置预设恢复为出厂默认内容并激活 */
+    public restoreBuiltinTaskPreset(taskId: AiTaskId): AiPromptPreset {
+        const builtin = getBuiltinPresetForTask(taskId);
+        const current = this.getAiSettings();
+        const nextPresets = { ...current.promptPresets };
+        delete nextPresets[builtin.id];
+        this.store.set('aiAssistant', {
+            ...current,
+            promptPresets: nextPresets,
+            activePromptPresetIds: {
+                ...current.activePromptPresetIds,
+                [taskId]: builtin.id,
+            },
+        });
+        return builtin;
+    }
+
+    /** 从 SillyTavern 对话预设转换导入为当前任务的提示词预设并激活 */
+    public importStPresetForTask(
+        taskId: AiTaskId,
+        rawInput: unknown,
+        presetName?: string
+    ): StPresetImportResult {
+        const result = importSillyTavernPreset(rawInput, { taskId, presetName });
+        this.saveTaskPreset(result.preset, true);
+        return result;
+    }
+
+    /** 从原生 AI 助手 JSON 文件导入单个或批量预设并激活匹配项 */
+    public importPromptPresetsJson(rawText: string, fallbackTaskId: AiTaskId): AiPromptPreset[] {
+        const imported = parseAiPromptPresetJson(rawText, fallbackTaskId);
+        const current = this.getAiSettings();
+        const nextPresets = { ...current.promptPresets };
+        const nextActiveIds = { ...current.activePromptPresetIds };
+
+        const savedList: AiPromptPreset[] = [];
+        for (const item of imported) {
+            const builtinId = getBuiltinPresetForTask(item.taskId).id;
+            const finalId =
+                item.id === builtinId
+                    ? generatePromptPresetId(item.taskId)
+                    : item.id;
+            const finalPreset: AiPromptPreset = {
+                ...item,
+                id: finalId,
+                builtin: false,
+            };
+            nextPresets[finalPreset.id] = finalPreset;
+            if (!savedList.some((p) => p.taskId === finalPreset.taskId)) {
+                nextActiveIds[finalPreset.taskId] = finalPreset.id;
+            }
+            savedList.push(finalPreset);
+        }
+
+        this.store.set('aiAssistant', {
+            ...current,
+            promptPresets: nextPresets,
+            activePromptPresetIds: nextActiveIds,
+        });
+        return savedList;
+    }
+
+    /** 导出提示词预设列表为 JSON 字符串 */
+    public exportPromptPresets(presets: readonly AiPromptPreset[]): string {
+        return serializeAiPromptPresets(presets);
+    }
+
+    /** 预览提示词预设在示例或指定运行时上下文下的编译结果 */
+    public previewCompiledPreset(
+        presetOrTaskId: AiPromptPreset | AiTaskId,
+        runtimeContext?: PromptRuntimeContext
+    ): CompilePromptResult {
+        const preset =
+            typeof presetOrTaskId === 'string'
+                ? this.getActiveTaskPreset(presetOrTaskId)
+                : presetOrTaskId;
+        const baseContext = runtimeContext
+            ? {
+                  ...runtimeContext,
+                  schemaSpec: runtimeContext.schemaSpec ?? buildTaskSchemaSpec(preset.taskId),
+              }
+            : buildSampleRuntimeContext(preset.taskId);
+        return compilePromptPreset(preset, baseContext);
+    }
+
+    /** 编译并执行指定 AI 助手任务预设 */
+    public async executeTaskPreset(
+        taskId: AiTaskId,
+        runtimeContext: PromptRuntimeContext,
+        options?: {
+            readonly signal?: AbortSignal;
+            readonly jsonMode?: boolean;
+            readonly scopeKey?: string;
+            readonly presetOverride?: AiPromptPreset;
+        }
+    ): Promise<LlmChatResponse> {
+        const def = getAiTaskDefinition(taskId);
+        const preset = options?.presetOverride ?? this.getActiveTaskPreset(taskId);
+        const compiled = compilePromptPreset(preset, {
+            ...runtimeContext,
+            schemaSpec: runtimeContext.schemaSpec ?? buildTaskSchemaSpec(taskId),
+        });
+        return this.runChat(
+            def.capability,
+            {
+                model: '',
+                messages: compiled.messages,
+                temperature: preset.sampling?.temperature,
+                maxTokens: preset.sampling?.maxTokens,
+                reasoningEffort: preset.sampling?.reasoningEffort,
+                jsonMode: options?.jsonMode ?? true,
+                signal: options?.signal,
+            },
+            {
+                scopeKey: options?.scopeKey ?? `task:${taskId}`,
+            }
+        );
     }
 }
 
