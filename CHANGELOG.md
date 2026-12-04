@@ -6,8 +6,14 @@
 
 ## [1.8.0] - 2026-12-05
 
+### 新增特性
+- **「AI 助手」设置页签与双通道模型接入**：新增第 17 个主设置选项卡 [ai-assistant-tab.tsx](./src/ui/views/ai-assistant-tab.tsx)（含「模型与接口」「提示词预设」「楼层追踪」三子页签）及第七板块「使用引导」；在 [src/provider/llm/](./src/provider/llm/index.ts) 实现纯文本 (`text`) 与多模态视觉 (`vision`) 双通道客户端，支持 OpenAI 兼容（`/chat/completions`、兼容 `reasoning_effort` 与参数降级重试）与 Google Gemini 原生（`/models/{model}:generateContent`、兼容 Gemini 2.5/3 `thinkingConfig`），复用 `HttpClient` 的 `direct` / `relay` 传输与模型列表缓存，并由 [secret-vault.ts](./src/store/secret-vault.ts) 使用独立键 `LOCAL_AI_SECRETS_KEY` 隔离保存通道 API Key。
+- **模块化提示词预设工作台与 SillyTavern 预设导入**：新增 [prompt-preset.ts](./src/domain/llm/prompt-preset.ts)、[prompt-compiler.ts](./src/domain/llm/prompt-compiler.ts)、[st-preset-importer.ts](./src/domain/llm/st-preset-importer.ts)、[ai-task-registry.ts](./src/pipeline/llm/ai-task-registry.ts) 与 [prompts-panel.tsx](./src/ui/views/ai-assistant/prompts-panel.tsx)，面向 `archive_from_image`、`archive_refine_from_image` 与 `dna_track_recent_floors` 三大任务提供条目排序、分组 `[单选]`/`[多选]` 互斥、动态标记实时编译预览与采样覆盖，支持导入导出及兼容解析 SillyTavern OpenAI Chat Completion 预设 `prompt_order`。
+- **参考图识图建档与对照修正**：新增视觉压缩助手 `prepareImageForVisionApi()`（[image-compress.ts](./src/util/image-compress.ts)）、[archive-vision-task.ts](./src/pipeline/llm/tasks/archive-vision-task.ts) 与 [ai-vision-archive-modal.tsx](./src/ui/modal/ai-vision-archive-modal.tsx)，支持从角色预设面板、服装预设面板、当前会话素材编辑器及图库元信息弹窗发起识图提取或基于当前草稿的对照修正；临时上传或画廊图像在 [archive-confirm-modal.tsx](./src/ui/modal/archive-confirm-modal.tsx) 最终确认前延迟存入 `MaterialImageStorage`。
+- **近期楼层标签级动态追踪与可撤回日志**：抽离角色 16 部位与服装 10 部位领域规格至 [part-specs.ts](./src/domain/material/part-specs.ts)，新增 [dna-patch-schema.ts](./src/domain/llm/dna-patch-schema.ts)（仅放行 8 类标签级白名单操作并严格保护 `name` / `trigger` / `avatarId`）、权重无关标签键归一化 `normalizeTagKey()`（[material-definitions.ts](./src/pipeline/material-definitions.ts)）、聊天元数据持久化日志 [ai-change-log-store.ts](./src/store/ai-change-log-store.ts)（最多保留 50 批次、支持 `conflict` 冲突保护的单条与整批撤回）、[ai-change-review-modal.tsx](./src/ui/modal/ai-change-review-modal.tsx)、`ToastAction` 通知撤销按钮（[toast.ts](./src/ui/feedback/toast.ts)）及宿主防抖调度控制器 [floor-tracker-controller.ts](./src/pipeline/llm/floor-tracker-controller.ts)（支持 `manual` / `confirm` / `auto` 三模式）。
+
 ### 变更与准备
-- **前置版本升级与基础梳理**：将 `package.json`、`package-lock.json`、`manifest.json`、`EXTENSION_VERSION`（[constants.ts](./src/config/constants.ts)）及 [changelog.json](./config/changelog.json) 统一更新为 `1.8.0`，承接配置版本迁移基础（`migrateSettingsSchema`）与核心调度/预处理拆解重构，作为「AI 助手」模块分批实施的前置基线版本。
+- **版本基线与配置迁移**：将 `package.json`、`package-lock.json`、`manifest.json`、`EXTENSION_VERSION`（[constants.ts](./src/config/constants.ts)）及 [changelog.json](./config/changelog.json) 升级为 `1.8.0`；在 [settings-repository.ts](./src/store/settings-repository.ts) 引入 `schemaVersion: 2` 与 `migrateSettingsSchema()` 自动为既有配置补齐 `aiAssistant` 默认结构并清理原型危险键，同时补充 `ResetPartialOptions.aiAssistant` 局部恢复出厂支持；新增 [config/ui/ai-assistant.json](./config/ui/ai-assistant.json) 并同步更新 [ui-catalog.md](./docs/ui-catalog.md)。
 
 ---
 
