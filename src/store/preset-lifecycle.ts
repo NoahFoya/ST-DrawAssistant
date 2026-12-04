@@ -804,6 +804,20 @@ export class PresetLifecycle {
                 }
             }
 
+            if (
+                isPlainObject(parsed.aiAssistant) &&
+                isPlainObject(parsed.aiAssistant.channels)
+            ) {
+                const localChannels = this.repo.get('aiAssistant')?.channels;
+                if (isPlainObject(localChannels)) {
+                    preserveBlankSecretsDeep(
+                        parsed.aiAssistant.channels as Record<string, unknown>,
+                        localChannels as unknown as Record<string, unknown>,
+                        SECRET_FIELD_PATTERN
+                    );
+                }
+            }
+
             const current = this.repo.getRaw();
             const oldAvatarIds: string[] = [];
             for (const c of current.presets.characters || []) {
@@ -826,7 +840,9 @@ export class PresetLifecycle {
             }
             this.repo.replaceRaw(next, { forceAllSlices: true });
             eventBus.emit('settings:updated', { keys: Array.from(patchKeys), patch: parsed });
-            this.repo.saveToHost(parsed.providers !== undefined);
+            this.repo.saveToHost(
+                parsed.providers !== undefined || parsed.aiAssistant !== undefined
+            );
             if (oldAvatarIds.length > 0) {
                 this.presets.cleanupUnusedMaterialAvatars(oldAvatarIds);
             }
@@ -875,6 +891,19 @@ export class PresetLifecycle {
 
         if (options.ui) {
             next.ui = structuredClone(baseDefaults.ui);
+        }
+
+        if (options.aiAssistant) {
+            const resetAi = structuredClone(baseDefaults.aiAssistant);
+            const curChannels = next.aiAssistant?.channels;
+            if (isPlainObject(curChannels) && isPlainObject(resetAi.channels)) {
+                preserveBlankSecretsDeep(
+                    resetAi.channels as unknown as Record<string, unknown>,
+                    curChannels as unknown as Record<string, unknown>,
+                    SECRET_FIELD_PATTERN
+                );
+            }
+            next.aiAssistant = resetAi;
         }
 
         if (options.themePresets && officialPresets) {
@@ -1026,7 +1055,7 @@ export class PresetLifecycle {
             this.presets.cleanupUnusedMaterialAvatars(candidateRecycleAvatars);
         }
 
-        this.repo.saveToHost(Boolean(options.providers));
+        this.repo.saveToHost(Boolean(options.providers || options.aiAssistant));
 
         eventBus.emit('settings:updated', {
             isReset: true,

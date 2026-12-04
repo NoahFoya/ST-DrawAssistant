@@ -101,7 +101,7 @@ export function buildSettingsThemeSelectorState(): SettingsThemeSelectorState {
 }
 
 /**
- * 按当前所在选项卡推导出所属新手引导定位参数（匹配全量 16 个页签至 6 大引导板块）。
+ * 按当前所在选项卡推导出所属新手引导定位参数（匹配全量 17 个页签至 7 大引导板块）。
  */
 export function resolveGuideContextForTab(
     tabId: string,

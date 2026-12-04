@@ -68,10 +68,10 @@
     line-height: 1.45;
 }
 
-/* 六大引导板块横条（桌面 3x2，移动端 2x3） */
+/* 七大引导板块横条（桌面 4 列自动换行，移动端 2 列） */
 .da-onboarding-sections {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
     padding: 8px 20px 10px 20px;
     background: var(--da-bg-secondary);

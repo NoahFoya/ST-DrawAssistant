@@ -1,0 +1,48 @@
+/**
+ * AI 助手设置视图与子面板样式 (`ai-assistant.css`)。
+ */
+
+.da-ai-view-container,
+.da-ai-models-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--da-space-card-gap, 14px);
+    width: 100%;
+    min-width: 0;
+}
+
+.da-ai-view-container > .da-card + .da-card,
+.da-ai-models-panel > .da-card + .da-card {
+    margin-top: 0;
+}
+
+.da-ai-channel-actions {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.da-ai-channel-error {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: var(--da-radius-md, 8px);
+    border: 1px solid rgba(var(--da-color-error-rgb, 244, 63, 94), 0.4);
+    background: var(--da-color-error-subtle, rgba(244, 63, 94, 0.12));
+    color: var(--da-color-error, #f43f5e);
+    font-size: var(--da-font-size-xs, 12px);
+    line-height: 1.45;
+    word-break: break-word;
+}
+
+@media (max-width: 640px) {
+    .da-ai-channel-card .da-card__header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .da-ai-channel-card .da-card__header-right {
+        width: 100%;
+        justify-content: flex-start;
+    }
+}

@@ -18,6 +18,7 @@ import type {
 import defaultSettingsData from '../../config/default-settings.json';
 import {
     resolveProviderServiceSwitchPatch,
+    type AiAssistantSettings,
     type ProviderServiceSwitchOverrides,
     type ProviderServiceSwitchResult,
 } from '../domain';
@@ -26,9 +27,12 @@ import { eventBus } from '../util/event-bus';
 import { logger } from '../util/logger';
 import { createEmptyPresetSettings } from './static-preset-loader';
 import {
+    persistAiAssistantSecretsToStorage,
     persistProviderSecretsToStorage,
+    restoreAiAssistantSecretsFromStorage,
     restoreProviderSecretsFromStorage,
     SECRET_FIELD_PATTERN,
+    stripAiAssistantSecrets,
     stripSecretsDeep,
 } from './secret-vault';
 import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
@@ -198,7 +202,7 @@ export function pruneObsoleteSettingsFields(
 }
 
 /** 当前插件持久化配置的 Schema 版本号 */
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 1;
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 2;
 
 /** 配置 Schema 迁移结果 */
 export interface SettingsSchemaMigrationResult {
@@ -221,7 +225,11 @@ export function migrateSettingsSchema(
             : 0;
 
     let mutated = false;
-    if (previousVersion < 1) {
+    if (previousVersion < 2) {
+        const defaultAi = structuredClone(baseDefaults.aiAssistant);
+        raw.aiAssistant = isPlainObject(raw.aiAssistant)
+            ? deepMerge(defaultAi, raw.aiAssistant)
+            : defaultAi;
         raw.schemaVersion = CURRENT_SETTINGS_SCHEMA_VERSION;
         mutated = true;
     }
@@ -258,6 +266,7 @@ export interface SettingsSignals {
     readonly presets: ReadonlySignal<PresetSettings>;
     readonly promptInjection: ReadonlySignal<PromptInjectionConfig>;
     readonly materialConfig: ReadonlySignal<MaterialLibraryConfig>;
+    readonly aiAssistant: ReadonlySignal<AiAssistantSettings>;
 }
 
 export interface SettingsRepositoryOptions {
@@ -283,6 +292,7 @@ export class SettingsRepository {
     private readonly _presetsSig: Signal<PresetSettings>;
     private readonly _promptInjectionSig: Signal<PromptInjectionConfig>;
     private readonly _materialConfigSig: Signal<MaterialLibraryConfig>;
+    private readonly _aiAssistantSig: Signal<AiAssistantSettings>;
 
     public readonly signals: SettingsSignals;
 
@@ -309,6 +319,7 @@ export class SettingsRepository {
         this._presetsSig = signal(this._settings.presets);
         this._promptInjectionSig = signal(this._settings.promptInjection);
         this._materialConfigSig = signal(this._settings.materialConfig);
+        this._aiAssistantSig = signal(this._settings.aiAssistant);
 
         this.signals = {
             settings: this._settingsSig,
@@ -322,6 +333,7 @@ export class SettingsRepository {
             presets: this._presetsSig,
             promptInjection: this._promptInjectionSig,
             materialConfig: this._materialConfigSig,
+            aiAssistant: this._aiAssistantSig,
         };
     }
 
@@ -387,6 +399,9 @@ export class SettingsRepository {
             if (forceAll || prev.materialConfig !== next.materialConfig) {
                 this._materialConfigSig.value = next.materialConfig;
             }
+            if (forceAll || prev.aiAssistant !== next.aiAssistant) {
+                this._aiAssistantSig.value = next.aiAssistant;
+            }
         });
     }
 
@@ -416,7 +431,7 @@ export class SettingsRepository {
         this.replaceRaw(next);
 
         eventBus.emit('settings:updated', { key: String(key), value, keys: [String(key)] });
-        this.saveToHost(key === 'providers');
+        this.saveToHost(key === 'providers' || key === 'aiAssistant');
     }
 
     /** 批量合并更新配置 */
@@ -426,7 +441,7 @@ export class SettingsRepository {
         const allKeys = Object.keys(patch);
 
         eventBus.emit('settings:updated', { keys: allKeys, patch });
-        this.saveToHost(patch.providers !== undefined);
+        this.saveToHost(patch.providers !== undefined || patch.aiAssistant !== undefined);
     }
 
     /** 深度合并更新 UI 交互子配置项 */
@@ -513,10 +528,12 @@ export class SettingsRepository {
 
     public restoreLocalSecrets(): void {
         restoreProviderSecretsFromStorage(this._settings.providers);
+        restoreAiAssistantSecretsFromStorage(this._settings.aiAssistant);
     }
 
     public persistLocalSecrets(): void {
         persistProviderSecretsToStorage(this._settings.providers);
+        persistAiAssistantSecretsToStorage(this._settings.aiAssistant);
     }
 
     public stripSecretsFromSettings(settings: DrawAssistantSettings): DrawAssistantSettings {
@@ -530,6 +547,9 @@ export class SettingsRepository {
                     );
                 }
             }
+        }
+        if (cloned.aiAssistant && typeof cloned.aiAssistant === 'object') {
+            cloned.aiAssistant = stripAiAssistantSecrets(cloned.aiAssistant);
         }
         return cloned;
     }

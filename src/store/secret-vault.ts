@@ -15,6 +15,9 @@ import { browserStorage } from '../util/storage-port';
 /** 浏览器本地隔离存储键名 */
 export const LOCAL_SECRETS_KEY = 'st_da_local_secrets';
 
+/** AI 助手双通道独立隔离存储键名 */
+export const LOCAL_AI_SECRETS_KEY = 'st_da_ai_assistant_secrets';
+
 /** 敏感凭据字段名匹配规则 */
 export const SECRET_FIELD_PATTERN = /^(?:apiKey|secret|token|password)$/i;
 
@@ -140,4 +143,38 @@ export function persistProviderSecretsToStorage(
     } catch (err) {
         logger.warn('持久化私密凭据至本地隔离存储异常:', err);
     }
+}
+
+/** 从浏览器本地隔离存储载入 AI 助手通道密钥并写回配置对象 */
+export function restoreAiAssistantSecretsFromStorage(
+    aiAssistant: unknown,
+    storageKey = LOCAL_AI_SECRETS_KEY
+): void {
+    if (!isPlainObject(aiAssistant) || !isPlainObject(aiAssistant.channels)) {
+        return;
+    }
+    restoreProviderSecretsFromStorage(aiAssistant.channels, storageKey);
+}
+
+/** 将 AI 助手通道中的非空 API Key 持久化至浏览器本地隔离存储 */
+export function persistAiAssistantSecretsToStorage(
+    aiAssistant: unknown,
+    storageKey = LOCAL_AI_SECRETS_KEY
+): void {
+    if (!isPlainObject(aiAssistant) || !isPlainObject(aiAssistant.channels)) {
+        return;
+    }
+    persistProviderSecretsToStorage(aiAssistant.channels, storageKey);
+}
+
+/** 剥离 AI 助手配置对象副本中的敏感凭据字段，保留提示词与追踪配置 */
+export function stripAiAssistantSecrets<T>(aiAssistant: T): T {
+    if (!isPlainObject(aiAssistant)) {
+        return aiAssistant;
+    }
+    const copy = structuredClone(aiAssistant) as Record<string, unknown>;
+    if (isPlainObject(copy.channels)) {
+        copy.channels = stripSecretsDeep(copy.channels, SECRET_FIELD_PATTERN);
+    }
+    return copy as T;
 }

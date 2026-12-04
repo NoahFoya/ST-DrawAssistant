@@ -1,0 +1,100 @@
+{
+  "$schema": "st-drawassistant-ui-catalog-v1",
+  "subTabs": {
+    "models": "模型与接口"
+  },
+  "modelsPanel": {
+    "channels": {
+      "text": {
+        "title": "纯文本推理通道 (Text)",
+        "subtitle": "用于近期楼层角色特征追踪与文本类辅助分析任务，不占用酒馆主对话连接"
+      },
+      "vision": {
+        "title": "多模态视觉通道 (Vision)",
+        "subtitle": "用于参考图识图建档与对照修正任务，需配置支持图片输入的视觉模型"
+      }
+    },
+    "fields": {
+      "enabled": {
+        "label": "启用该通道",
+        "tooltip": "开启后允许对应任务调用此模型通道；关闭时相关任务将被拦截提示。"
+      },
+      "protocol": {
+        "label": "接口协议",
+        "tooltip": "按实际服务商选择 OpenAI 兼容 (/chat/completions) 或 Google Gemini 原生 (:generateContent) 协议。",
+        "options": {
+          "openai_compatible": "OpenAI 兼容",
+          "gemini_native": "Google Gemini 原生"
+        }
+      },
+      "baseUrl": {
+        "label": "服务地址",
+        "placeholder": "https://api.openai.com/v1",
+        "geminiPlaceholder": "https://generativelanguage.googleapis.com/v1beta",
+        "tooltip": "填写 API 根地址（含或不含 /v1 或 /v1beta 均可，发送请求时会自动补齐版本路径）。"
+      },
+      "apiKey": {
+        "label": "API Key",
+        "placeholder": "sk-... 或中转服务密钥",
+        "tooltip": "仅保存在当前浏览器的本地隔离存储中，导出配置备份与同步给酒馆时会自动置空脱敏。"
+      },
+      "transport": {
+        "label": "连接方式",
+        "tooltip": "默认跟随「插件设置」中的全局连接方式，也可为该模型通道单独指定浏览器直连或酒馆代理。",
+        "options": {
+          "follow_global": "跟随全局",
+          "direct": "浏览器直连",
+          "relay": "酒馆代理"
+        }
+      },
+      "cachedModelSelect": {
+        "label": "已拉取模型列表",
+        "placeholder": "请点击「拉取模型」或在下方手动输入",
+        "tooltip": "从服务端模型接口拉取并缓存的候选列表，选中后会自动填入模型标识。"
+      },
+      "model": {
+        "label": "模型标识",
+        "placeholder": "例如: gpt-4o-mini / gemini-2.5-flash",
+        "tooltip": "最终请求发送给服务端的模型 ID，可直接手动输入任意兼容模型名称。"
+      },
+      "timeoutSec": {
+        "label": "请求超时",
+        "unit": "秒",
+        "tooltip": "单次对话或识图请求的最长等待时间（10–600 秒）。"
+      },
+      "temperature": {
+        "label": "采样温度",
+        "tooltip": "控制输出随机性（0.0–2.0）。结构化建档与追踪建议保持 0.1–0.4 之间以提升稳定性。"
+      },
+      "maxTokens": {
+        "label": "最大输出 Token",
+        "tooltip": "单次回复允许生成的最大 Token 上限（256–32768）。"
+      },
+      "reasoningEffort": {
+        "label": "推理强度",
+        "tooltip": "控制推理型模型的思考预算；选择「默认」时不附带额外字段，中转站不支持时会自动忽略。",
+        "options": {
+          "default": "默认（不传）",
+          "none": "关闭思考 (none)",
+          "low": "低 (low)",
+          "medium": "中 (medium)",
+          "high": "高 (high)",
+          "max": "最高 (max)"
+        }
+      }
+    },
+    "actions": {
+      "testConnection": "测试连接",
+      "testing": "测试中...",
+      "fetchModels": "拉取模型",
+      "fetching": "拉取中..."
+    },
+    "badges": {
+      "disabled": "未启用",
+      "ready": "已启用",
+      "idle": "未测试",
+      "ok": "连通正常",
+      "error": "连接异常"
+    }
+  }
+}

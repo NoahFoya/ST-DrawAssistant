@@ -1,0 +1,61 @@
+/**
+ * 「AI 助手」主设置选项卡视图 (`AiAssistantTab`)。
+ *
+ * @remarks
+ * 基于 `createPreactSettingsView` + `SegmentedControlView` 组织子页签，
+ * 1A 批次挂载「模型与接口」子页签，后续批次依次挂载「提示词预设」与「楼层追踪」。
+ */
+
+import type { VNode } from 'preact';
+import { getTabDisplayTitle } from '../../config/tab-descriptors';
+import { uiCatalog } from '../../config/ui-catalog';
+import {
+    createPreactSettingsView,
+    SegmentedControlView,
+    type StatefulSettingsView,
+} from '../framework';
+import { AiAssistantState, type AiAssistantSubTab } from '../state/ai-assistant-state';
+import { ModelsPanel } from './ai-assistant/models-panel';
+
+const AI_UI = uiCatalog.aiAssistant;
+
+export function AiAssistantTab(props: { readonly state: AiAssistantState }): VNode {
+    const { state } = props;
+    const currentTab = state.subTab.value;
+
+    return (
+        <div className="da-ai-view-container">
+            <div className="da-subtab-nav-bar">
+                <SegmentedControlView
+                    size="lg"
+                    value={currentTab}
+                    options={[{ label: AI_UI.subTabs.models, value: 'models' }]}
+                    onChange={(val) => {
+                        state.subTab.value = val as AiAssistantSubTab;
+                    }}
+                />
+            </div>
+
+            {currentTab === 'models' && <ModelsPanel state={state} />}
+        </div>
+    );
+}
+
+export function createAiAssistantTabView(): StatefulSettingsView<AiAssistantState> {
+    const state = new AiAssistantState();
+    return createPreactSettingsView<AiAssistantState>({
+        id: 'ai-assistant',
+        title: getTabDisplayTitle('ai-assistant'),
+        className: 'da-tab-pane da-view-ai-assistant',
+        state,
+        render: () => <AiAssistantTab state={state} />,
+        onActivate: () => state.activate(),
+        onDeactivate: () => state.deactivate(),
+        onDispose: () => state.dispose(),
+        onNavigateSubTab: (sub) => {
+            if (sub === 'models') {
+                state.subTab.value = sub;
+            }
+        },
+    });
+}

@@ -25,7 +25,8 @@ export type GuideSectionId =
     | 'prompts'
     | 'materials'
     | 'gallery'
-    | 'tools';
+    | 'tools'
+    | 'ai-assistant';
 
 export interface OnboardingGuideModalOptions {
     /** 初始激活的引导板块（默认 'plugin'） */
@@ -94,6 +95,7 @@ const PROMPTS_GUIDE_CONTENT = ONBOARDING_UI.pages.prompts as GuidePageContent;
 const MATERIALS_GUIDE_CONTENT = ONBOARDING_UI.pages.materials as GuidePageContent;
 const GALLERY_GUIDE_CONTENT = ONBOARDING_UI.pages.gallery as GuidePageContent;
 const TOOLS_GUIDE_CONTENT = ONBOARDING_UI.pages.tools as GuidePageContent;
+const AI_ASSISTANT_GUIDE_CONTENT = ONBOARDING_UI.pages['ai-assistant'] as GuidePageContent;
 
 function renderFormattedText(rawText: string): ComponentChildren {
     const segments = rawText.split(/(`[^`]+`)/g);
@@ -365,6 +367,9 @@ export class OnboardingGuideModal implements Disposable {
             }
             if (section === 'tools') {
                 return TOOLS_GUIDE_CONTENT;
+            }
+            if (section === 'ai-assistant') {
+                return AI_ASSISTANT_GUIDE_CONTENT;
             }
             return PROVIDER_GUIDE_MAP[this.activeProviderSignal.value] ?? PROVIDER_GUIDE_MAP.comfyui;
         });

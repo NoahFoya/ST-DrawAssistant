@@ -71,6 +71,7 @@
 @import url('./features/materials/extraction-and-archive.css');
 @import url('./features/lexicon.css');
 @import url('./features/presets.css');
+@import url('./features/ai-assistant/ai-assistant.css');
 @import url('./features/terminal.css');
 @import url('./features/workflow.css');
 @import url('./features/onboarding.css');

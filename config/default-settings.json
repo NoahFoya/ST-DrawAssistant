@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "isInitialized": false,
   "lastSeenChangelogVersion": "",
   "enabled": true,
@@ -137,8 +137,51 @@
     "seenGuides": {
       "plugin": false,
       "prompts": false,
+      "aiAssistant": false,
       "providers": {}
     },
     "dismissWeilinNotice": false
+  },
+  "aiAssistant": {
+    "channels": {
+      "text": {
+        "enabled": false,
+        "protocol": "openai_compatible",
+        "baseUrl": "https://api.openai.com/v1",
+        "apiKey": "",
+        "model": "",
+        "cachedModels": [],
+        "transport": "follow_global",
+        "timeoutMs": 60000,
+        "temperature": 0.3,
+        "maxTokens": 2048,
+        "reasoningEffort": "default"
+      },
+      "vision": {
+        "enabled": false,
+        "protocol": "openai_compatible",
+        "baseUrl": "https://api.openai.com/v1",
+        "apiKey": "",
+        "model": "",
+        "cachedModels": [],
+        "transport": "follow_global",
+        "timeoutMs": 90000,
+        "temperature": 0.2,
+        "maxTokens": 2048,
+        "reasoningEffort": "default"
+      }
+    },
+    "activePromptPresetIds": {},
+    "promptPresets": {},
+    "tracking": {
+      "enabled": false,
+      "mode": "manual",
+      "windowFloors": 3,
+      "everyNFloors": 3,
+      "debounceMs": 1500,
+      "allowNewOutfits": true,
+      "onlyMatchedCharacters": true,
+      "includeCardInfo": false
+    }
   }
 }

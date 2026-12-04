@@ -13,6 +13,7 @@ import providersJson from '../../config/ui/providers.json';
 import promptsAndMaterialsJson from '../../config/ui/prompts-and-materials.json';
 import workspaceToolsJson from '../../config/ui/workspace-tools.json';
 import onboardingJson from '../../config/ui/onboarding.json';
+import aiAssistantJson from '../../config/ui/ai-assistant.json';
 
 /** 表单字段通用文案描述 */
 export interface UiFieldCopy {
@@ -63,4 +64,5 @@ export const uiCatalog = {
     promptsAndMaterials: promptsAndMaterialsJson,
     workspaceTools: workspaceToolsJson,
     onboarding: onboardingJson,
+    aiAssistant: aiAssistantJson,
 } as const;

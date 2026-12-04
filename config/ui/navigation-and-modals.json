@@ -121,10 +121,20 @@
       "description": "跨模块预设总览、内置预设库载入卸载与批量导入导出"
     },
     {
+      "id": "ai-assistant",
+      "title": "AI 助手",
+      "group": "workspace",
+      "navOrder": 12,
+      "dividerBefore": false,
+      "isProvider": false,
+      "guideSection": "ai-assistant",
+      "description": "双能力模型通道连接配置、模块化提示词预设与会话角色特征追踪"
+    },
+    {
       "id": "gallery",
       "title": "本地图库",
       "group": "workspace",
-      "navOrder": 12,
+      "navOrder": 13,
       "dividerBefore": true,
       "isProvider": false,
       "guideSection": "gallery",
@@ -134,7 +144,7 @@
       "id": "theme",
       "title": "主题设置",
       "group": "system",
-      "navOrder": 13,
+      "navOrder": 14,
       "dividerBefore": false,
       "isProvider": false,
       "guideSection": "tools",
@@ -144,7 +154,7 @@
       "id": "fab",
       "title": "悬浮球",
       "group": "system",
-      "navOrder": 14,
+      "navOrder": 15,
       "dividerBefore": false,
       "isProvider": false,
       "guideSection": "tools",
@@ -154,7 +164,7 @@
       "id": "logs",
       "title": "日志与统计",
       "group": "system",
-      "navOrder": 15,
+      "navOrder": 16,
       "dividerBefore": true,
       "isProvider": false,
       "guideSection": "tools",
@@ -164,7 +174,7 @@
       "id": "about",
       "title": "关于",
       "group": "system",
-      "navOrder": 16,
+      "navOrder": 17,
       "dividerBefore": false,
       "isProvider": false,
       "guideSection": "tools",
@@ -310,6 +320,10 @@
         "materialExtractionAndFormat": {
           "label": "楼层提取与格式预设",
           "desc": "楼层素材提取规则、起止标记、宏规则与部位宏定义"
+        },
+        "aiAssistant": {
+          "label": "AI 助手设置与提示词",
+          "desc": "文本与视觉模型通道参数、模块化提示词预设及楼层追踪设置（保留本地隔离密钥）"
         },
         "resetLocalLexicon": {
           "label": "清空本机联想词库",

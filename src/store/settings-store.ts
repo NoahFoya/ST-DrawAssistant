@@ -32,6 +32,7 @@ import type {
 } from '@types';
 import { registerDefaultProviderRuntime } from '../util/provider-runtime';
 import type {
+    AiAssistantSettings,
     ProviderServiceSwitchOverrides,
     ProviderServiceSwitchResult,
 } from '../domain';
@@ -145,6 +146,7 @@ export interface ResetPartialOptions {
     readonly promptCharacterPresets?: boolean;
     readonly promptVocabPresets?: boolean;
     readonly promptMaterialPresets?: boolean;
+    readonly aiAssistant?: boolean;
     readonly resetLocalLexicon?: boolean;
     /** 清空本地生成图库记录与 Blob 缓存（可选） */
     readonly resetLocalGallery?: boolean;
@@ -222,11 +224,13 @@ export interface DrawAssistantSettings {
         seenGuides?: {
             plugin?: boolean;
             prompts?: boolean;
+            aiAssistant?: boolean;
             providers?: Partial<Record<ProviderType, boolean>>;
         };
         dismissWeilinNotice?: boolean;
         friendLinks?: FriendLinkItem[];
     };
+    aiAssistant: AiAssistantSettings;
 }
 
 /**
@@ -419,6 +423,7 @@ export class SettingsStore {
             promptCharacterPresets: true,
             promptVocabPresets: true,
             promptMaterialPresets: true,
+            aiAssistant: true,
             resetLocalLexicon: false,
             loaderOptions,
         });

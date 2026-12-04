@@ -23,6 +23,7 @@ import { createLexiconTabView } from './lexicon-tab';
 import { createPresetsTabView } from './presets-tab';
 import { createGalleryTabView } from './gallery-tab';
 import { createFabTabView } from './fab-tab';
+import { createAiAssistantTabView } from './ai-assistant-tab';
 
 /**
  * 为主设置模态外壳集中注册所有已就绪的选项卡视图工厂。
@@ -78,9 +79,12 @@ export function registerDefaultViews(modal: SettingsModal): void {
         })
     );
 
-    // 15. 本地图库选项卡
+    // 15. AI 助手选项卡
+    modal.registerViewFactory('ai-assistant', () => createAiAssistantTabView());
+
+    // 16. 本地图库选项卡
     modal.registerViewFactory('gallery', () => createGalleryTabView());
 
-    // 16. 悬浮球快捷入口选项卡
+    // 17. 悬浮球快捷入口选项卡
     modal.registerViewFactory('fab', () => createFabTabView());
 }

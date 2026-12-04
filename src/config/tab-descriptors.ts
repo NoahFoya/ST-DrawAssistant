@@ -2,21 +2,22 @@
  * 设置页签与导航结构唯一数据源 (`tab-descriptors.ts`)。
  *
  * @remarks
- * 从 `config/ui/navigation-and-modals.json` 编译期同步导入全量 16 个主设置页签描述，
+ * 从 `config/ui/navigation-and-modals.json` 编译期同步导入全量 17 个主设置页签描述，
  * 统一向导览侧边栏、健康与引导路由、快捷面板导航及离线界面巡检提供一致结构。
  */
 
 import type { ProviderType } from '@types';
 import { uiCatalog } from './ui-catalog';
 
-/** 与新生引导弹窗一致的六大功能板块标识 */
+/** 与新生引导弹窗一致的七大功能板块标识 */
 export type UiGuideSectionId =
     | 'plugin'
     | 'provider'
     | 'prompts'
     | 'materials'
     | 'gallery'
-    | 'tools';
+    | 'tools'
+    | 'ai-assistant';
 
 /** 设置页签分组类别 */
 export type TabGroupId = 'general' | 'provider' | 'workspace' | 'system';
@@ -53,7 +54,7 @@ export interface ProviderTabNavItem {
 
 const rawTabs = uiCatalog.navigation.tabs as ReadonlyArray<TabDescriptor>;
 
-/** 全部 16 个主设置页签按导航顺序排列的规范列表 */
+/** 全部 17 个主设置页签按导航顺序排列的规范列表 */
 export const TAB_DESCRIPTORS: readonly TabDescriptor[] = Object.freeze(
     [...rawTabs].sort((a, b) => a.navOrder - b.navOrder)
 );

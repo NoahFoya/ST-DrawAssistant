@@ -9,3 +9,5 @@ export * from './lora/lora-syntax';
 export * from './provider-specs';
 export * from './preset';
 export * from './material/part-specs';
+export * from './llm/types';
+export * from './llm/json-extractor';
