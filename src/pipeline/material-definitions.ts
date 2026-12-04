@@ -24,9 +24,12 @@ import type {
 } from '@types';
 import type { DrawAssistantSettings } from '../store/settings-store';
 import {
+    CHARACTER_PART_STATES,
+    OUTFIT_PART_STATES,
     findSingleLinePairedAngleIndices,
     splitKeywordTokens,
 } from '../domain';
+export { CHARACTER_PART_STATES, OUTFIT_PART_STATES };
 import defaultMaterialExtractionsJson from '../../config/presets/material-extractions.json';
 import defaultMaterialFormatsJson from '../../config/presets/material-formats.json';
 
@@ -115,11 +118,7 @@ export interface MaterialPartGroup<K extends string> {
     readonly defaultExpanded: boolean;
 }
 
-/** 角色部位固定状态后缀集合 */
-export const CHARACTER_PART_STATES: readonly CharacterPartState[] = ['covered', 'exposed', 'nude'];
-
-/** 服装部位固定状态后缀集合 */
-export const OUTFIT_PART_STATES: readonly OutfitPartState[] = ['intact', 'disheveled'];
+/** 角色与服装状态常量直接由 ../domain/material/part-specs 提供并在此重新导出 */
 
 /** 角色状态后缀展示说明 */
 export const CHARACTER_PART_STATE_LABELS: Readonly<Record<CharacterPartState, string>> = {
