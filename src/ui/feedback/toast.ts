@@ -8,14 +8,16 @@
 
 import type { Disposable } from '../types';
 import { renderIcon } from '../components/icons';
-import { eventBus, type UnsubscribeFn } from '../../util/event-bus';
+import { eventBus, type ToastAction, type UnsubscribeFn } from '../../util/event-bus';
 import { logger } from '../../util/logger';
 
 export type ToastLevel = 'info' | 'success' | 'warning' | 'error';
+export type { ToastAction };
 
 export interface ToastOptions {
     level?: ToastLevel;
     duration?: number;
+    action?: ToastAction;
 }
 
 export class ToastService implements Disposable {
@@ -35,6 +37,7 @@ export class ToastService implements Disposable {
             this.show(payload.message, {
                 level,
                 duration: payload.duration,
+                action: payload.action,
             });
         });
     }
@@ -47,7 +50,7 @@ export class ToastService implements Disposable {
      */
     public show(message: string, options: ToastOptions = {}): void {
         const level = options.level ?? 'info';
-        const duration = options.duration ?? 2500;
+        const duration = options.duration ?? (options.action ? 6000 : 2500);
 
         // 无 DOM 环境时仅记录调试日志，不执行 DOM 操作
         if (typeof document === 'undefined' || !document.body) {
@@ -61,7 +64,8 @@ export class ToastService implements Disposable {
 
         const toastEl = document.createElement('div');
         const levelClass = level === 'warning' ? 'warn' : level;
-        toastEl.className = `da-toast st-da-root da-toast--${levelClass}`;
+        const actionClass = options.action ? ' da-toast--with-action' : '';
+        toastEl.className = `da-toast st-da-root da-toast--${levelClass}${actionClass}`;
 
         const iconEl = document.createElement('span');
         iconEl.className = 'da-toast__icon';
@@ -86,6 +90,26 @@ export class ToastService implements Disposable {
         textEl.className = 'da-toast__text';
         textEl.textContent = message;
         toastEl.appendChild(textEl);
+
+        if (options.action && options.action.label) {
+            const actionCfg = options.action;
+            const actionBtn = document.createElement('button');
+            actionBtn.type = 'button';
+            actionBtn.className = 'da-toast__action';
+            actionBtn.textContent = actionCfg.label;
+            let triggered = false;
+            actionBtn.addEventListener('click', (evt) => {
+                evt.stopPropagation();
+                if (triggered) return;
+                triggered = true;
+                actionBtn.disabled = true;
+                this.clearCurrentToast();
+                void Promise.resolve(actionCfg.onClick()).catch((err) => {
+                    logger.warn('[Toast] 执行操作按钮回调异常:', err);
+                });
+            });
+            toastEl.appendChild(actionBtn);
+        }
 
         document.body.appendChild(toastEl);
         this.currentToastEl = toastEl;

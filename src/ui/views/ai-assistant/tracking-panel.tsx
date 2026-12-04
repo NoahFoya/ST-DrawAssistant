@@ -4,6 +4,7 @@
 
 import type { VNode } from 'preact';
 import { uiCatalog } from '../../../config/ui-catalog';
+import type { AiTrackingMode } from '../../../domain';
 import type { AiChangeLogEntry, AiChangeOpRecord } from '../../../store';
 import { ICONS } from '../../components/icons';
 import { ConfirmDialog } from '../../feedback/confirm-dialog';
@@ -86,7 +87,11 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
     const feedback = state.trackingFeedback.value;
     const entries = [...state.changeLogEntries.value].reverse();
 
-    const modeOptions = [{ value: 'manual', label: TRACKING_UI.fields.mode.options.manual }];
+    const modeOptions = [
+        { value: 'manual', label: TRACKING_UI.fields.mode.options.manual },
+        { value: 'confirm', label: TRACKING_UI.fields.mode.options.confirm },
+        { value: 'auto', label: TRACKING_UI.fields.mode.options.auto },
+    ];
 
     const handleClearLogs = async () => {
         const ok = await ConfirmDialog.confirm({
@@ -132,9 +137,11 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                     width="w-240"
                 >
                     <SelectControl
-                        value="manual"
+                        value={tracking.mode}
                         options={modeOptions}
-                        onChange={() => state.updateTracking({ mode: 'manual' })}
+                        onChange={(val) =>
+                            state.updateTracking({ mode: val as AiTrackingMode })
+                        }
                     />
                 </FormFieldView>
 
@@ -173,6 +180,26 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                         onChange={(val) =>
                             state.updateTracking({
                                 everyNFloors: Math.min(20, Math.max(1, Math.round(val))),
+                            })
+                        }
+                    />
+                </FormFieldView>
+
+                <FormFieldView
+                    label={TRACKING_UI.fields.debounceMs.label}
+                    tooltip={TRACKING_UI.fields.debounceMs.tooltip}
+                    width="w-120"
+                >
+                    <NumberInputControl
+                        value={tracking.debounceMs}
+                        min={300}
+                        max={10000}
+                        step={100}
+                        precision={0}
+                        unit={TRACKING_UI.fields.debounceMs.unit}
+                        onChange={(val) =>
+                            state.updateTracking({
+                                debounceMs: Math.min(10000, Math.max(300, Math.round(val))),
                             })
                         }
                     />

@@ -10,6 +10,8 @@ import { HostEventBridge, isHostContextAvailable } from './host';
 import { AssetSyncCoordinator } from './pipeline/asset-sync-coordinator';
 import { floorCoordinator } from './pipeline/floor-coordinator';
 import { generationOrchestrator } from './pipeline/generation-orchestrator';
+import { floorTrackerController } from './pipeline/llm/floor-tracker-controller';
+import type { PlannedDnaOpPreview } from './pipeline/llm/tasks/dna-track-task';
 import {
     hostRegexService,
     shouldSyncHostRegexOnSettingsUpdate,
@@ -17,7 +19,11 @@ import {
 import { lexiconIndexService } from './pipeline/lexicon-index-service';
 import { promptInjector } from './pipeline/prompt-injector';
 import { sessionLifecycle } from './pipeline/session-lifecycle';
-import { sessionMaterialStore, settingsStore } from './store';
+import {
+    sessionMaterialStore,
+    settingsStore,
+    type AiChangeFloorFingerprint,
+} from './store';
 import { urlPool } from './store/url-pool';
 import { DrawerEntry, FloatingActionButton } from './ui/entry';
 import { Toast, toastService, tooltipService } from './ui/feedback';
@@ -26,6 +32,7 @@ import { overlayStack } from './ui/framework/overlay-stack';
 import { viewportService } from './ui/layout';
 import type { ExtractedArchiveItem } from './pipeline/archive-extractor';
 import { imageInfoModal, lightboxModal } from './ui/media';
+import { openAiChangeReviewModal } from './ui/modal/ai-change-review-modal';
 import { openArchiveConfirmModal } from './ui/modal/archive-confirm-modal';
 import { SettingsModal } from './ui/modal/settings-modal';
 import { themeService } from './ui/theme';
@@ -69,6 +76,7 @@ let fabInstance: FloatingActionButton | null = null;
 let drawerEntryInstance: DrawerEntry | null = null;
 let unbindSettingsSync: (() => void) | null = null;
 let unbindArchiveConfirmOpen: (() => void) | null = null;
+let unbindAiChangeReviewOpen: (() => void) | null = null;
 const hostEventBridge = new HostEventBridge();
 
 async function scheduleStableAutoGenerate(params: {
@@ -260,6 +268,17 @@ export async function initOnce(): Promise<void> {
                     onConfirmed: payload.onConfirmed,
                 });
             });
+            unbindAiChangeReviewOpen?.();
+            unbindAiChangeReviewOpen = eventBus.on('ui:open-ai-change-review', (payload) => {
+                openAiChangeReviewModal({
+                    summary: payload.summary,
+                    floorRange: payload.floorRange,
+                    previews: (payload.previews || []) as PlannedDnaOpPreview[],
+                    floorFingerprints: payload.floorFingerprints as
+                        | AiChangeFloorFingerprint[]
+                        | undefined,
+                });
+            });
 
             // 3. 挂载主设置弹窗、悬浮球与扩展抽屉入口
             settingsModalInstance = new SettingsModal();
@@ -283,6 +302,7 @@ export async function initOnce(): Promise<void> {
             hostEventBridge.bind({
                 onMessageReceived: ({ messageId, type }) => {
                     floorCoordinator.issueAutoGenTicket(messageId, type);
+                    floorTrackerController.handleMessageReceived({ messageId, type });
                 },
                 onGenerationStarted: () => {
                     floorCoordinator.onHostGenerationStarted();
@@ -307,10 +327,12 @@ export async function initOnce(): Promise<void> {
                 },
                 onMessageSent: () => {
                     void promptInjector.scheduleSyncToHost();
+                    floorTrackerController.handleMessageSent();
                 },
                 onMessageSwiped: ({ messageId, swipeId }) => {
                     floorCoordinator.clearAutoGenTicket();
                     floorCoordinator.abortActiveAutoGenWaits();
+                    floorTrackerController.handleMessageSwiped({ messageId });
                     void messageDecorator.handleMessageSwiped(messageId, swipeId);
                     void promptInjector.scheduleSyncToHost();
                 },
@@ -323,6 +345,7 @@ export async function initOnce(): Promise<void> {
                     void promptInjector.scheduleSyncToHost();
                 },
                 onMessageEdited: ({ messageId }) => {
+                    floorTrackerController.handleMessageEdited({ messageId });
                     if (!settingsStore.getSettings().enabled) {
                         return;
                     }
@@ -333,6 +356,7 @@ export async function initOnce(): Promise<void> {
                     floorCoordinator.clearAutoGenTicket();
                     floorCoordinator.abortActiveAutoGenWaits();
                     floorCoordinator.reconcileDeletedMessages({ deletedIndex, remainingCount });
+                    floorTrackerController.handleMessageDeleted({ deletedIndex, remainingCount });
                     void messageDecorator.resyncAfterMessageDeleted();
                     void promptInjector.scheduleSyncToHost();
                 },
@@ -342,12 +366,14 @@ export async function initOnce(): Promise<void> {
                     messageDecorator.clearCurrentButtons({ preserveFloorSlots: true });
                     messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
                     sessionMaterialStore.notifyChatChanged();
+                    floorTrackerController.handleChatChanged();
                     void promptInjector.scheduleSyncToHost();
                 },
                 onChatLoaded: () => {
                     floorCoordinator.clearAutoGenTicket();
                     messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
                     sessionMaterialStore.notifyChatChanged();
+                    floorTrackerController.handleChatChanged();
                     void promptInjector.scheduleSyncToHost();
                 },
                 onMoreMessagesLoaded: () => {
@@ -376,6 +402,12 @@ export async function initOnce(): Promise<void> {
                         hostEventBridge.clearPendingEditFallbackTimers();
                         messageDecorator.clearCurrentButtons({ preserveFloorSlots: true });
                     }
+                }
+                if (
+                    !updatedSettings.aiAssistant?.tracking?.enabled ||
+                    updatedSettings.aiAssistant?.tracking?.mode === 'manual'
+                ) {
+                    floorTrackerController.dispose();
                 }
                 if (shouldSyncHostRegexOnSettingsUpdate(payload)) {
                     hostRegexService.syncToHost({ reloadChatOnDisplayChange: true });
@@ -418,6 +450,7 @@ export async function onDisable(): Promise<void> {
 /** 插件全局资源卸载与监听器清理函数 */
 export function disposeExtension(): void {
     floorCoordinator.resetLifecycle();
+    floorTrackerController.dispose();
     lifecycleAbortController?.abort();
     lifecycleAbortController = null;
     initPromise = null;
@@ -431,6 +464,10 @@ export function disposeExtension(): void {
     if (unbindArchiveConfirmOpen) {
         unbindArchiveConfirmOpen();
         unbindArchiveConfirmOpen = null;
+    }
+    if (unbindAiChangeReviewOpen) {
+        unbindAiChangeReviewOpen();
+        unbindAiChangeReviewOpen = null;
     }
 
     sessionLifecycle.unbindHostEvents();

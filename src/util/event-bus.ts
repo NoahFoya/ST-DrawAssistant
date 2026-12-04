@@ -19,6 +19,12 @@ import type {
 } from '@types';
 import { logger } from './logger';
 
+/** 通知提示条可选内嵌交互动作 */
+export interface ToastAction {
+    readonly label: string;
+    readonly onClick: () => void | Promise<void>;
+}
+
 /** 任务状态变更事件数据 */
 export interface TaskStatusEventData {
     /** 任务全局唯一标识符 UUID */
@@ -78,7 +84,20 @@ export type AppEventMap = {
         onConfirmed?: (savedCount: number) => void;
     };
     /** 界面反馈提示条显示 */
-    'toast:show': { type: 'info' | 'success' | 'warn' | 'error'; message: string; duration?: number };
+    'toast:show': {
+        type: 'info' | 'success' | 'warn' | 'error';
+        message: string;
+        duration?: number;
+        action?: ToastAction;
+    };
+    /** 请求打开 AI 角色追踪变更审阅确认弹窗 */
+    'ui:open-ai-change-review': {
+        summary: string;
+        floorRange: { readonly from: number; readonly to: number };
+        previews: readonly unknown[];
+        floorFingerprints?: readonly unknown[];
+        chatId?: string;
+    };
     /** 本地词库（导入词汇文件或自定义词汇）变更通知 */
     'lexicon:local-updated': {
         reason:

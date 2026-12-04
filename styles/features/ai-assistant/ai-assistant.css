@@ -565,3 +565,26 @@
     font-size: var(--da-font-size-xs, 12px);
     color: var(--da-color-warn, #f59e0b);
 }
+
+.da-ai-review-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.da-ai-review-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.da-ai-review-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.da-ai-review-item.is-unchecked {
+    opacity: 0.55;
+}
