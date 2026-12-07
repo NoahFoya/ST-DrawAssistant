@@ -36,7 +36,7 @@ export interface ResetFactoryModalOptions {
 }
 
 /** 恢复出厂设置前端勾选键值（包含 11 项核心配置/预设与 2 项高危本地数据） */
-export type ResetOptionKey =
+type ResetOptionKey =
     // 基础与界面设置
     | 'general'
     | 'providers'

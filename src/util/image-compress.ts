@@ -14,7 +14,7 @@
  */
 
 import type { ImageStorageQuality } from '@types';
-import { blobToBase64 } from './http-client';
+import { blobToBase64 } from './image-codec';
 import { detectImageMimeFromHeader } from './image-metadata';
 
 function computeScaledDimensions(

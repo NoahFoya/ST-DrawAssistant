@@ -14,7 +14,7 @@ import { readStaticConfigText } from './static-config-reader';
 /**
  * 预置静态词库加载异常。
  */
-export class StaticLexiconLoadError extends Error {
+class StaticLexiconLoadError extends Error {
     public constructor(
         public readonly fileName: string,
         message: string,

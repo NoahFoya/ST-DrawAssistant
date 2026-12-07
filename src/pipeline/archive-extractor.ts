@@ -30,6 +30,7 @@ import {
     splitKeywordTokens,
     stripThinkingAndComments,
 } from '../domain';
+import { createScopedId } from '../util/format';
 
 /** 提取出的单条原始档案结构 */
 export interface ExtractedArchiveItem {
@@ -483,7 +484,7 @@ export function buildMergedArchivePreset(
     if (!existingPreset || strategy === 'import_new') {
         const idPrefix = extracted.kind === 'character' ? 'char_' : 'outfit_';
         const asciiSlug = cleanName.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 24);
-        const safeId = `${idPrefix}${asciiSlug ? `${asciiSlug}_` : ''}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        const safeId = createScopedId(`${idPrefix}${asciiSlug ? `${asciiSlug}_` : ''}`);
         const incomingTrigger = (extracted.trigger || '').trim();
         const incomingAvatarId = (extracted.avatarId || '').trim();
 

@@ -23,6 +23,7 @@ import {
 import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
 import { verifyUploadedImageFile } from '../../util/browser-io';
+import { blobToBase64 } from '../../util/image-codec';
 import { Toast } from '../feedback/toast';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { uiCatalog } from '../../config/ui-catalog';
@@ -104,23 +105,20 @@ async function handleFabIconFileChange(inputEl: HTMLInputElement): Promise<void>
         return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-        const dataUrl = reader.result as string;
+    try {
+        const dataUrl = await blobToBase64(file, true);
         if (dataUrl) {
             updateFabSettings({ icon: dataUrl });
             Toast.show('已成功更新悬浮球自定义头像', { level: 'success' });
         }
-        inputEl.value = '';
-    };
-    reader.onerror = () => {
+    } catch {
         Toast.show('读取图片文件失败', { level: 'error' });
+    } finally {
         inputEl.value = '';
-    };
-    reader.readAsDataURL(file);
+    }
 }
 
-export function FabTab(): VNode {
+function FabTab(): VNode {
     const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     const fab = settingsStore.signals.ui.value?.fab;

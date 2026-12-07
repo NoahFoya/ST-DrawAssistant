@@ -57,7 +57,7 @@ function ColorPickerInput(props: {
     );
 }
 
-export function ThemeTab(props: { state: ThemeState }): VNode {
+function ThemeTab(props: { state: ThemeState }): VNode {
     const { presetController } = props.state;
     const activeThemeId = presetController.activePresetId.value || themeService.getActiveThemeId();
     const draft = presetController.draftConfig.value;

@@ -15,25 +15,6 @@ import workspaceToolsJson from '../../config/ui/workspace-tools.json';
 import onboardingJson from '../../config/ui/onboarding.json';
 import aiAssistantJson from '../../config/ui/ai-assistant.json';
 
-/** 表单字段通用文案描述 */
-export interface UiFieldCopy {
-    readonly label?: string;
-    readonly compactLabel?: string;
-    readonly tooltip?: string;
-    readonly placeholder?: string;
-    readonly switchLabel?: string;
-    readonly options?: Readonly<Record<string, string>>;
-}
-
-/** 卡片级通用文案描述 */
-export interface UiCardCopy {
-    readonly title: string;
-    readonly subtitle?: string;
-    readonly fields?: Readonly<Record<string, UiFieldCopy>>;
-    readonly actions?: Readonly<Record<string, string>>;
-    readonly labels?: Readonly<Record<string, string>>;
-}
-
 /**
  * 格式化带 `{key}` 占位符的 UI 文案模板。
  *

@@ -202,8 +202,9 @@ export function ModalShell(props: ModalShellProps) {
     const showCloseButton = props.showCloseButton ?? true;
     const closeLabel = props.closeButtonAriaLabel || '关闭';
     const closeTitle = props.closeButtonTitle || '关闭 (Esc)';
-    const ariaLabel =
-        props.ariaLabel || (typeof props.title === 'string' ? props.title : undefined);
+    const titleId = `da-modal-title-${props.id}`;
+    const hasTitle = props.title !== undefined && props.title !== null && props.title !== '';
+    const labelledBy = !props.ariaLabel && hasTitle ? titleId : undefined;
 
     const backdropClasses = [
         'da-modal-backdrop',
@@ -247,11 +248,12 @@ export function ModalShell(props: ModalShellProps) {
                 className={panelClasses}
                 role="dialog"
                 aria-modal="true"
-                aria-label={ariaLabel}
+                aria-label={props.ariaLabel || undefined}
+                aria-labelledby={labelledBy}
             >
                 <div className={headerClasses}>
                     <div className="da-submodal-title-group">
-                        <h3 className="da-submodal-title">{props.title}</h3>
+                        <h3 id={titleId} className="da-submodal-title">{props.title}</h3>
                         {props.subtitle !== undefined && props.subtitle !== null && (
                             <p className="da-submodal-subtitle">{props.subtitle}</p>
                         )}

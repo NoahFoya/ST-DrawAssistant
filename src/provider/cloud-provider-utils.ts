@@ -262,7 +262,7 @@ export async function shareInFlightSlot<T>(
 }
 
 /** 根据任务已耗时计算后续网络步骤的剩余超时预算，超时则直接报错中断 */
-export function computeRemainingTimeoutMs(
+function computeRemainingTimeoutMs(
     startTime: number,
     maxTimeoutMs: number,
     serviceLabel: string
@@ -376,7 +376,7 @@ export class CloudModelListCache {
 }
 
 /** 统一处理云端模型枚举请求失败：直接向上抛出中止与传输诊断，对未实现 /models 的接口静默返回空列表 */
-export function handleCloudModelFetchError(
+function handleCloudModelFetchError(
     err: unknown,
     internalSignal: AbortSignal,
     rethrowTransportDiagnostic: (e: unknown) => void,

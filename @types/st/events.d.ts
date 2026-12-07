@@ -15,12 +15,10 @@ export interface MessageSwipeDeletedEventData {
 
 /** 会话载入完成事件参数 */
 export interface ChatLoadedEventData {
-    detail?: {
-        id?: number;
-        character?: unknown;
-        [key: string]: unknown;
+    readonly detail?: {
+        readonly id?: number;
+        readonly character?: unknown;
     };
-    [key: string]: unknown;
 }
 
 /** 宿主官方核心事件名常量映射接口 */
@@ -64,10 +62,7 @@ export interface SillyTavernEventTypes {
     /** 扩展设置项更新 */
     readonly SETTINGS_UPDATED: 'settings_updated';
     /** 扩展配置数据加载完成 */
-    readonly EXTENSION_SETTINGS_LOADED: 'extension_settings_loaded';
-
-    /** 允许动态未知事件安全访问 */
-    readonly [key: string]: string | undefined;
+    readonly EXTENSION_SETTINGS_LOADED?: 'extension_settings_loaded';
 }
 
 /** 宿主核心事件与参数签名映射表 */

@@ -31,7 +31,7 @@ import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabState } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 
-export function SDWebUITab(props: {
+function SDWebUITab(props: {
     vm: ProviderTabState;
     modelFields: FieldSchema<DrawingPresetData>[];
     hiresFields: FieldSchema<DrawingPresetData>[];

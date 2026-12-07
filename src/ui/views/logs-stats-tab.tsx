@@ -24,7 +24,7 @@ import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { uiCatalog } from '../../config/ui-catalog';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 
-export function LogsStatsTab(props: { vm: LogsStatsState }): VNode {
+function LogsStatsTab(props: { vm: LogsStatsState }): VNode {
     const { vm } = props;
     const statsData = vm.statsData.value;
     const storageData = vm.storageSummary.value;

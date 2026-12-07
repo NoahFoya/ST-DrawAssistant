@@ -37,7 +37,7 @@ function getEffectiveModel(draft: DrawingPresetData): string {
     return resolveEffectiveCloudModel(draft, 'grok-imagine-image');
 }
 
-export function GrokTab(props: {
+function GrokTab(props: {
     vm: ProviderTabState;
     modelFields: FieldSchema<DrawingPresetData>[];
     imageConfigFields: FieldSchema<DrawingPresetData>[];

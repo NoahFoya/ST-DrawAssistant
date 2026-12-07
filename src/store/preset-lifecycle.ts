@@ -71,7 +71,7 @@ export const ALL_OFFICIAL_SYNC_CATEGORIES: readonly OfficialPresetSyncCategory[]
 ] as const;
 
 /** 局部重置「常规设置 (general)」时需恢复默认值的顶层标量配置键 */
-export const GENERAL_RESET_SCALAR_KEYS = [
+const GENERAL_RESET_SCALAR_KEYS = [
     'enabled',
     'activeProvider',
     'transport',

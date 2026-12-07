@@ -519,13 +519,15 @@ export function PromptPresetCard(props: PromptPresetCardProps): VNode {
                                                     : `${lora.modelWeight}/${lora.clipWeight}`}
                                             </span>
                                             {isKeywordTrigger && (
-                                                <span className="da-lora-chip__trigger">关键词</span>
+                                                <span className="da-lora-chip__trigger">
+                                                    {ppCopy.loraTriggerKeywordBadge}
+                                                </span>
                                             )}
                                         </button>
                                         <button
                                             type="button"
                                             className="da-lora-chip__remove"
-                                            title="移除该 LoRA"
+                                            title={ppCopy.loraRemoveTitle}
                                             dangerouslySetInnerHTML={{
                                                 __html: renderIcon('close', 11),
                                             }}

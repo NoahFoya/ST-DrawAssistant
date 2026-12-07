@@ -12,12 +12,15 @@ interface OverlayStackEntry {
     readonly id: string;
     readonly onEscape: () => void;
     readonly onDispose?: () => void;
+    readonly returnFocusTo?: HTMLElement | null;
 }
 
 export class OverlayStackManager {
     private readonly stack: OverlayStackEntry[] = [];
     private readonly escapeGuards = new Set<() => boolean>();
     private keydownBound = false;
+    private isDisposingAll = false;
+    private isRestoringFocus = false;
 
     private readonly handleKeyDown = (e: KeyboardEvent): void => {
         if (e.key !== 'Escape' || e.defaultPrevented || this.stack.length === 0) {
@@ -56,15 +59,28 @@ export class OverlayStackManager {
     }
 
     /**
-     * 将模态浮层压入栈顶并注册 Escape 响应回调。
+     * 将模态浮层压入栈顶并注册 Escape 响应回调（同步记录唤起前的焦点元素以便栈顶关闭时安全归还）。
      *
      * @param id 浮层唯一标识
      * @param onEscape 按下 Escape 时的回调（若浮层关闭，需在关闭逻辑中调用返回的注销函数或 remove）
      * @returns 出栈注销函数
      */
     public push(id: string, onEscape: () => void, onDispose?: () => void): () => void {
-        this.remove(id);
-        this.stack.push({ id, onEscape, onDispose });
+        const existingIdx = this.stack.findIndex((item) => item.id === id);
+        const preservedReturnFocus =
+            existingIdx !== -1 ? this.stack[existingIdx].returnFocusTo : undefined;
+        if (existingIdx !== -1) {
+            this.removeInternal(id, false);
+        }
+
+        const capturedFocus =
+            preservedReturnFocus !== undefined
+                ? preservedReturnFocus
+                : typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+                  ? document.activeElement
+                  : null;
+
+        this.stack.push({ id, onEscape, onDispose, returnFocusTo: capturedFocus });
         this.ensureListener();
         this.syncRootModalState();
         return () => {
@@ -73,19 +89,45 @@ export class OverlayStackManager {
     }
 
     /**
-     * 从栈中移除指定标识的浮层。
+     * 从栈中移除指定标识的浮层；仅当从栈顶非重入弹出且非全栈销毁时尝试归还先前焦点。
      *
      * @param id 浮层唯一标识
      */
     public remove(id: string): void {
+        this.removeInternal(id, true);
+    }
+
+    private removeInternal(id: string, allowFocusRestore: boolean): void {
         const idx = this.stack.findIndex((item) => item.id === id);
+        let removed: OverlayStackEntry | undefined;
+        let isTopPop = false;
         if (idx !== -1) {
-            this.stack.splice(idx, 1);
+            isTopPop = idx === this.stack.length - 1;
+            [removed] = this.stack.splice(idx, 1);
         }
         if (this.stack.length === 0) {
             this.unbindListener();
         }
         this.syncRootModalState();
+
+        if (
+            allowFocusRestore &&
+            isTopPop &&
+            !this.isDisposingAll &&
+            !this.isRestoringFocus &&
+            typeof document !== 'undefined' &&
+            removed?.returnFocusTo &&
+            removed.returnFocusTo.isConnected
+        ) {
+            this.isRestoringFocus = true;
+            try {
+                removed.returnFocusTo.focus({ preventScroll: true });
+            } catch {
+                // 忽略测试替身或受限节点不支持 preventScroll 时的异常
+            } finally {
+                this.isRestoringFocus = false;
+            }
+        }
     }
 
     /**
@@ -117,17 +159,22 @@ export class OverlayStackManager {
     }
 
     /**
-     * 卸载期间按从顶到底顺序调用各活跃浮层的清理回调，并清空管理栈
+     * 卸载期间按从顶到底顺序调用各活跃浮层的清理回调，并清空管理栈（不触发焦点归还）。
      */
     public disposeAll(): void {
-        const snapshot = [...this.stack].reverse();
-        this.clear();
-        for (const entry of snapshot) {
-            try {
-                entry.onDispose?.();
-            } catch {
-                // ignore individual modal disposal errors during teardown
+        this.isDisposingAll = true;
+        try {
+            const snapshot = [...this.stack].reverse();
+            this.clear();
+            for (const entry of snapshot) {
+                try {
+                    entry.onDispose?.();
+                } catch {
+                    // ignore individual modal disposal errors during teardown
+                }
             }
+        } finally {
+            this.isDisposingAll = false;
         }
     }
 
@@ -164,26 +211,34 @@ export const overlayStack = new OverlayStackManager();
  * 绑定遮罩背景点击关闭，防止框选或画笔拖出弹窗内容区时误关闭，同时兼容无指针预按下的程序化 click 触发。
  */
 export function bindBackdropDismiss(backdrop: HTMLElement, onDismiss: () => void): () => void {
-    let pointerDownOnBackdrop = false;
+    let pointerDownOrigin: 'none' | 'backdrop' | 'inner' = 'none';
 
     const handlePointerDown = (e: PointerEvent) => {
-        pointerDownOnBackdrop = e.target === backdrop;
+        pointerDownOrigin = e.target === backdrop ? 'backdrop' : 'inner';
+    };
+
+    const handlePointerCancel = () => {
+        pointerDownOrigin = 'none';
     };
 
     const handleClick = (e: MouseEvent) => {
-        const isSyntheticClick = e.detail === 0;
-        const shouldDismiss = (pointerDownOnBackdrop || isSyntheticClick) && e.target === backdrop;
-        pointerDownOnBackdrop = false;
+        const isProgrammaticClickWithoutPointer = pointerDownOrigin === 'none' && e.detail === 0;
+        const shouldDismiss =
+            (pointerDownOrigin === 'backdrop' || isProgrammaticClickWithoutPointer) &&
+            e.target === backdrop;
+        pointerDownOrigin = 'none';
         if (shouldDismiss) {
             onDismiss();
         }
     };
 
     backdrop.addEventListener('pointerdown', handlePointerDown);
+    backdrop.addEventListener('pointercancel', handlePointerCancel);
     backdrop.addEventListener('click', handleClick);
 
     return () => {
         backdrop.removeEventListener('pointerdown', handlePointerDown);
+        backdrop.removeEventListener('pointercancel', handlePointerCancel);
         backdrop.removeEventListener('click', handleClick);
     };
 }

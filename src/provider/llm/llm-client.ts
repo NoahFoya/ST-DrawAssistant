@@ -66,7 +66,7 @@ export function resolveLlmTimeoutMs(
 }
 
 /** 判定异常是否源于外部主动取消 */
-export function isUserAbortedError(err: unknown, externalSignal?: AbortSignal): boolean {
+function isUserAbortedError(err: unknown, externalSignal?: AbortSignal): boolean {
     if (externalSignal?.aborted) {
         return true;
     }

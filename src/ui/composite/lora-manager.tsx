@@ -27,6 +27,7 @@ import { collectKeywordRegexErrors } from '../../domain';
 import { DEFAULT_LORA_WEIGHTS, formatLoraWeightSummary } from '../../domain/lora/lora-syntax';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { attachTagAutocomplete } from './tag-autocomplete';
+import { createScopedId } from '../../util/format';
 
 /** 单个已挂载 LoRA 条目数据模型 */
 export interface LoraEntryItem {
@@ -492,7 +493,7 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
         const modelName = selectedAddModelName.trim();
         if (!modelName || !availableModels.includes(modelName)) return;
         const newItem: LoraEntryItem = {
-            id: `lora_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            id: createScopedId('lora', 5),
             enabled: true,
             modelName,
             modelWeight: DEFAULT_LORA_WEIGHTS.modelWeight,

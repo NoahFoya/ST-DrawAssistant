@@ -11,6 +11,7 @@
 import type { VNode } from 'preact';
 import { useState } from 'preact/hooks';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
+import { formatBytes } from '../../util/format';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { ButtonControl, CardView } from '../framework/controls';
 
@@ -67,22 +68,14 @@ const DEFAULT_STORAGE: StorageSummaryData = {
     failedCount: 0,
 };
 
-function formatStorageBytes(bytes: number): string {
-    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    const i = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024))));
-    const val = bytes / Math.pow(1024, i);
-    return `${val.toFixed(1)} ${units[i]}`;
-}
-
 export function StorageBar(props: StorageBarProps): VNode {
     const [loadingAction, setLoadingAction] = useState<
         'refresh' | 'failed' | 'unfavorited' | 'clearAll' | null
     >(null);
 
     const data = props.data ?? DEFAULT_STORAGE;
-    const usedFormatted = formatStorageBytes(data.usedBytes);
-    const totalFormatted = formatStorageBytes(data.totalBytes);
+    const usedFormatted = formatBytes(data.usedBytes);
+    const totalFormatted = formatBytes(data.totalBytes);
     const pct = Math.max(0, Math.min(100, Number.isFinite(data.usagePercentage) ? data.usagePercentage : 0));
     const variantClass = pct >= 90 ? 'is-danger' : pct >= 75 ? 'is-warning' : '';
 

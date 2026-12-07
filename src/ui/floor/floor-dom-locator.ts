@@ -14,7 +14,7 @@ export interface ObservedFloorState {
 }
 
 /** 正文中始终排除扫描与替换的通用非文本容器标签（不含 `<pre>`，供档案提取差异化配置） */
-export const IGNORED_COMMON_FLOOR_TAGS = new Set([
+const IGNORED_COMMON_FLOOR_TAGS = new Set([
     'DETAILS',
     'STYLE',
     'SCRIPT',
@@ -38,7 +38,7 @@ export const NON_TEXT_VISIBLE_TAGS = new Set([
 ]);
 
 /** 不纳入正文文本拼接的插件自身及外部扩展渲染容器类名 */
-export const IGNORED_FLOOR_CONTAINER_CLASSES = [
+const IGNORED_FLOOR_CONTAINER_CLASSES = [
     'da-floor-slot',
     'da-floor-archive-badges',
     'TH-render',

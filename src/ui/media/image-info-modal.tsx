@@ -25,6 +25,7 @@ import { providerRegistry } from '../../provider/registry';
 import { imageStorage } from '../../store/image-storage';
 import { UrlPool } from '../../store/url-pool';
 import { copyTextToClipboard, downloadImageAsset } from '../../util/browser-io';
+import { formatBytes } from '../../util/format';
 import { dataUrlToBlob } from '../../util/http-client';
 import { ICONS } from '../components/icons';
 import { openAiVisionArchiveModal } from '../modal/ai-vision-archive-modal';
@@ -152,14 +153,6 @@ function hasDisplayValue(val: unknown): boolean {
     if (typeof val === 'string') return val.trim().length > 0;
     if (Array.isArray(val)) return val.length > 0;
     return true;
-}
-
-function formatBytes(bytes: number): string {
-    if (!bytes || bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(1024));
-    const val = (bytes / Math.pow(1024, i)).toFixed(1);
-    return `${val} ${units[i] || 'B'}`;
 }
 
 function buildReusableMetadataPayload(metadata: Record<string, unknown>): Record<string, unknown> {

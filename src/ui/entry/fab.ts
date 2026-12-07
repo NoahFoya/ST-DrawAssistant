@@ -19,7 +19,7 @@ import { FabQuickPanel } from './fab-quick-panel';
 
 export { FAB_BUILTIN_ICONS };
 
-export type FabAnimationType = 'starlight' | 'orbit-ring' | 'aurora-pulse' | 'ripple' | 'none';
+type FabAnimationType = 'starlight' | 'orbit-ring' | 'aurora-pulse' | 'ripple' | 'none';
 
 const VALID_FAB_ANIMATIONS: ReadonlySet<string> = new Set<FabAnimationType>([
     'starlight',
@@ -34,7 +34,7 @@ export interface FloatingActionButtonOptions {
 }
 
 /** 悬浮球相对视口归一化位置模型 (0.0 ~ 1.0) */
-export interface FabPositionState {
+interface FabPositionState {
     readonly ratioX: number;
     readonly ratioY: number;
 }

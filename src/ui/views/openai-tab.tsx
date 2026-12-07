@@ -46,7 +46,7 @@ import {
 
 const OPENAI_PROVIDER_PRESETS: ProviderPreset[] = [...getProviderServiceProfiles('openai')];
 
-export function OpenAITab(props: {
+function OpenAITab(props: {
     vm: ProviderTabState;
     modelFields: FieldSchema<DrawingPresetData>[];
     customBodyJson: CustomBodyJsonController;

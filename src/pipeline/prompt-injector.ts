@@ -177,13 +177,6 @@ export interface ComputePromptInjectionsOptions {
 export { stripThinkingAndComments, type StripThinkingOptions };
 
 /**
- * 剥离酒馆模板注释块 `{{// ... }}`。
- */
-export function stripStTemplateComments(text: string): string {
-    return stripTemplateComments(text);
-}
-
-/**
  * 剥离历史消息中的代码块、思考块、生图指令块与角色/服装档案块，防止已输出标签或草稿误触发关键词条目。
  */
 function stripAiMarkupForKeywordScan(
@@ -962,7 +955,7 @@ export function computePromptInjections(
                 continue;
             }
 
-            const stripped = stripStTemplateComments(entry.content || '');
+            const stripped = stripTemplateComments(entry.content || '');
             if (!stripped.trim()) {
                 continue;
             }

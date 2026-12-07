@@ -79,14 +79,12 @@
 }
 
 /* 绿色就绪态 */
-.da-status-dot.da-status-ok,
-.da-status-dot.is-ok {
+.da-status-dot.da-status-ok {
     background: var(--da-color-success, #10b981);
     box-shadow: 0 0 6px var(--da-color-success, #10b981);
 }
 
-.da-status-dot.da-status-ok::after,
-.da-status-dot.is-ok::after {
+.da-status-dot.da-status-ok::after {
     content: "";
     position: absolute;
     inset: -3px;
@@ -96,30 +94,26 @@
 }
 
 /* 红色异常态 (连接失败或鉴权未通过) */
-.da-status-dot.da-status-error,
-.da-status-dot.is-error {
+.da-status-dot.da-status-error {
     background: var(--da-color-error);
     box-shadow: 0 0 6px rgba(var(--da-color-error-rgb), 0.6);
 }
 
 /* 黄色检测中态 (正在执行健康检查或请求排队) */
-.da-status-dot.da-status-checking,
-.da-status-dot.is-checking {
+.da-status-dot.da-status-checking {
     background: var(--da-color-warn);
     box-shadow: 0 0 6px rgba(var(--da-color-warn-rgb), 0.6);
     animation: da-pulse-dot 1.2s ease-in-out infinite;
 }
 
 /* 警告态 */
-.da-status-dot.da-status-warn,
-.da-status-dot.is-warn {
+.da-status-dot.da-status-warn {
     background: var(--da-color-warn);
     box-shadow: 0 0 6px rgba(var(--da-color-warn-rgb), 0.6);
 }
 
 /* 空闲待命态 */
-.da-status-dot.da-status-idle,
-.da-status-dot.is-idle {
+.da-status-dot.da-status-idle {
     background: var(--da-text-muted, #64748b);
     box-shadow: none;
 }

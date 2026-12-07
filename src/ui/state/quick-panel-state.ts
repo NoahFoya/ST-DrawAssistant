@@ -38,11 +38,6 @@ import { importGlobalPresetToSessionWithPrompt } from './materials-state';
 
 export type QuickPanelTabId = 'general' | 'provider' | 'prompts' | 'materials';
 
-export interface QuickSelectOption {
-    label: string;
-    value: string;
-}
-
 export interface QuickPanelStateOptions {
     readonly onSettingsUpdated?: () => void;
 }

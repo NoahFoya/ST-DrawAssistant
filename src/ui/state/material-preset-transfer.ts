@@ -42,7 +42,7 @@ export interface MaterialTransferDeps {
     readonly releaseAvatarIfUnused: (avatarId: string) => void;
 }
 
-export function generateUniqueMaterialId(kind: 'character' | 'outfit'): string {
+function generateUniqueMaterialId(kind: 'character' | 'outfit'): string {
     const category = kind === 'character' ? 'characters' : 'outfits';
     const prefix = kind === 'character' ? 'char_' : 'outfit_';
     const existingIds = new Set(settingsStore.getPresets(category).map((p) => p.id));

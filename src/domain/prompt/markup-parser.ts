@@ -537,13 +537,45 @@ export interface StripThinkingOptions {
 }
 
 /**
- * 剥离酒馆模板注释块 `{{// ... }}`。
+ * 剥离酒馆模板注释块 `{{// ... }}`，基于平衡花括号 `{}` 追踪识别内部嵌套 `{...}` 与 `{{...}}` 结构。
+ * 若遇未闭合的 `{{//`，保留原文尾部不作截断，以免误删后续有效提示词。
  */
 export function stripTemplateComments(text: string): string {
     if (!text || !text.includes('{{//')) {
         return text || '';
     }
-    return text.replace(/\{\{\/\/[\s\S]*?\}\}/g, '');
+
+    let result = '';
+    let idx = 0;
+    while (idx < text.length) {
+        const start = text.indexOf('{{//', idx);
+        if (start === -1) {
+            result += text.slice(idx);
+            break;
+        }
+        result += text.slice(idx, start);
+
+        // `{{//` 起手包含 2 层 `{`；逐字符配对可同时兼容 `{{macro}}` 与单层 `{json}` 嵌套
+        let braceDepth = 2;
+        let cursor = start + 4;
+        while (cursor < text.length && braceDepth > 0) {
+            const ch = text[cursor];
+            if (ch === '{') {
+                braceDepth += 1;
+            } else if (ch === '}') {
+                braceDepth -= 1;
+            }
+            cursor += 1;
+        }
+
+        if (braceDepth > 0) {
+            result += text.slice(start);
+            break;
+        }
+        idx = cursor;
+    }
+
+    return result;
 }
 
 /**

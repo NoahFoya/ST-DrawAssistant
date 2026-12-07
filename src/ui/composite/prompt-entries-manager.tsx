@@ -19,6 +19,7 @@ import type {
 } from '@types';
 import { bindDelegatedTagAutocomplete } from './tag-autocomplete';
 import { collectKeywordRegexErrors } from '../../domain';
+import { createScopedId } from '../../util/format';
 import { ICONS } from '../components/icons';
 import {
     ButtonControl,
@@ -210,9 +211,9 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
 
     const createUniqueEntryId = (): string => {
         const existing = new Set(entries.map((e) => e.id));
-        let candidate = `entry_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        let candidate = createScopedId('entry');
         while (existing.has(candidate)) {
-            candidate = `entry_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+            candidate = createScopedId('entry');
         }
         return candidate;
     };

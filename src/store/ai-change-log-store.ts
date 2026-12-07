@@ -15,7 +15,7 @@ import {
 import { eventBus, type AiChangeLogUpdatedReason } from '../util/event-bus';
 import { isPlainObject } from '../util/object-safety';
 
-export const CHAT_META_AI_CHANGE_LOG_KEY = 'st_da_ai_change_log';
+const CHAT_META_AI_CHANGE_LOG_KEY = 'st_da_ai_change_log';
 export const MAX_AI_CHANGE_LOG_ENTRIES = 50;
 
 export type AiChangeOpStatus = 'active' | 'reverted' | 'stale' | 'conflict';

@@ -440,9 +440,14 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
     const hasSpecs = Boolean(specText);
 
     return (
-        <div className={`da-modal-shell da-action-panel${!hasSideContent ? ' is-compact' : ''}`}>
+        <div
+            className={`da-modal-shell da-action-panel${!hasSideContent ? ' is-compact' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="da-action-panel-title"
+        >
             <div className="da-action-panel__header">
-                <div className="da-action-panel__title">
+                <div id="da-action-panel-title" className="da-action-panel__title">
                     <span>{title}</span>
                 </div>
                 <button

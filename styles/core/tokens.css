@@ -27,7 +27,6 @@
     --da-bg-hover: rgba(var(--da-accent-rgb, 203, 166, 247), 0.08);
     --da-bg-active: rgba(var(--da-accent-rgb, 203, 166, 247), 0.16);
     --da-bg-modal: #1e1e2e;
-    --da-bg-gradient: linear-gradient(160deg, #242538 0%, #181825 100%);
     --da-bg-overlay-modal: rgba(17, 17, 27, 0.78);
     --da-bg-overlay-heavy: rgba(17, 17, 27, 0.92);
 
@@ -45,14 +44,12 @@
     --da-border-light: rgba(205, 214, 244, 0.06);
     --da-border-highlight: rgba(var(--da-accent-rgb, 203, 166, 247), 0.34);
     --da-border-focus: var(--da-accent-color, #cba6f7);
-    --da-border-glow: 0 0 16px rgba(var(--da-accent-rgb, 203, 166, 247), 0.30);
     --da-separator: rgba(205, 214, 244, 0.05);
     --da-inset-top-light: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
 
     /* 4. 品牌主色、辅色与流光 (Brand & Accent) */
     --da-accent-color: #cba6f7;
     --da-accent-hover: #d8bdf9;
-    --da-accent-muted: rgba(203, 166, 247, 0.25);
     --da-accent-rgb: 203, 166, 247;
     --da-accent-secondary: #89b4fa;
     --da-accent-secondary-rgb: 137, 180, 250;
@@ -76,7 +73,6 @@
     --da-color-fav: #eab308;
     --da-bg-surface-subtle: rgba(255, 255, 255, 0.02);
     --da-bg-mask-light: rgba(0, 0, 0, 0.45);
-    --da-bg-mask-medium: rgba(0, 0, 0, 0.65);
     --da-bg-mask-heavy: rgba(0, 0, 0, 0.85);
     --da-toggle-track-bg: rgba(255, 255, 255, 0.12);
     --da-switch-thumb-bg: #ffffff;
@@ -95,19 +91,14 @@
 
     --da-node-model: #60a5fa;
     --da-node-model-rgb: 96, 165, 250;
-    --da-node-prompt: #c084fc;
     --da-node-prompt-rgb: 192, 132, 252;
 
     /* 7. 基础间距标度 */
-    --da-space-2xs: 2px;
     --da-space-xs: 4px;
     --da-space-sm: 8px;
     --da-space-md: 12px;
     --da-space-card-gap: 14px;
     --da-space-lg: 16px;
-    --da-space-xl: 20px;
-    --da-space-2xl: 24px;
-    --da-space-3xl: 32px;
 
     /* 8. 字体族与字阶标度 */
     --da-font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -117,18 +108,9 @@
     --da-font-size-sm: 13px;
     --da-font-size-base: 14px;
     --da-font-size-md: 15px;
-    --da-font-size-lg: 16px;
-    --da-font-size-xl: 18px;
-    --da-font-size-2xl: 22px;
-
-    /* 8.1 行高标度 */
-    --da-line-height-tight: 1.25;
-    --da-line-height-base: 1.5;
-    --da-line-height-loose: 1.65;
 
     /* 9. 圆角标度 (8px / 14px / 16px) */
     --da-radius-modal: 16px;
-    --da-radius-large: 16px;
     --da-radius-card: 14px;
     --da-radius-lg: 14px;
     --da-radius-md: 10px;
@@ -148,8 +130,6 @@
     --da-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     --da-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
     --da-duration-fast: 0.15s;
-    --da-duration-base: 0.22s;
-    --da-duration-slow: 0.35s;
 
     /* 12. 动态可视视口变量默认回退（运行时由 ViewportService 写入根节点） */
     --da-vvw: 100vw;
@@ -169,7 +149,6 @@
     --da-z-modal: 10000;           /* 主设置弹窗 */
     --da-z-secondary-modal: 10020; /* 次级功能弹窗 (详情/操作面板/LoRA/蓝图/导入/日志/引导) */
     --da-z-popover: 10035;         /* 浮层菜单、输入联想、下拉与移动端 Action Sheet */
-    --da-z-overlay: var(--da-z-secondary-modal);
     --da-z-viewer: 10045;          /* 全屏媒体查看与涂鸦画板 (Lightbox/Inpaint/ImagePreview) */
     --da-z-dialog: 10060;          /* 最高模态提示与确认对话框 */
     --da-z-toast: 100200;          /* 全局轻量非阻塞通知 */
@@ -181,7 +160,7 @@
 }
 
 /* 15. 浅色主题模式专用设计令牌 (data-theme-mode="light") */
-[data-theme-mode="light"] {
+:root[data-theme-mode="light"] {
     --da-color-info: #0284c7;
     --da-color-info-rgb: 2, 132, 199;
     --da-bg-surface-subtle: rgba(0, 0, 0, 0.02);
@@ -201,5 +180,4 @@
     --da-card-glow: none;
     --da-accent-glow: none;
     --da-inset-top-light: none;
-    --da-border-glow: none;
 }

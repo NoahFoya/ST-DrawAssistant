@@ -11,6 +11,7 @@
 import type { VNode } from 'preact';
 import { useState } from 'preact/hooks';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+import { formatMonthDayTime } from '../../util/format';
 import { ButtonControl, CardView } from '../framework/controls';
 
 /** 近 7 天每日趋势条目 */
@@ -91,12 +92,6 @@ const DEFAULT_STATS: GenerationStatsData = {
     dailyTrends: [],
     recentTasks: [],
 };
-
-function formatTaskTime(ts: number): string {
-    const d = new Date(ts);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 export function StatCard(props: StatCardProps): VNode {
     const [isRefreshing, setIsRefreshing] = useState(false);
@@ -260,7 +255,11 @@ export function StatCard(props: StatCardProps): VNode {
                                         opacity={pt.item.count > 0 ? '0.85' : '0.2'}
                                     >
                                         <title>
-                                            {`${pt.item.dateLabel}：出图 ${pt.item.count} 张，平均耗时 ${pt.item.avgDurationSec.toFixed(1)} 秒`}
+                                            {formatUiText(statCopy.barTooltipTemplate, {
+                                                date: pt.item.dateLabel,
+                                                count: pt.item.count,
+                                                sec: pt.item.avgDurationSec.toFixed(1),
+                                            })}
                                         </title>
                                     </rect>
                                     {pt.item.count > 0 && pt.barH > 14 && (
@@ -310,7 +309,10 @@ export function StatCard(props: StatCardProps): VNode {
                                     stroke-width="2"
                                 >
                                     <title>
-                                        {`${pt.item.dateLabel} 平均耗时: ${pt.item.avgDurationSec.toFixed(1)} 秒`}
+                                        {formatUiText(statCopy.dotTooltipTemplate, {
+                                            date: pt.item.dateLabel,
+                                            sec: pt.item.avgDurationSec.toFixed(1),
+                                        })}
                                     </title>
                                 </circle>
                             ) : null
@@ -345,7 +347,7 @@ export function StatCard(props: StatCardProps): VNode {
                                     return (
                                         <tr key={item.id}>
                                             <td className="da-stat-td-time">
-                                                {formatTaskTime(item.createdAt)}
+                                                {formatMonthDayTime(item.createdAt)}
                                             </td>
                                             <td>
                                                 <span className="da-stat-tag">{item.backend}</span>

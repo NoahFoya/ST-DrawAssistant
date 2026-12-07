@@ -788,15 +788,6 @@
     padding-right: 26px;
 }
 
-.da-fqp-subhint {
-    margin-top: -2px;
-    padding-left: 2px;
-    font-size: 11px;
-    line-height: 1.4;
-    color: var(--da-text-muted);
-    word-break: break-word;
-}
-
 .da-fqp-row__control .da-number-input {
     width: 124px;
     max-width: 100%;

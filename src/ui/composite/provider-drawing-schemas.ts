@@ -276,7 +276,7 @@ export function createComfyModelFields(params: {
 const sdwebuiDrawingCopy = uiCatalog.providers.shared.drawingFields.sdwebui;
 
 /** SD-WebUI CLIP Skip 字段声明 */
-export const SDWEBUI_CLIP_SKIP_FIELD: FieldSchema<DrawingPresetData> = {
+const SDWEBUI_CLIP_SKIP_FIELD: FieldSchema<DrawingPresetData> = {
     key: 'clipSkip',
     label: sdwebuiDrawingCopy.clipSkip.label,
     compactLabel: sdwebuiDrawingCopy.clipSkip.compactLabel,

@@ -12,6 +12,7 @@
 import type { DrawingSlotEntry } from '@types';
 import { settingsStore } from '../store/settings-store';
 import { imageStorage } from '../store/image-storage';
+import { inferImageExt } from '../util/browser-io';
 import { blobToBase64, httpClient, HttpError } from '../util/http-client';
 import { logger } from '../util/logger';
 import { getHostContext } from '../host';
@@ -74,12 +75,7 @@ export class ServerStorageService {
                 'Content-Type': 'application/json',
             };
 
-            const mimeType = (blob.type || 'image/png').toLowerCase();
-            const format = mimeType.includes('webp')
-                ? 'webp'
-                : mimeType.includes('jpeg') || mimeType.includes('jpg')
-                  ? 'jpg'
-                  : 'png';
+            const format = inferImageExt(blob.type || 'image/png');
 
             const rawBase64 = await blobToBase64(blob, false);
             if (signal?.aborted) {
@@ -179,12 +175,7 @@ export class ServerStorageService {
                         if (!blob || controller.signal.aborted) {
                             return null;
                         }
-                        const mimeType = (blob.type || 'image/png').toLowerCase();
-                        const ext = mimeType.includes('webp')
-                            ? 'webp'
-                            : mimeType.includes('jpeg') || mimeType.includes('jpg')
-                              ? 'jpg'
-                              : 'png';
+                        const ext = inferImageExt(blob.type || 'image/png');
                         const uploaded = await this.uploadToServer(
                             blob,
                             `${imageId}.${ext}`,

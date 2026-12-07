@@ -12,6 +12,7 @@
 import type { VNode } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { copyTextToClipboard } from '../../util/browser-io';
+import { formatTimeHms } from '../../util/format';
 import { logger as globalLogger, type LogEntry, type LogLevel, type Logger } from '../../util/logger';
 import { uiCatalog } from '../../config/ui-catalog';
 import { ButtonControl, SelectControl, TextInputControl } from '../framework/controls';
@@ -126,14 +127,8 @@ function isTerminalLogVisible(
     return true;
 }
 
-function formatTerminalTime(ts: number): string {
-    const d = new Date(ts);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
 function formatTerminalItemText(item: TerminalLogItem, includeDetails = true): string {
-    const time = formatTerminalTime(item.timestamp);
+    const time = formatTimeHms(item.timestamp);
     const tag = item.namespace ? `[${item.namespace}] ` : '';
     let base = `${time} [${item.level.toUpperCase()}] ${tag}${item.message}`;
 
@@ -343,7 +338,7 @@ export function LogTerminal(props: LogTerminalProps): VNode {
                                 data-level={item.level}
                             >
                                 <span className="da-log-time">
-                                    {formatTerminalTime(item.timestamp)}
+                                    {formatTimeHms(item.timestamp)}
                                 </span>
                                 <span className={`da-log-level da-log-level--${item.level}`}>
                                     {`[${item.level.toUpperCase()}]`}

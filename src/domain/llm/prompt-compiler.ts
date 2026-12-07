@@ -17,6 +17,7 @@ import type {
     LlmContentPart,
     LlmMessage,
 } from './types';
+import { stripTemplateComments } from '../prompt/markup-parser';
 
 export interface ReferenceImageInput {
     readonly mimeType: string;
@@ -73,40 +74,8 @@ export function estimatePromptTokens(text: string, imageCount = 0): number {
     return textTokens + Math.max(0, imageCount) * IMAGE_ESTIMATED_TOKENS;
 }
 
-/** 剥离所有 `{{// ... }}` 多行或行内注释，支持注释内嵌套 `{{...}}` 花括号 */
-export function stripMacroComments(input: string): string {
-    if (!input || !input.includes('{{//')) {
-        return input;
-    }
-
-    let result = '';
-    let idx = 0;
-    while (idx < input.length) {
-        const start = input.indexOf('{{//', idx);
-        if (start === -1) {
-            result += input.slice(idx);
-            break;
-        }
-        result += input.slice(idx, start);
-
-        let depth = 1;
-        let cursor = start + 4;
-        while (cursor < input.length && depth > 0) {
-            if (input[cursor] === '{' && input[cursor + 1] === '{') {
-                depth += 1;
-                cursor += 2;
-            } else if (input[cursor] === '}' && input[cursor + 1] === '}') {
-                depth -= 1;
-                cursor += 2;
-            } else {
-                cursor += 1;
-            }
-        }
-        idx = cursor;
-    }
-
-    return result;
-}
+/** 兼容导出：`stripMacroComments` 统一复用 `stripTemplateComments` 的平衡花括号注释剥离实现 */
+export { stripTemplateComments as stripMacroComments };
 
 /** 扫描并执行 `{{setvar::k::v}}`（先求值内部 `getvar`），并移除指令本身 */
 function applySetVarMacros(text: string, varMap: Map<string, string>): string {
@@ -237,7 +206,7 @@ function compileSingleEntry(
     varMap: Map<string, string>,
     taskVars: Record<string, string>
 ): { message: LlmMessage; preview: CompiledMessagePreview; charCount: number; hasImage: boolean } | null {
-    const commentStripped = stripMacroComments(entry.content || '');
+    const commentStripped = stripTemplateComments(entry.content || '');
     const processedText = substituteEntryMacros(commentStripped, varMap, taskVars);
 
     if (entry.marker === 'reference_image') {

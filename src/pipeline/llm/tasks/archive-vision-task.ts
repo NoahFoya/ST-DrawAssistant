@@ -279,7 +279,7 @@ function buildExtractedOutfitItem(
 }
 
 /** 校验视觉通道是否已启用且填写了必要参数 */
-export function assertVisionChannelReady(
+function assertVisionChannelReady(
     service: Pick<AiAssistantService, 'getChannelConfig'> = aiAssistantService
 ): void {
     const cfg = service.getChannelConfig('vision');

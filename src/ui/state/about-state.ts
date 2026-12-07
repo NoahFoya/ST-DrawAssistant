@@ -22,6 +22,7 @@ import {
     readFileAsText,
 } from '../../util/browser-io';
 import { detectHostRuntime } from '../../util/http-client';
+import { createScopedId } from '../../util/format';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
@@ -216,7 +217,7 @@ export class AboutState implements Disposable {
                 currentList.push(updated);
             }
         } else {
-            const newId = `link_custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+            const newId = createScopedId('link_custom');
             currentList.push({
                 id: newId,
                 title,

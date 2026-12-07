@@ -29,24 +29,25 @@ import { Toast } from '../feedback/toast';
 import { createPointAnchorRect, openFloatingSurface } from '../layout/floating-sheet';
 import { LexiconState, type LexiconSubTab } from '../state/lexicon-state';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
+import { escapeCssAttrValue } from '../../util/format';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
 
 const LEXICON_UI = uiCatalog.promptsAndMaterials.lexiconTab;
 
 export type { LexiconSubTab };
 
-export interface LexiconLifecycleBridge {
+interface LexiconLifecycleBridge {
     onActivate?: () => void;
     onDeactivate?: () => void;
     onDispose?: () => void;
 }
 
-export interface LexiconTabProps {
+interface LexiconTabProps {
     state: LexiconState;
     lifecycleBridge?: LexiconLifecycleBridge;
 }
 
-export function LexiconTab(props: LexiconTabProps): VNode {
+function LexiconTab(props: LexiconTabProps): VNode {
     const { state, lifecycleBridge } = props;
     const containerRef = useRef<HTMLDivElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -183,10 +184,7 @@ export function LexiconTab(props: LexiconTabProps): VNode {
                 {
                     label: LEXICON_UI.customCard.contextMenu.editRow,
                     onSelect: () => {
-                        const escapedId =
-                            typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-                                ? CSS.escape(item.id)
-                                : item.id.replace(/["\\]/g, '\\$&');
+                        const escapedId = escapeCssAttrValue(item.id);
                         focusCell(
                             `.da-lexicon-custom-row[data-word-id="${escapedId}"]`,
                             'tag',

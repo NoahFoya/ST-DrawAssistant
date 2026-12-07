@@ -1,51 +1,35 @@
 /**
- * 消息楼层生图组件 UI 门面协调器 (MessageDecorator)。
+ * 消息楼层生图组件 UI 门面协调器 (`MessageDecorator`)。
  *
  * @remarks
  * 执行两阶段幂等渲染：
  * - 阶段 A：委托 `floorCoordinator` 读取宿主上下文、提取指令与档案并计算目标/任务计划；
- * - 阶段 B：通过 `floor-dom-locator`、`archive-capsule-renderer` 与 `slot-renderer` 幂等修补 DOM，
- *   并在异步读图期间若正文容器被外部脚本重绘时完成重绑定（含多指令前序插槽补挂）。
+ * - 阶段 B：协同 `floor-dom-locator`、`archive-capsule-renderer`、`slot-renderer`、
+ *   `floor-scanner`、`floor-event-bindings` 与 `floor-regen-submitter` 幂等修补 DOM 与响应异步重绘。
  */
 
-import type {
-    Disposable,
-} from '../types';
-import { validateCurrentPresetAssets } from '../../pipeline/asset-sync-coordinator';
-import {
-    buildFloorSlotKey,
-    floorCoordinator,
-    type FloorDecorationPlan,
-} from '../../pipeline/floor-coordinator';
-import { generationOrchestrator } from '../../pipeline/generation-orchestrator';
-import {
-    buildRegenerationSubmitSpec,
-    type ReplayMode,
-    type SeedMode,
-    type InpaintOverrideInput,
-} from '../../pipeline/regeneration-planner';
-import { sessionLifecycle } from '../../pipeline/session-lifecycle';
-import { settingsStore } from '../../store/settings-store';
-import { eventBus, type TaskStatusEventData } from '../../util/event-bus';
+import type { SlotMountTarget } from '@types';
+import { floorCoordinator, type FloorDecorationPlan } from '../../pipeline/floor-coordinator';
 import { logger } from '../../util/logger';
-import { imageActionPanel } from '../media/image-action-panel';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
+import { imageActionPanel } from '../media/image-action-panel';
 import { openArchiveConfirmModal } from '../modal/archive-confirm-modal';
+import type { Disposable } from '../types';
 import { renderArchiveCapsules } from './archive-capsule-renderer';
 import {
     ensureCommandSlotElement,
     FloorObserverController,
     getMessageTextContainer,
-    lockPreviouslyDecoratedSlots,
     mountToSlot,
     purgeMessageFloorDom,
     resolveSlotElement,
-    type ObservedFloorState,
 } from './floor-dom-locator';
+import { bindFloorDecoratorEvents } from './floor-event-bindings';
 import { replaceCommandsWithFloorSlots } from './floor-helpers';
-import { applyDisplaySettingsToContainer, FloorSlotRenderer } from './slot-renderer';
-import type { ProviderType, SlotMountTarget } from '@types';
+import { FloorRegenSubmitter, type FloorRegenSpecOptions } from './floor-regen-submitter';
+import { FloorScanner } from './floor-scanner';
+import { FloorSlotRenderer } from './slot-renderer';
 
 interface PendingScheduledDecoration {
     readonly clearEpoch: number;
@@ -59,6 +43,8 @@ interface PendingScheduledDecoration {
 export class MessageDecorator implements Disposable {
     private readonly observerController = new FloorObserverController();
     private readonly slotRenderer: FloorSlotRenderer;
+    private readonly regenSubmitter: FloorRegenSubmitter;
+    private readonly scanner: FloorScanner;
     private readonly promptedArchiveKeys = new Set<string>();
     private readonly pendingArchiveConfirmations = new Set<number>();
     private readonly inFlightDecorations = new Map<number, Promise<void>>();
@@ -66,12 +52,9 @@ export class MessageDecorator implements Disposable {
     private readonly pendingScheduledDecorations = new Map<number, PendingScheduledDecoration>();
 
     private clearEpoch = 0;
-    private openActionSeq = 0;
     private isDisposed = false;
-    private scanTimer: ReturnType<typeof setTimeout> | null = null;
     private scheduledFlushTimer: ReturnType<typeof setTimeout> | null = null;
     private unbindEventListener: (() => void) | null = null;
-    private intersectionObserver: IntersectionObserver | null = null;
 
     public constructor() {
         this.slotRenderer = new FloorSlotRenderer({
@@ -86,14 +69,64 @@ export class MessageDecorator implements Disposable {
             openImageActionPanel: (messageId, instructionIndex, imageId, displayUrl) =>
                 this.openImageActionPanel(messageId, instructionIndex, imageId, displayUrl),
         });
+
+        this.regenSubmitter = new FloorRegenSubmitter({
+            isDisposed: () => this.isDisposed,
+            getSlotImageContainer: (slotKey) => this.slotRenderer.activeImageContainers.get(slotKey),
+            renderSkeleton: (messageId, instructionIndex, chatId, swipeId) =>
+                this.renderSkeletonToFloor(messageId, instructionIndex, chatId, swipeId),
+            removeSkeleton: (messageId, instructionIndex, chatId, swipeId) =>
+                this.removeSkeleton(messageId, instructionIndex, chatId, swipeId),
+            submitFloorRegenWithSpec: (target, options) =>
+                this.submitFloorRegenWithSpec(target, options),
+        });
+
+        this.scanner = new FloorScanner({
+            isDisposed: () => this.isDisposed,
+            getClearEpoch: () => this.clearEpoch,
+            observerController: this.observerController,
+            slotRenderer: this.slotRenderer,
+            inFlightDecorations: this.inFlightDecorations,
+            hasPendingScheduledDecoration: (messageId) =>
+                this.pendingScheduledDecorations.has(messageId),
+            hasPendingArchiveConfirmation: (messageId) =>
+                this.pendingArchiveConfirmations.has(messageId),
+            scheduleDecorateMessage: (messageId) => this.scheduleDecorateMessage(messageId),
+            decorateMessage: (messageId) => this.decorateMessage(messageId),
+            triggerReadyButtons: (messageId) => this.triggerReadyButtons(messageId),
+            clearCurrentButtons: (options) => this.clearCurrentButtons(options),
+        });
         this.bind();
     }
 
-    /** 绑定或恢复内部事件监听（幂等，用于插件重新激活） */
+    /** 绑定核心内部事件监听（幂等） */
     public bind(): void {
         this.isDisposed = false;
         if (!this.unbindEventListener) {
-            this.listenEvents();
+            this.unbindEventListener = bindFloorDecoratorEvents({
+                slotRenderer: this.slotRenderer,
+                observerController: this.observerController,
+                renderImageToFloor: (
+                    messageId,
+                    imageId,
+                    instructionIndex,
+                    serverImageUrl,
+                    chatId,
+                    swipeId
+                ) =>
+                    this.renderImageToFloor(
+                        messageId,
+                        imageId,
+                        instructionIndex,
+                        serverImageUrl,
+                        chatId,
+                        swipeId
+                    ),
+                removeSkeleton: (messageId, instructionIndex, chatId, swipeId) =>
+                    this.removeSkeleton(messageId, instructionIndex, chatId, swipeId),
+                handleImageDeleted: (imageId) => this.handleImageDeleted(imageId),
+                scheduleScanAllMessages: (delayMs) => this.scheduleScanAllMessages(delayMs),
+            });
         }
     }
 
@@ -124,118 +157,6 @@ export class MessageDecorator implements Disposable {
         );
     }
 
-    private registerObservedFloor(
-        chatId: string,
-        messageId: number,
-        swipeId: number,
-        mesElement: HTMLElement,
-        mesText: HTMLElement,
-        shouldWatch: boolean
-    ): void {
-        this.observerController.registerObservedFloor({
-            chatId,
-            messageId,
-            swipeId,
-            mesElement,
-            mesText,
-            shouldWatch,
-            getElementGroups: () => this.slotRenderer.getElementGroups(),
-            onCheckNeedsRecovery: (observed) => this.needsObserverRecovery(observed),
-            onRecover: (observed) => {
-                void this.performObserverRecovery(observed);
-            },
-        });
-    }
-
-    private needsObserverRecovery(observedState: ObservedFloorState): boolean {
-        if (this.isDisposed || !settingsStore.get('enabled')) {
-            return false;
-        }
-        const check = floorCoordinator.isObservedFloorStillValid(
-            observedState.chatId,
-            observedState.messageId,
-            observedState.swipeId
-        );
-        if (!check.valid || !check.rawMes) {
-            return false;
-        }
-        const liveInfo = getMessageTextContainer(observedState.messageId);
-        const liveMesDom = liveInfo?.messageDom ?? null;
-        const liveMesText = liveInfo?.mesText ?? null;
-        const hasContainerReplaced =
-            !observedState.mesElement.isConnected ||
-            !observedState.mesText.isConnected ||
-            (liveMesDom !== null && liveMesDom !== observedState.mesElement) ||
-            (liveMesText !== null && liveMesText !== observedState.mesText);
-        let hasDetachedPluginNode = hasContainerReplaced;
-        if (!hasDetachedPluginNode) {
-            for (const node of observedState.expectedNodes) {
-                if (!node.isConnected || !observedState.mesText.contains(node)) {
-                    hasDetachedPluginNode = true;
-                    break;
-                }
-            }
-        }
-        if (!hasDetachedPluginNode) {
-            return false;
-        }
-        return floorCoordinator.hasDecoratableContent(check.rawMes);
-    }
-
-    private async performObserverRecovery(observed: ObservedFloorState): Promise<void> {
-        if (this.isDisposed || !settingsStore.get('enabled')) {
-            return;
-        }
-        if (this.observerController.getObservedFloor(observed.messageId) !== observed) {
-            return;
-        }
-
-        const inFlight = this.inFlightDecorations.get(observed.messageId);
-        if (inFlight) {
-            await inFlight.catch(() => undefined);
-            if (
-                this.isDisposed ||
-                this.observerController.getObservedFloor(observed.messageId) !== observed
-            ) {
-                return;
-            }
-        }
-
-        const beforeCheck = floorCoordinator.isObservedFloorStillValid(
-            observed.chatId,
-            observed.messageId,
-            observed.swipeId
-        );
-        if (!beforeCheck.valid) {
-            return;
-        }
-
-        await this.scheduleDecorateMessage(observed.messageId);
-
-        const afterCheck = floorCoordinator.isObservedFloorStillValid(
-            observed.chatId,
-            observed.messageId,
-            observed.swipeId
-        );
-        if (this.isDisposed || !afterCheck.valid) {
-            return;
-        }
-
-        if (
-            settingsStore.get('enabled') &&
-            settingsStore.get('autoGenerate') &&
-            !this.pendingArchiveConfirmations.has(observed.messageId) &&
-            !this.observerController.stabilityWaitMessages.has(observed.messageId) &&
-            floorCoordinator.matchesPendingAutoGenerate(
-                observed.chatId,
-                observed.messageId,
-                observed.swipeId
-            )
-        ) {
-            this.triggerReadyButtons(observed.messageId);
-        }
-    }
-
     /** 等待目标 AI 楼层完成宿主生成并达到正文 DOM 稳定状态 */
     public waitForFloorDomStable(
         messageId: number,
@@ -262,167 +183,6 @@ export class MessageDecorator implements Disposable {
     /** 清除指定楼层（或全部）待自动生图标记 */
     public clearPendingAutoGenerate(messageId?: number): void {
         floorCoordinator.clearPendingAutoGenerate(messageId);
-    }
-
-    private listenEvents(): void {
-        const unbindImageReady = eventBus.on('image:ready', async ({ imageId, destination, target }) => {
-            if (destination === 'gallery' || !target || !floorCoordinator.isTargetActiveInHost(target)) {
-                return;
-            }
-            const swipeId = target.swipeId ?? 0;
-            const slotEntry = sessionLifecycle.getSlotEntry({ ...target, swipeId });
-            await this.renderImageToFloor(
-                target.messageId,
-                imageId,
-                target.instructionIndex,
-                slotEntry?.imageUrl,
-                target.chatId,
-                swipeId
-            );
-
-            const buttonKey = buildFloorSlotKey(
-                target.chatId,
-                target.messageId,
-                swipeId,
-                target.instructionIndex
-            );
-            const button = this.slotRenderer.activeButtons.get(buttonKey);
-            if (button) {
-                const hideButtonOnDone = settingsStore.get('ui')?.floorButton?.hideOnDone ?? false;
-                if (hideButtonOnDone) {
-                    button.element.style.display = 'none';
-                }
-                button.setState('done');
-            }
-        });
-
-        const unbindTaskStatus = eventBus.on('task:status', (eventData: TaskStatusEventData) => {
-            if (!eventData.task || eventData.task.destination === 'gallery') {
-                return;
-            }
-            const target = eventData.task.target;
-            if (!target || !floorCoordinator.isTargetActiveInHost(target)) {
-                return;
-            }
-
-            const swipeId = target.swipeId ?? 0;
-            const buttonKey = buildFloorSlotKey(
-                target.chatId,
-                target.messageId,
-                swipeId,
-                target.instructionIndex
-            );
-            const button = this.slotRenderer.activeButtons.get(buttonKey);
-            if (!button) {
-                return;
-            }
-
-            if (eventData.status === 'failed') {
-                button.element.style.display = '';
-                button.setState('error', '生成失败，点击重试');
-                this.removeSkeleton(target.messageId, target.instructionIndex, target.chatId, swipeId);
-                const container = this.slotRenderer.activeImageContainers.get(buttonKey);
-                container
-                    ?.querySelector('.da-floor-image')
-                    ?.classList.remove('da-floor-image--regenerating');
-                if (eventData.task.error) {
-                    Toast.error('生图任务失败，请点击重试或在「日志与统计」查看详情');
-                }
-            } else if (eventData.status === 'cancelled') {
-                const container = this.slotRenderer.activeImageContainers.get(buttonKey);
-                const hasImage = Boolean(container?.querySelector('.da-floor-image'));
-                if (!hasImage) {
-                    button.element.style.display = '';
-                }
-                button.setState(hasImage ? 'done' : 'ready');
-                this.removeSkeleton(target.messageId, target.instructionIndex, target.chatId, swipeId);
-                container
-                    ?.querySelector('.da-floor-image')
-                    ?.classList.remove('da-floor-image--regenerating');
-                if (!eventData.silentToast) {
-                    Toast.info('生图任务已取消');
-                }
-            } else if (eventData.status === 'generating') {
-                button.setState('generating');
-            } else if (eventData.status === 'pending') {
-                button.setState('pending');
-            }
-        });
-
-        const unbindFavChanged = eventBus.on('image:favorite-changed', ({ imageId, favorited }) => {
-            for (const slotState of this.slotRenderer.activeSlotStates.values()) {
-                if (slotState.imageId === imageId) {
-                    slotState.favorited = favorited;
-                    slotState.syncFavUI(favorited);
-                }
-            }
-        });
-
-        const unbindImageDeleted = eventBus.on('image:deleted', ({ imageId }) => {
-            this.handleImageDeleted(imageId);
-        });
-
-        let lastHideOnDone = settingsStore.get('ui')?.floorButton?.hideOnDone ?? false;
-        const isDecoratorRelevantKey = (key: string): boolean =>
-            key === 'enabled' || key === 'autoGenerate' || key === 'ui' || key.startsWith('ui.');
-
-        const unbindSettingsUpdated = eventBus.on('settings:updated', (payload) => {
-            const payloadKey = typeof payload?.key === 'string' && payload.key ? payload.key : undefined;
-            const payloadKeys = Array.isArray(payload?.keys) ? payload.keys : undefined;
-            const isFullUpdate =
-                !payload ||
-                Boolean(payload.isReset) ||
-                (!payloadKey && (!payloadKeys || payloadKeys.length === 0));
-            const touchesDecorator =
-                isFullUpdate ||
-                (payloadKey !== undefined && isDecoratorRelevantKey(payloadKey)) ||
-                Boolean(payloadKeys && payloadKeys.some(isDecoratorRelevantKey));
-            if (!touchesDecorator) {
-                return;
-            }
-
-            const enabled = settingsStore.get('enabled');
-            const uiConfig = settingsStore.get('ui');
-            const hideButtonOnDone = uiConfig?.floorButton?.hideOnDone ?? false;
-
-            if (!enabled) {
-                lastHideOnDone = hideButtonOnDone;
-                this.observerController.disconnect();
-                floorCoordinator.clearPendingAutoGenerate();
-                return;
-            }
-            if (!settingsStore.get('autoGenerate')) {
-                floorCoordinator.clearPendingAutoGenerate();
-            }
-            const displayCfg = uiConfig?.imageDisplay;
-            for (const container of this.slotRenderer.activeImageContainers.values()) {
-                applyDisplaySettingsToContainer(container, displayCfg);
-            }
-
-            for (const [slotKey, button] of this.slotRenderer.activeButtons.entries()) {
-                const slotState = this.slotRenderer.activeSlotStates.get(slotKey);
-                if (!slotState || !this.slotRenderer.activeImageContainers.has(slotKey)) {
-                    continue;
-                }
-                const activeTask = generationOrchestrator.getActiveTaskByTarget(slotState.target);
-                if (!activeTask && button.getState?.() !== 'error') {
-                    button.element.style.display = hideButtonOnDone ? 'none' : '';
-                }
-            }
-
-            if (lastHideOnDone && !hideButtonOnDone) {
-                this.scheduleScanAllMessages(50);
-            }
-            lastHideOnDone = hideButtonOnDone;
-        });
-
-        this.unbindEventListener = () => {
-            unbindImageReady();
-            unbindTaskStatus();
-            unbindFavChanged();
-            unbindImageDeleted();
-            unbindSettingsUpdated();
-        };
     }
 
     /** 检测指定楼层是否包含角色或服装档案，并在满足自动检测条件时弹出即时确认面板 */
@@ -546,9 +306,7 @@ export class MessageDecorator implements Disposable {
         }
     }
 
-    /**
-     * 按 messageId 将楼层装修请求合并至下一事件循环，待宿主同帧同步重绘脚本落地后统一装修。
-     */
+    /** 按 messageId 将楼层装修请求合并至下一事件循环，待宿主同帧同步重绘脚本落地后统一装修 */
     public scheduleDecorateMessage(
         messageId: number,
         options?: {
@@ -703,7 +461,9 @@ export class MessageDecorator implements Disposable {
                             ?.classList.add('da-floor-image--regenerating');
                     }
                 } else {
-                    const existingSkeleton = this.slotRenderer.activeSkeletons.get(slotPlan.slotKey);
+                    const existingSkeleton = this.slotRenderer.activeSkeletons.get(
+                        slotPlan.slotKey
+                    );
                     if (existingSkeleton) {
                         mountToSlot(slotEl, existingSkeleton, 'visual');
                     }
@@ -745,7 +505,7 @@ export class MessageDecorator implements Disposable {
             if (floorCoordinator.matchesPendingAutoGenerate(plan.chatId, messageId, plan.swipeId)) {
                 floorCoordinator.clearPendingAutoGenerate(messageId);
             }
-            this.registerObservedFloor(
+            this.scanner.registerObservedFloor(
                 plan.chatId,
                 messageId,
                 plan.swipeId,
@@ -832,7 +592,7 @@ export class MessageDecorator implements Disposable {
         const finalInfo = getMessageTextContainer(messageId);
         const finalMesDom = finalInfo?.messageDom ?? containerInfo.messageDom;
         const finalMesText = finalInfo?.mesText ?? targetContainer;
-        this.registerObservedFloor(
+        this.scanner.registerObservedFloor(
             plan.chatId,
             messageId,
             plan.swipeId,
@@ -886,10 +646,7 @@ export class MessageDecorator implements Disposable {
         chatId?: string,
         swipeId?: number
     ): Promise<void> {
-        if (
-            typeof document !== 'undefined' &&
-            !resolveSlotElement(messageId, instructionIndex)
-        ) {
+        if (typeof document !== 'undefined' && !resolveSlotElement(messageId, instructionIndex)) {
             const plan = floorCoordinator.planMessageDecoration(messageId);
             if (plan?.slotPlans.some((p) => p.instructionIndex === instructionIndex)) {
                 await this.decorateMessage(messageId);
@@ -912,71 +669,19 @@ export class MessageDecorator implements Disposable {
         imageId?: string,
         displayUrl?: string
     ): Promise<void> {
-        if (this.isDisposed) return;
-        const seq = ++this.openActionSeq;
-        const { imageStorage } = await import('../../store/image-storage');
-        const record = imageId ? await imageStorage.getImageRecord(imageId) : undefined;
-        if (this.isDisposed || seq !== this.openActionSeq) return;
-        const coords = floorCoordinator.resolveSlotCoordinates(messageId);
-        const rawPrompt = floorCoordinator.extractSlotRawPrompt(messageId, instructionIndex);
-
-        imageActionPanel.open({
-            source: 'floor',
+        return this.regenSubmitter.openImageActionPanel(
             messageId,
             instructionIndex,
             imageId,
-            imageUrl: displayUrl,
-            prompt: record?.metadata?.rawPrompt || rawPrompt || '',
-            negativePrompt: record?.metadata?.rawNegativePrompt ?? '',
-            record,
-            defaultReplayMode: 'current',
-            onSubmitRegenerate: async (decision) => {
-                return await this.submitFloorRegenWithSpec(
-                    {
-                        chatId: coords.chatId,
-                        messageId,
-                        swipeId: coords.swipeId,
-                        instructionIndex,
-                    },
-                    {
-                        record,
-                        fallbackRawPrompt: rawPrompt,
-                        fallbackRawNegativePrompt: record?.metadata?.rawNegativePrompt,
-                        replayMode: decision.replayMode,
-                        seedMode: decision.seedMode,
-                        editedPrompt: decision.prompt,
-                        editedNegativePrompt: decision.negativePrompt,
-                    }
-                );
-            },
-            onSubmitInpaint: async (inpaintData, decision) => {
-                return await this.submitFloorRegenWithSpec(
-                    {
-                        chatId: coords.chatId,
-                        messageId,
-                        swipeId: coords.swipeId,
-                        instructionIndex,
-                    },
-                    {
-                        record,
-                        fallbackRawPrompt: rawPrompt,
-                        fallbackRawNegativePrompt: record?.metadata?.rawNegativePrompt,
-                        replayMode: decision.replayMode,
-                        seedMode: decision.seedMode,
-                        editedPrompt: inpaintData.prompt,
-                        editedNegativePrompt: inpaintData.negativePrompt,
-                        inpaint: {
-                            initImage: inpaintData.initImage,
-                            maskImage: inpaintData.maskImage,
-                            width: inpaintData.width,
-                            height: inpaintData.height,
-                            denoiseStrength: inpaintData.denoiseStrength,
-                            maskBlur: inpaintData.maskBlur,
-                        },
-                    }
-                );
-            },
-        });
+            displayUrl
+        );
+    }
+
+    private async submitFloorRegenWithSpec(
+        target: SlotMountTarget,
+        options: FloorRegenSpecOptions
+    ): Promise<boolean> {
+        return this.regenSubmitter.submitFloorRegenWithSpec(target, options);
     }
 
     /** 处理宿主候选分支滑动切换 */
@@ -1017,77 +722,12 @@ export class MessageDecorator implements Disposable {
 
     /** 宿主生成结束或中断回滚后校验末条 AI 楼层，若有效分支缺少渲染容器则补触发装饰 */
     public restoreLatestAiFloorIfMissingSlots(): void {
-        if (
-            this.isDisposed ||
-            typeof document === 'undefined' ||
-            !settingsStore.get('enabled')
-        ) {
-            return;
-        }
-        const candidate = floorCoordinator.findLatestAiFloorDecorationCandidate();
-        if (!candidate) {
-            return;
-        }
-        if (
-            this.inFlightDecorations.has(candidate.messageId) ||
-            this.pendingScheduledDecorations.has(candidate.messageId)
-        ) {
-            return;
-        }
-        const textContainer = getMessageTextContainer(candidate.messageId)?.mesText;
-        if (!textContainer) {
-            return;
-        }
-        const missingCommandSlots =
-            candidate.expectCommandSlots &&
-            textContainer.querySelectorAll('.da-floor-slot').length === 0;
-        const missingArchiveBadges =
-            candidate.expectArchiveBadges && !textContainer.querySelector('.da-floor-archive-badges');
-        if (missingCommandSlots || missingArchiveBadges) {
-            void this.scheduleDecorateMessage(candidate.messageId);
-        }
+        this.scanner.restoreLatestAiFloorIfMissingSlots();
     }
 
     /** 宿主删除消息后释放并同步其余幸存楼层 DOM */
     public async resyncAfterMessageDeleted(): Promise<void> {
-        const { previouslyDecoratedEls, unlockHeights } = lockPreviouslyDecoratedSlots();
-
-        try {
-            this.clearCurrentButtons({ preserveFloorSlots: true });
-            const syncEpoch = this.clearEpoch;
-            await this.scanAllMessages();
-
-            if (
-                this.isDisposed ||
-                this.clearEpoch !== syncEpoch ||
-                typeof document === 'undefined' ||
-                !settingsStore.get('enabled')
-            ) {
-                return;
-            }
-
-            const resyncTasks: Promise<void>[] = [];
-            for (const mesEl of previouslyDecoratedEls) {
-                if (!mesEl.isConnected) {
-                    continue;
-                }
-                this.intersectionObserver?.unobserve(mesEl);
-                const mesIdAttr = mesEl.getAttribute('mesid');
-                if (mesIdAttr !== null) {
-                    const messageId = parseInt(mesIdAttr, 10);
-                    if (!Number.isNaN(messageId)) {
-                        resyncTasks.push(
-                            this.decorateMessage(messageId).catch(() => {
-                                // 单个楼层重同步失败不阻断其余楼层恢复
-                            })
-                        );
-                    }
-                }
-            }
-            await Promise.all(resyncTasks);
-        } finally {
-            unlockHeights();
-        }
+        return this.scanner.resyncAfterMessageDeleted();
     }
 
     /** 清理指定楼层或全部楼层的所有已挂载按钮与容器实例 */
@@ -1139,188 +779,26 @@ export class MessageDecorator implements Disposable {
         this.pendingArchiveConfirmations.clear();
         this.messageGenerations.clear();
         this.inFlightDecorations.clear();
-        if (this.intersectionObserver) {
-            this.intersectionObserver.disconnect();
-            this.intersectionObserver = null;
-        }
+        this.scanner.disconnectObserver();
 
         this.slotRenderer.clearAll(options);
         this.promptedArchiveKeys.clear();
     }
 
     public scheduleScanAllMessages(delayMs = 200): void {
-        if (this.isDisposed) {
-            return;
-        }
-        if (this.scanTimer !== null) {
-            clearTimeout(this.scanTimer);
-            this.scanTimer = null;
-        }
-
-        this.scanTimer = setTimeout(() => {
-            this.scanTimer = null;
-            void this.scanAllMessages();
-        }, delayMs);
+        this.scanner.scheduleScanAllMessages(delayMs);
     }
 
     public async scanAllMessages(): Promise<void> {
-        if (typeof document === 'undefined' || !settingsStore.get('enabled')) {
-            return;
-        }
-
-        const messageDoms = document.querySelectorAll('#chat .mes[mesid]');
-        if (messageDoms.length === 0) {
-            return;
-        }
-
-        if (typeof IntersectionObserver !== 'undefined') {
-            if (this.intersectionObserver) {
-                this.intersectionObserver.disconnect();
-            }
-            this.intersectionObserver = new IntersectionObserver(
-                (entries) => {
-                    for (const entry of entries) {
-                        if (entry.isIntersecting) {
-                            const target = entry.target as HTMLElement;
-                            this.intersectionObserver?.unobserve(target);
-                            const mesIdAttr = target.getAttribute('mesid');
-                            if (mesIdAttr !== null) {
-                                const messageId = parseInt(mesIdAttr, 10);
-                                if (!Number.isNaN(messageId)) {
-                                    void this.decorateMessage(messageId);
-                                }
-                            }
-                        }
-                    }
-                },
-                { root: null, rootMargin: '200px 0px' }
-            );
-
-            for (let i = 0; i < messageDoms.length; i++) {
-                this.intersectionObserver.observe(messageDoms[i]);
-            }
-            return;
-        }
-
-        for (let i = 0; i < messageDoms.length; i++) {
-            const mesIdAttr = messageDoms[i].getAttribute('mesid');
-            if (mesIdAttr !== null) {
-                const messageId = parseInt(mesIdAttr, 10);
-                if (!Number.isNaN(messageId)) {
-                    await this.decorateMessage(messageId);
-                }
-            }
-        }
-    }
-
-    /** 依据重绘决策构建规范提交参数并回传至楼层队列（同时支持原参数复现与当前配置重绘） */
-    private async submitFloorRegenWithSpec(
-        target: SlotMountTarget,
-        options: {
-            record?: import('@types').StoredImageRecord;
-            fallbackRawPrompt?: string;
-            fallbackRawNegativePrompt?: string;
-            replayMode: ReplayMode;
-            seedMode: SeedMode;
-            editedPrompt: string;
-            editedNegativePrompt?: string;
-            inpaint?: InpaintOverrideInput;
-        }
-    ): Promise<boolean> {
-        let spec: ReturnType<typeof buildRegenerationSubmitSpec>;
-        try {
-            spec = buildRegenerationSubmitSpec(options);
-        } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : String(err);
-            logger.error(`[MessageDecorator] 楼层重绘参数校验阻断: ${msg}`);
-            Toast.error(msg);
-            return false;
-        }
-        const targetProvider =
-            spec.providerType ?? (settingsStore.get('activeProvider') as ProviderType);
-
-        if (options.replayMode === 'current') {
-            const check = validateCurrentPresetAssets(targetProvider);
-            if (!check.valid) {
-                const confirmed = await ConfirmDialog.confirm({
-                    title: '模型缺失确认',
-                    message: `当前生图参数预设引用的部分模型未在服务端检测到：\n- ${check.missing.join('\n- ')}\n\n是否仍继续尝试生图？`,
-                    confirmText: '继续生图',
-                    cancelText: '取消',
-                });
-                if (!confirmed) {
-                    return false;
-                }
-            }
-        }
-
-        const extraParams: Record<string, unknown> = { ...(spec.parameters ?? {}) };
-        if (spec.sourceImage !== undefined) {
-            extraParams.sourceImage = spec.sourceImage;
-        }
-        if (spec.maskImage !== undefined) {
-            extraParams.maskImage = spec.maskImage;
-        }
-
-        return await this.submitSlotTaskWithFeedback(target, {
-            rawPrompt: spec.rawPrompt,
-            negativePrompt: spec.parameters?.negativePrompt as string | undefined,
-            providerType: targetProvider,
-            sourceImageId: spec.sourceImageId,
-            extraParams: Object.keys(extraParams).length > 0 ? extraParams : undefined,
-        });
-    }
-
-    /** 公共楼层提交与视觉反馈封装 */
-    private async submitSlotTaskWithFeedback(
-        target: SlotMountTarget,
-        submitArgs: Omit<Parameters<typeof floorCoordinator.submitSlotTask>[0], 'target'>
-    ): Promise<boolean> {
-        const swipeId = target.swipeId ?? 0;
-        const containerKey = buildFloorSlotKey(
-            target.chatId,
-            target.messageId,
-            swipeId,
-            target.instructionIndex
-        );
-        const container = this.slotRenderer.activeImageContainers.get(containerKey);
-        const imgEl = container?.querySelector('.da-floor-image');
-        if (imgEl) {
-            imgEl.classList.add('da-floor-image--regenerating');
-        } else {
-            this.renderSkeletonToFloor(
-                target.messageId,
-                target.instructionIndex,
-                target.chatId,
-                swipeId
-            );
-        }
-
-        try {
-            await floorCoordinator.submitSlotTask({
-                target,
-                ...submitArgs,
-            });
-            return true;
-        } catch (err: unknown) {
-            const errMessage = err instanceof Error ? err.message : String(err);
-            logger.error(`[MessageDecorator] 重新生成任务提交失败: ${errMessage}`);
-            this.removeSkeleton(target.messageId, target.instructionIndex, target.chatId, swipeId);
-            imgEl?.classList.remove('da-floor-image--regenerating');
-            Toast.error('重新生成任务提交失败，请前往「日志与统计」查看详情');
-            return false;
-        }
+        return this.scanner.scanAllMessages();
     }
 
     /** 释放所有已挂载的楼层组件与事件监听 */
     public dispose(): void {
         this.isDisposed = true;
-        this.openActionSeq += 1;
+        this.regenSubmitter.bumpOpenActionSeq();
         this.cancelScheduledDecoration();
-        if (this.scanTimer !== null) {
-            clearTimeout(this.scanTimer);
-            this.scanTimer = null;
-        }
+        this.scanner.clearScanTimer();
         if (this.unbindEventListener) {
             this.unbindEventListener();
             this.unbindEventListener = null;

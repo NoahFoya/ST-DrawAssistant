@@ -29,7 +29,7 @@ import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabState } from '../state';
 import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
 
-export function ComfyUITab(props: {
+function ComfyUITab(props: {
     vm: ProviderTabState;
     workflowFields: FieldSchema<DrawingPresetData>[];
     modelFields: FieldSchema<DrawingPresetData>[];

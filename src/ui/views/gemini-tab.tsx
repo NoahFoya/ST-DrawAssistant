@@ -37,7 +37,7 @@ function getEffectiveModel(draft: DrawingPresetData): string {
     return resolveEffectiveCloudModel(draft, 'gemini-2.5-flash-image');
 }
 
-export function GeminiTab(props: {
+function GeminiTab(props: {
     vm: ProviderTabState;
     modelFields: FieldSchema<DrawingPresetData>[];
     imageConfigFields: FieldSchema<DrawingPresetData>[];

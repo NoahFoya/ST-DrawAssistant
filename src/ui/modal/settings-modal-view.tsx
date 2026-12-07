@@ -179,11 +179,14 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
             <div
                 ref={modalRef}
                 className="st-da-root da-main-modal-inner"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="da-settings-modal-title"
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="da-header-bar">
                     <div className="da-header-left">
-                        <h2 className="da-header-title">
+                        <h2 id="da-settings-modal-title" className="da-header-title">
                             {hasBrandPrefix ? (
                                 <>
                                     <span className="da-header-title__prefix">{brandPrefix}</span>

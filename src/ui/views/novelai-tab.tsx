@@ -141,7 +141,7 @@ function createNovelAIQuotaController(vm: ProviderTabState): NovelAIQuotaControl
     return { quotaState, quotaLoading, queryQuota, dispose };
 }
 
-export function NovelAITab(props: {
+function NovelAITab(props: {
     vm: ProviderTabState;
     quotaController: NovelAIQuotaController;
     modelFields: FieldSchema<DrawingPresetData>[];

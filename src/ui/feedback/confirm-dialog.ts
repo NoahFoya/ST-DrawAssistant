@@ -7,7 +7,7 @@
  */
 
 import type { Disposable } from '../types';
-import { overlayStack } from '../framework/overlay-stack';
+import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
 import { tooltipService } from './tooltip-service';
 import { copyTextToClipboard } from '../../util/browser-io';
 
@@ -82,8 +82,6 @@ export class ConfirmDialogService implements Disposable {
 
         return new Promise<T>((resolve) => {
             let settled = false;
-            const previousActive =
-                document.activeElement instanceof HTMLElement ? document.activeElement : null;
             const timers = new Set<ReturnType<typeof setTimeout>>();
 
             const seq = ++this.dialogCounter;
@@ -119,6 +117,8 @@ export class ConfirmDialogService implements Disposable {
             const actionsEl = document.createElement('div');
             actionsEl.className = 'da-dialog-actions';
 
+            let unbindBackdrop: (() => void) | null = null;
+
             const cleanup = (result: T) => {
                 if (settled) return;
                 settled = true;
@@ -126,14 +126,13 @@ export class ConfirmDialogService implements Disposable {
                     clearTimeout(timer);
                 }
                 timers.clear();
-                overlayStack.remove('confirm-dialog');
+                unbindBackdrop?.();
+                unbindBackdrop = null;
                 window.removeEventListener('keydown', onKeyDown, true);
                 backdrop.remove();
+                overlayStack.remove('confirm-dialog');
                 if (this.activeCleanup) {
                     this.activeCleanup = null;
-                }
-                if (previousActive && previousActive.isConnected) {
-                    previousActive.focus();
                 }
                 resolve(result);
             };
@@ -153,17 +152,7 @@ export class ConfirmDialogService implements Disposable {
             panel.appendChild(actionsEl);
             backdrop.appendChild(panel);
 
-            let pointerDownOnBackdrop = false;
-            backdrop.addEventListener('pointerdown', (e) => {
-                pointerDownOnBackdrop = e.target === backdrop;
-            });
-            backdrop.addEventListener('click', (e) => {
-                const shouldClose = pointerDownOnBackdrop && e.target === backdrop;
-                pointerDownOnBackdrop = false;
-                if (shouldClose) {
-                    cancelValue();
-                }
-            });
+            unbindBackdrop = bindBackdropDismiss(backdrop, cancelValue);
 
             const getFocusable = (): HTMLElement[] =>
                 Array.from(
@@ -207,7 +196,7 @@ export class ConfirmDialogService implements Disposable {
             };
 
             tooltipService.hide();
-            overlayStack.push('confirm-dialog', cancelValue);
+            overlayStack.push('confirm-dialog', cancelValue, cancelValue);
             window.addEventListener('keydown', onKeyDown, true);
             document.body.appendChild(backdrop);
 

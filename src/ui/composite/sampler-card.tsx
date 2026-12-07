@@ -25,10 +25,9 @@ import {
     type RangeConfigItem,
     type SamplerRangeConfig,
     buildSelectOptionsWithCurrent,
-    DEFAULT_OFFLINE_SAMPLERS,
-    DEFAULT_OFFLINE_SCHEDULERS,
+    COMFY_DEFAULT_SAMPLERS,
+    COMFY_DEFAULT_SCHEDULERS,
     SD_RANGE_CONFIG,
-    FLUX_RANGE_CONFIG,
     NOVELAI_RANGE_CONFIG,
 } from '../../domain/provider-specs/samplers';
 
@@ -36,7 +35,6 @@ export {
     type RangeConfigItem,
     type SamplerRangeConfig,
     SD_RANGE_CONFIG,
-    FLUX_RANGE_CONFIG,
     NOVELAI_RANGE_CONFIG,
 };
 
@@ -173,12 +171,12 @@ export function SamplerCard(props: SamplerCardProps): VNode {
 
     const baseSamplers =
         fetchedSamplers ??
-        (props.samplers && props.samplers.length > 0 ? props.samplers : DEFAULT_OFFLINE_SAMPLERS);
+        (props.samplers && props.samplers.length > 0 ? props.samplers : COMFY_DEFAULT_SAMPLERS);
     const baseSchedulers =
         fetchedSchedulers ??
         (props.schedulers && props.schedulers.length > 0
             ? props.schedulers
-            : DEFAULT_OFFLINE_SCHEDULERS);
+            : COMFY_DEFAULT_SCHEDULERS);
 
     const displaySamplerName = props.lockedSamplerName ?? localData.samplerName;
     const displaySteps = props.lockedSteps ?? localData.steps;

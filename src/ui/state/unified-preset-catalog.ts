@@ -54,7 +54,7 @@ export interface PresetCategoryDescriptor {
     readonly targetSubTab?: string;
 }
 
-export const PROVIDER_LABEL_MAP: Readonly<Record<ProviderType, string>> = Object.fromEntries(
+const PROVIDER_LABEL_MAP: Readonly<Record<ProviderType, string>> = Object.fromEntries(
     PROVIDER_SELECT_OPTIONS.map((opt) => [opt.value as ProviderType, opt.label])
 ) as Record<ProviderType, string>;
 

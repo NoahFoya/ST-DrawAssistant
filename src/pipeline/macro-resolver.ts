@@ -59,7 +59,7 @@ export interface MacroPresetEntry {
 }
 
 /** 后缀解析结果 */
-export interface SuffixResolutionAnalysis {
+interface SuffixResolutionAnalysis {
     /** 已识别的宏名与状态词列表 */
     readonly matchedTokens: string[];
     /** 未识别或非法的后缀词列表 */

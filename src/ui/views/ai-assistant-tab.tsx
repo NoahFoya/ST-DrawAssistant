@@ -21,7 +21,7 @@ import { TrackingPanel } from './ai-assistant/tracking-panel';
 
 const AI_UI = uiCatalog.aiAssistant;
 
-export function AiAssistantTab(props: { readonly state: AiAssistantState }): VNode {
+function AiAssistantTab(props: { readonly state: AiAssistantState }): VNode {
     const { state } = props;
     const currentTab = state.subTab.value;
 

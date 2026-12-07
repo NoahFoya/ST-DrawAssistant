@@ -191,7 +191,7 @@ function handleGeneralFieldChange<K extends keyof GeneralFormModel>(
     }
 }
 
-export function GeneralTab(): VNode {
+function GeneralTab(): VNode {
     const model = buildGeneralFormModel(settingsStore.signals.settings.value);
     const cards = buildGeneralCardsSchema({
         density: 'standard',

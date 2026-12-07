@@ -27,7 +27,7 @@ import type {
 
 export { ALL_PROVIDERS };
 
-export interface UpsertPresetResult<P> {
+interface UpsertPresetResult<P> {
     readonly nextList: PresetItem<P>[];
     readonly existedBefore: boolean;
     readonly savedId: string;

@@ -1,0 +1,362 @@
+/**
+ * 近期楼层角色特征动态追踪主执行器 (`dna-track-executor.ts`)。
+ *
+ * @remarks
+ * 负责读取并净化近期楼层、按会话角色档案过滤出场人物、组装上下文并调度纯文本推理，
+ * 将解析与校验后的变更交由规划模块生成预览或写入日志。
+ */
+
+import type { CharacterPresetData, PresetItem } from '@types';
+import {
+    extractJsonFromLlmOutput,
+    matchKeywordToken,
+    sanitizeDrawingText,
+    splitKeywordTokens,
+    validateDnaPatchPayload,
+} from '../../../domain';
+import {
+    getHostActiveCharacterCardInfo,
+    getHostActiveChatId,
+    getHostChatMessages,
+    type HostChatMessageSliceItem,
+} from '../../../host/host-context';
+import {
+    aiChangeLogStore,
+    settingsStore,
+    type AiChangeFloorFingerprint,
+    type AiChangeLogEntry,
+} from '../../../store';
+import { logger } from '../../../util/logger';
+import { serializeParts } from '../../material-definitions';
+import { aiAssistantService, type AiAssistantService } from '../ai-assistant-service';
+import { applyValidatedDnaOps, previewValidatedDnaOps } from './dna-track-planner';
+import {
+    TextChannelNotConfiguredError,
+    type RunDnaTrackOptions,
+    type RunDnaTrackResult,
+} from './dna-track-types';
+
+/** 生成楼层净化文本的全文 FNV-1a 指纹，用于检测内容改动 */
+export function computeFloorTextFingerprint(text: string): string {
+    const clean = text.trim();
+    if (!clean) return '0:empty';
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < clean.length; i += 1) {
+        hash ^= clean.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return `fnv1a:${clean.length}:${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function assertTextChannelReady(
+    aiService: Pick<AiAssistantService, 'getChannelConfig'> = aiAssistantService
+): void {
+    const cfg = aiService.getChannelConfig('text');
+    if (!cfg.enabled || !(cfg.baseUrl || '').trim() || !(cfg.model || '').trim()) {
+        throw new TextChannelNotConfiguredError();
+    }
+}
+
+function collectRecentCleanFloors(
+    windowFloors: number,
+    promptStartTag: string,
+    explicitMessages?: readonly HostChatMessageSliceItem[],
+    getChatMessagesFn: (from: number, to?: number) => HostChatMessageSliceItem[] = getHostChatMessages
+): {
+    readonly formattedText: string;
+    readonly floorRange: { readonly from: number; readonly to: number };
+    readonly fingerprints: AiChangeFloorFingerprint[];
+} {
+    const rawSlice = explicitMessages
+        ? [...explicitMessages]
+        : (() => {
+              const all = getChatMessagesFn(0);
+              const eligible = all.filter((item) => {
+                  const msg = item.message;
+                  if (!msg || msg.is_system) return false;
+                  if (msg.extra && (msg.extra as Record<string, unknown>).type === 'quiet') {
+                      return false;
+                  }
+                  return Boolean((msg.mes || '').trim());
+              });
+              return eligible.slice(-Math.max(1, Math.min(10, Math.round(windowFloors))));
+          })();
+
+    const lines: string[] = [];
+    const fingerprints: AiChangeFloorFingerprint[] = [];
+    let minIdx = Number.POSITIVE_INFINITY;
+    let maxIdx = -1;
+
+    for (const item of rawSlice) {
+        const msg = item.message;
+        if (!msg || msg.is_system) continue;
+        if (msg.extra && (msg.extra as Record<string, unknown>).type === 'quiet') continue;
+
+        const cleaned = sanitizeDrawingText(msg.mes || '', { promptStartTag });
+        if (!cleaned) continue;
+
+        minIdx = Math.min(minIdx, item.index);
+        maxIdx = Math.max(maxIdx, item.index);
+        const speaker = (msg.name || (msg.is_user ? 'User' : 'Character')).trim();
+        lines.push(`#${item.index} [${speaker}]: ${cleaned}`);
+        fingerprints.push({
+            index: item.index,
+            fingerprint: computeFloorTextFingerprint(cleaned),
+        });
+    }
+
+    if (lines.length === 0 || maxIdx < 0) {
+        return {
+            formattedText: '',
+            floorRange: { from: 0, to: -1 },
+            fingerprints: [],
+        };
+    }
+
+    return {
+        formattedText: lines.join('\n\n'),
+        floorRange: { from: minIdx, to: maxIdx },
+        fingerprints,
+    };
+}
+
+function doesCharacterMatchFloors(
+    charItem: PresetItem<CharacterPresetData>,
+    ruleEnabled: boolean,
+    triggerMode: string | undefined,
+    floorsRawText: string,
+    floorsLowerText: string
+): boolean {
+    if (!ruleEnabled) {
+        return false;
+    }
+    if (triggerMode === 'always') {
+        return true;
+    }
+    const candidates: string[] = [];
+    const mainName = (charItem.data?.name || charItem.name || '').trim();
+    if (mainName) candidates.push(mainName);
+    const aliasesRaw = (charItem.data?.aliases || '').trim();
+    if (aliasesRaw) {
+        candidates.push(...splitKeywordTokens(aliasesRaw));
+    }
+    return candidates.some((kw) =>
+        matchKeywordToken(kw, floorsRawText, floorsLowerText, false, true)
+    );
+}
+
+function buildRecentChangesText(entries: readonly AiChangeLogEntry[]): string {
+    const recent = entries.slice(-5);
+    if (recent.length === 0) return '';
+    return recent
+        .map((entry) => {
+            const activeReasons = entry.ops
+                .filter((op) => op.status === 'active')
+                .map((op) => `${op.targetName}: ${op.reason}`)
+                .slice(0, 4);
+            return `- 批次 #${entry.floorRange.from}-#${entry.floorRange.to} (${entry.summary})${
+                activeReasons.length > 0 ? ` [${activeReasons.join('；')}]` : ''
+            }`;
+        })
+        .join('\n');
+}
+
+function buildCardInfoText(): string {
+    const info = getHostActiveCharacterCardInfo();
+    if (!info) return '';
+    const lines: string[] = [];
+    if (info.name) lines.push(`角色名：${info.name}`);
+    if (info.userName) lines.push(`用户名：${info.userName}`);
+    if (info.personality) lines.push(`性格摘要：${info.personality.slice(0, 400)}`);
+    if (info.description) lines.push(`外貌与设定摘要：${info.description.slice(0, 800)}`);
+    if (info.scenario) lines.push(`场景前提：${info.scenario.slice(0, 400)}`);
+    return lines.join('\n');
+}
+
+/** 执行近期楼层角色特征动态追踪 */
+export async function runDnaTrackRecentFloorsTask(
+    options: RunDnaTrackOptions = {}
+): Promise<RunDnaTrackResult> {
+    const aiService = options.aiService ?? aiAssistantService;
+    const settings = options.settings ?? settingsStore;
+    const sessionStore = options.sessionMaterials ?? settingsStore.sessionMaterials;
+    const changeLog = options.changeLog ?? aiChangeLogStore;
+    const chatId = options.getChatId?.() ?? getHostActiveChatId() ?? '__memory__';
+    const trackingCfg = aiService.getAiSettings().tracking;
+    const promptStartTag = settings.get('promptStartTag');
+
+    const { formattedText, floorRange, fingerprints } = collectRecentCleanFloors(
+        trackingCfg.windowFloors,
+        promptStartTag,
+        options.explicitMessages,
+        options.getChatMessages
+    );
+
+    if (!formattedText) {
+        return {
+            status: 'skipped',
+            skipReason: 'empty_floors',
+            summary: '当前没有可分析的有效故事对话楼层',
+            floorRange,
+            floorFingerprints: [],
+            ops: [],
+            rejectedCount: 0,
+        };
+    }
+
+    // 读取当前会话档案，按设定过滤出场角色；未命中角色时跳过文本大模型调用
+    const resolved = sessionStore.getResolvedMaterials();
+    const floorsLower = formattedText.toLowerCase();
+    const matchedCharacters = trackingCfg.onlyMatchedCharacters
+        ? resolved.characters.filter((c) =>
+              doesCharacterMatchFloors(
+                  c.item,
+                  c.rule.enabled,
+                  c.rule.triggerMode,
+                  formattedText,
+                  floorsLower
+              )
+          )
+        : resolved.characters;
+
+    if (trackingCfg.onlyMatchedCharacters && matchedCharacters.length === 0) {
+        return {
+            status: 'skipped',
+            skipReason: 'no_matched_characters',
+            summary: '近期楼层未匹配到当前会话中的出场角色档案，已跳过追踪请求',
+            floorRange,
+            floorFingerprints: fingerprints,
+            ops: [],
+            rejectedCount: 0,
+        };
+    }
+
+    assertTextChannelReady(aiService);
+
+    if (options.signal?.aborted) {
+        throw new DOMException('追踪已取消', 'AbortError');
+    }
+
+    const activeOutfitIds = new Set<string>();
+    for (const c of matchedCharacters) {
+        for (const oid of c.item.data.boundOutfitIds || []) {
+            activeOutfitIds.add(oid);
+        }
+    }
+    const relevantOutfits = resolved.outfits.filter(
+        (o) => activeOutfitIds.has(o.id) || o.rule.enabled
+    );
+
+    const sessionMaterialsPayload = {
+        characters: matchedCharacters.map((c) => ({
+            id: c.id,
+            name: c.item.data.name || c.item.name,
+            aliases: c.item.data.aliases,
+            description: c.item.data.description,
+            boundOutfitIds: c.item.data.boundOutfitIds,
+            parts: serializeParts('character', c.item.data.parts),
+        })),
+        outfits: (relevantOutfits.length > 0 ? relevantOutfits : resolved.outfits).map((o) => ({
+            id: o.id,
+            name: o.item.data.name || o.item.name,
+            aliases: o.item.data.aliases,
+            description: o.item.data.description,
+            parts: serializeParts('outfit', o.item.data.parts),
+        })),
+    };
+
+    const cardInfo = trackingCfg.includeCardInfo ? buildCardInfoText() : '';
+    const recentChanges = buildRecentChangesText(changeLog.listEntries());
+    const instruction = `允许新建服装档案：${
+        trackingCfg.allowNewOutfits ? '是' : '否'
+    }；仅追踪已匹配且活跃角色：${trackingCfg.onlyMatchedCharacters ? '是' : '否'}。`;
+
+    const response = await aiService.executeTaskPreset(
+        'dna_track_recent_floors',
+        {
+            cardInfo,
+            sessionMaterials: JSON.stringify(sessionMaterialsPayload, null, 2),
+            recentChanges,
+            recentFloors: formattedText,
+            taskInstruction: instruction,
+            extraVars: {
+                'task.allow_new_outfits': String(trackingCfg.allowNewOutfits),
+                'task.window_floors': String(trackingCfg.windowFloors),
+            },
+        },
+        {
+            signal: options.signal,
+            jsonMode: true,
+            scopeKey: `task:dna_track:${chatId}`,
+        }
+    );
+
+    const extracted = extractJsonFromLlmOutput<unknown>(response.text);
+    if (!extracted.ok) {
+        throw new Error(extracted.error);
+    }
+
+    const validated = validateDnaPatchPayload(extracted.data, {
+        allowNewOutfits: trackingCfg.allowNewOutfits,
+    });
+    if (validated.rejected.length > 0) {
+        logger.debug('[DnaTrackTask] 已忽略部分越界或不合法追踪操作:', validated.rejected);
+    }
+
+    if (validated.ops.length === 0) {
+        return {
+            status: 'noop',
+            summary: validated.summary,
+            floorRange,
+            floorFingerprints: fingerprints,
+            ops: [],
+            rejectedCount: validated.rejected.length,
+        };
+    }
+
+    if (options.dryRun) {
+        const plannedPreviews = previewValidatedDnaOps(validated.ops, sessionStore);
+        return {
+            status: plannedPreviews.length > 0 ? 'preview' : 'noop',
+            summary: validated.summary,
+            floorRange,
+            floorFingerprints: fingerprints,
+            plannedPreviews,
+            ops: validated.ops,
+            rejectedCount: validated.rejected.length,
+        };
+    }
+
+    const entry = await applyValidatedDnaOps({
+        ops: validated.ops,
+        summary: validated.summary,
+        source: options.source ?? 'manual',
+        floorRange,
+        floorFingerprints: fingerprints,
+        sessionMaterials: sessionStore,
+        changeLog,
+        getChatId: () => chatId,
+        schedulePromptSync: options.schedulePromptSync,
+    });
+
+    if (!entry) {
+        return {
+            status: 'noop',
+            summary: validated.summary,
+            floorRange,
+            floorFingerprints: fingerprints,
+            ops: validated.ops,
+            rejectedCount: validated.rejected.length,
+        };
+    }
+
+    return {
+        status: 'applied',
+        summary: validated.summary,
+        floorRange,
+        floorFingerprints: fingerprints,
+        entry,
+        ops: validated.ops,
+        rejectedCount: validated.rejected.length,
+    };
+}

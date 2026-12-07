@@ -542,7 +542,7 @@ export function WorkflowCard(props: WorkflowCardProps): VNode {
                             });
                         }}
                     >
-                        不再显示该提示
+                        {wfCopy.dismissWeilinBtn}
                     </button>
                 </div>
             </div>

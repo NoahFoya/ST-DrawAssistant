@@ -180,6 +180,9 @@ export class InpaintModal implements Disposable {
         // 2. 居中面板容器
         const panel = document.createElement('div');
         panel.className = 'da-inpaint-modal-panel';
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-modal', 'true');
+        panel.setAttribute('aria-labelledby', 'da-inpaint-modal-title');
         backdrop.appendChild(panel);
 
         // 3. 头部顶栏
@@ -187,6 +190,7 @@ export class InpaintModal implements Disposable {
         header.className = 'da-inpaint-header';
 
         const title = document.createElement('div');
+        title.id = 'da-inpaint-modal-title';
         title.className = 'da-inpaint-title';
         title.innerHTML = `${renderIcon('brush', 16)}<span>${INPAINT_UI.title}</span>`;
 

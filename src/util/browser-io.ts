@@ -86,12 +86,22 @@ export function downloadJsonFile(
     downloadTextFile(filename, jsonText, mimeType);
 }
 
-function inferImageExt(mimeType: string): string {
+/** 从图像 MIME 类型推断标准文件扩展名（支持 png / jpg / webp / gif） */
+export function inferImageExt(mimeType: string): string {
     const lower = mimeType.toLowerCase();
     if (lower.includes('jpeg') || lower.includes('jpg')) return 'jpg';
     if (lower.includes('webp')) return 'webp';
     if (lower.includes('gif')) return 'gif';
     return 'png';
+}
+
+/** 从图像扩展名推断标准 MIME 类型 */
+export function inferImageMimeFromExt(ext: string): string {
+    const lower = ext.trim().toLowerCase().replace(/^\./, '');
+    if (lower === 'jpg' || lower === 'jpeg') return 'image/jpeg';
+    if (lower === 'webp') return 'image/webp';
+    if (lower === 'gif') return 'image/gif';
+    return 'image/png';
 }
 
 function inferImageExtFromUrl(url: string): string {
@@ -132,15 +142,7 @@ export async function resolveImageFormatInfo(
     }
     if (fallbackUrl) {
         const ext = inferImageExtFromUrl(fallbackUrl);
-        const mimeType =
-            ext === 'jpg'
-                ? 'image/jpeg'
-                : ext === 'webp'
-                  ? 'image/webp'
-                  : ext === 'gif'
-                    ? 'image/gif'
-                    : 'image/png';
-        return { mimeType, ext };
+        return { mimeType: inferImageMimeFromExt(ext), ext };
     }
     return { mimeType: 'image/png', ext: 'png' };
 }

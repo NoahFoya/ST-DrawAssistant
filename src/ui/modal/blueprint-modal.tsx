@@ -27,6 +27,7 @@ import { renderIcon } from '../components/icons';
 import { overlayStack } from '../framework/overlay-stack';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
+import { escapeCssAttrValue } from '../../util/format';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { openFloatingSurface, type FloatingMenuEntry } from '../layout/floating-sheet';
 import { scrollChildIntoContainerView } from '../layout/viewport';
@@ -45,7 +46,7 @@ export interface WorkflowNodeData {
     _meta?: { title?: string };
 }
 
-export type WorkflowJsonObj = Record<string, WorkflowNodeData>;
+type WorkflowJsonObj = Record<string, WorkflowNodeData>;
 
 export type BlueprintSaveCallback = (updatedJsonStr: string) => void;
 
@@ -135,7 +136,7 @@ function classifyWorkflowNode(node: WorkflowNodeData): NodeClassification {
 /**
  * 基于工作流节点连线与语义分析识别最匹配的宏变量。
  */
-export function findRecommendedBlueprintVariable(
+function findRecommendedBlueprintVariable(
     workflowData: WorkflowJsonObj,
     nodeId: string,
     node: WorkflowNodeData,
@@ -373,10 +374,7 @@ function BlueprintModalView(props: {
         if (!selectedNodeId || !canvasWrapperRef.current) {
             return;
         }
-        const escapedNodeId =
-            typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-                ? CSS.escape(selectedNodeId)
-                : selectedNodeId.replace(/"/g, '\\"');
+        const escapedNodeId = escapeCssAttrValue(selectedNodeId);
         const activeCard = canvasWrapperRef.current.querySelector<HTMLElement>(
             `.da-blueprint-mini-card[data-node-id="${escapedNodeId}"]`
         );

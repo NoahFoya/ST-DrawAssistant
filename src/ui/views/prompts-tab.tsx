@@ -80,7 +80,7 @@ function ChannelWorkspace(props: {
     );
 }
 
-export function PromptsTab(props: { state: PromptsState }): VNode {
+function PromptsTab(props: { state: PromptsState }): VNode {
     const { state } = props;
     const currentTab = state.subTab.value;
 

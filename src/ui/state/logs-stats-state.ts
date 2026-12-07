@@ -13,6 +13,7 @@ import type { StorageSummaryData } from '../composite/storage-bar';
 import { StorageMaintenanceService } from './storage-maintenance';
 import { imageStorage } from '../../store/image-storage';
 import { eventBus } from '../../util/event-bus';
+import { formatMonthDay } from '../../util/format';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { logger } from '../../util/logger';
@@ -98,10 +99,8 @@ export class LogsStatsState implements Disposable {
                 const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
                 const start = d.getTime();
                 const end = start + 86400000;
-                const month = String(d.getMonth() + 1).padStart(2, '0');
-                const day = String(d.getDate()).padStart(2, '0');
                 dayBuckets.push({
-                    dateLabel: `${month}-${day}`,
+                    dateLabel: formatMonthDay(start),
                     start,
                     end,
                     count: 0,

@@ -114,7 +114,7 @@ export function SessionImportBar<T extends CharacterPresetData | OutfitPresetDat
     );
 }
 
-export interface SessionRuleRowProps {
+interface SessionRuleRowProps {
     readonly displayName: string;
     readonly enabled: boolean;
     readonly triggerMode: ActivationTriggerMode;
@@ -127,7 +127,7 @@ export interface SessionRuleRowProps {
 /**
  * 共享会话素材单行启用规则控件（开关 + 名称 + 关键词/常驻 `size="sm"` 分段器 + 可选行末操作）。
  */
-export function SessionRuleRow(props: SessionRuleRowProps): VNode {
+function SessionRuleRow(props: SessionRuleRowProps): VNode {
     const {
         displayName,
         enabled,

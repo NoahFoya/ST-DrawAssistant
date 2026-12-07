@@ -181,7 +181,6 @@
         --da-font-size-sm: 12px;
         --da-font-size-base: 13.5px;
         --da-font-size-md: 14.5px;
-        --da-font-size-lg: 16px;
     }
 
     /* 主弹窗主体撑满可视视口，清除边框与圆角，最大化小屏显示利用率 */

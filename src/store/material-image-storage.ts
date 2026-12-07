@@ -13,6 +13,7 @@ import localforage from 'localforage';
 import { blobToBase64, dataUrlToBlob } from '../util/http-client';
 import { compressMaterialAvatar } from '../util/image-compress';
 import { logger } from '../util/logger';
+import { createScopedId } from '../util/format';
 import { isQuotaExceededError } from '../util/object-safety';
 
 /** 预设导出 JSON 中携带内嵌压缩预览图的数据字段名 */
@@ -57,7 +58,7 @@ export class MaterialImageStorage {
      */
     public async saveAvatar(fileOrBlob: Blob): Promise<string> {
         const compressed = await compressMaterialAvatar(fileOrBlob);
-        const avatarId = `mat_img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+        const avatarId = createScopedId('mat_img', 5);
         await this._setBlob(avatarId, compressed);
         return avatarId;
     }

@@ -15,6 +15,7 @@
 import localforage from 'localforage';
 import type { LocalLexiconFileMeta, LocalCustomWordItem } from '@types';
 import { eventBus } from '../util/event-bus';
+import { createScopedId } from '../util/format';
 import { logger } from '../util/logger';
 import { isQuotaExceededError } from '../util/object-safety';
 
@@ -507,11 +508,7 @@ export class LocalLexiconStorage {
                 ? currentMetas.find((m) => m.presetPackId === presetPackId)
                 : undefined;
 
-            const id =
-                existingPreset?.id ??
-                `lex_file_${Date.now().toString(36)}_${Math.random()
-                    .toString(36)
-                    .slice(2, 6)}`;
+            const id = existingPreset?.id ?? createScopedId('lex_file');
             const byteSize = new TextEncoder().encode(rawText || '').byteLength;
 
             const meta: LocalLexiconFileMeta = {
@@ -691,9 +688,7 @@ export class LocalLexiconStorage {
                 );
             } else {
                 savedItem = {
-                    id:
-                        input.id ||
-                        `cw_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                    id: input.id || createScopedId('cw', 4, now),
                     tag: trimmedTag,
                     ...(trimmedCn ? { cn: trimmedCn } : {}),
                     updatedAt: now,

@@ -25,7 +25,12 @@ import {
     resolveStoryImageCount,
 } from '../../domain';
 import type { DrawAssistantSettings } from '../../store/settings-store';
-import { TRANSPORT_MODE_OPTIONS, type HostRuntimeInfo } from '../../util/http-client';
+import type { HostRuntimeInfo } from '../../util/http-client';
+
+const TRANSPORT_MODE_OPTIONS: ReadonlyArray<{ label: string; value: TransportMode }> = [
+    { label: '浏览器直连', value: 'direct' },
+    { label: '酒馆代理', value: 'relay' },
+];
 import { TauriRelayNotice } from '../components';
 import type { CardSchema, FieldSchema, SchemaFormDensity } from '../framework';
 

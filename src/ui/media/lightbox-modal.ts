@@ -113,6 +113,9 @@ export class LightboxModal implements Disposable {
         // 1. 全屏遮罩
         const backdrop = document.createElement('div');
         backdrop.className = 'da-lightbox-backdrop da-modal-backdrop da-modal-backdrop--fullscreen st-da-root';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-label', '图像全屏预览');
         backdrop.style.display = 'none';
 
         // 2. 图片展示区
@@ -192,6 +195,7 @@ export class LightboxModal implements Disposable {
         historyBadge.style.display = 'none';
 
         const title = document.createElement('span');
+        title.id = 'da-lightbox-title';
         title.className = 'da-lightbox-title';
 
         info.appendChild(counter);
@@ -207,6 +211,7 @@ export class LightboxModal implements Disposable {
         favBtn.type = 'button';
         favBtn.className = 'da-lightbox-btn';
         favBtn.title = '收藏';
+        favBtn.setAttribute('aria-label', '收藏');
         favBtn.innerHTML = renderIcon('star', 17);
         favBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -219,6 +224,7 @@ export class LightboxModal implements Disposable {
         infoBtn.type = 'button';
         infoBtn.className = 'da-lightbox-btn';
         infoBtn.title = '查看元信息';
+        infoBtn.setAttribute('aria-label', '查看元信息');
         infoBtn.innerHTML = renderIcon('info', 17);
         infoBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -231,6 +237,7 @@ export class LightboxModal implements Disposable {
         copyBtn.type = 'button';
         copyBtn.className = 'da-lightbox-btn';
         copyBtn.title = '复制图片';
+        copyBtn.setAttribute('aria-label', '复制图片');
         copyBtn.innerHTML = renderIcon('copy', 17);
         copyBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -243,6 +250,7 @@ export class LightboxModal implements Disposable {
         downloadBtn.type = 'button';
         downloadBtn.className = 'da-lightbox-btn';
         downloadBtn.title = '下载图片';
+        downloadBtn.setAttribute('aria-label', '下载图片');
         downloadBtn.innerHTML = renderIcon('download', 17);
         downloadBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -255,6 +263,7 @@ export class LightboxModal implements Disposable {
         editBtn.type = 'button';
         editBtn.className = 'da-lightbox-btn';
         editBtn.title = '编辑与重新生成';
+        editBtn.setAttribute('aria-label', '编辑与重新生成');
         editBtn.innerHTML = renderIcon('sliders', 17);
         editBtn.style.display = 'none';
         editBtn.addEventListener('click', (e) => {
@@ -312,6 +321,7 @@ export class LightboxModal implements Disposable {
         prevBtn.type = 'button';
         prevBtn.className = 'da-lightbox-nav da-lightbox-prev';
         prevBtn.title = '上一张 (左箭头)';
+        prevBtn.setAttribute('aria-label', '上一张');
         prevBtn.innerHTML = renderIcon('chevronLeft', 20);
         prevBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -323,6 +333,7 @@ export class LightboxModal implements Disposable {
         nextBtn.type = 'button';
         nextBtn.className = 'da-lightbox-nav da-lightbox-next';
         nextBtn.title = '下一张 (右箭头)';
+        nextBtn.setAttribute('aria-label', '下一张');
         nextBtn.innerHTML = renderIcon('chevronRight', 20);
         nextBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -338,6 +349,7 @@ export class LightboxModal implements Disposable {
         zoomInBtn.type = 'button';
         zoomInBtn.className = 'da-lightbox-btn';
         zoomInBtn.title = '放大';
+        zoomInBtn.setAttribute('aria-label', '放大');
         zoomInBtn.innerHTML = renderIcon('zoomIn', 17);
         zoomInBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -349,6 +361,7 @@ export class LightboxModal implements Disposable {
         zoomOutBtn.type = 'button';
         zoomOutBtn.className = 'da-lightbox-btn';
         zoomOutBtn.title = '缩小';
+        zoomOutBtn.setAttribute('aria-label', '缩小');
         zoomOutBtn.innerHTML = renderIcon('zoomOut', 17);
         zoomOutBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -364,6 +377,7 @@ export class LightboxModal implements Disposable {
         resetBtn.type = 'button';
         resetBtn.className = 'da-lightbox-btn';
         resetBtn.title = '重置视图 (1:1)';
+        resetBtn.setAttribute('aria-label', '重置视图');
         resetBtn.innerHTML = renderIcon('refresh', 17);
         resetBtn.addEventListener('click', (e) => {
             e.stopPropagation();

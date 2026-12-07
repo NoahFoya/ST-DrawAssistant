@@ -10,6 +10,20 @@
 import type { ChatMessage, ChatMetadata } from './chat';
 import type { SillyTavernEventSource, SillyTavernEventTypes } from './events';
 
+/** 宿主原始角色卡摘要成员 */
+export interface HostRawCharacterEntry {
+    readonly name?: string;
+    readonly description?: string;
+    readonly personality?: string;
+    readonly scenario?: string;
+}
+
+/** 宿主扩展设置字典（含内置正则脚本文档列表） */
+export interface HostExtensionSettings {
+    regex?: unknown[];
+    [extensionKey: string]: unknown;
+}
+
 export interface SillyTavernContext {
     // 1. 事件系统与核心状态 (只读引用)
 
@@ -20,7 +34,7 @@ export interface SillyTavernContext {
     /** 当前会话消息列表 (内存数组引用) */
     readonly chat: ChatMessage[];
     /** 当前加载的角色列表 */
-    readonly characters: Record<string, unknown>[];
+    readonly characters: HostRawCharacterEntry[];
     /** 当前选中的角色索引或 ID */
     readonly characterId?: number | string;
     /** 当前会话的唯一标识 */
@@ -32,7 +46,7 @@ export interface SillyTavernContext {
     /** 角色名 (Character Name) */
     readonly name2?: string;
     /** 扩展配置根字典，各扩展按唯一模块名注册独立子项 */
-    readonly extensionSettings: Record<string, unknown>;
+    readonly extensionSettings: HostExtensionSettings;
     /** 是否为移动端运行环境 */
     readonly isMobile?: boolean;
 
@@ -127,8 +141,5 @@ export interface SillyTavernContext {
     ): void;
 
     /** 宿主当前已注入的扩展提示词字典 */
-    readonly extensionPrompts?: Record<string, unknown>;
-
-    /** 允许安全访问宿主其他动态上下文成员 */
-    readonly [key: string]: unknown;
+    readonly extensionPrompts?: Readonly<Record<string, unknown>>;
 }
