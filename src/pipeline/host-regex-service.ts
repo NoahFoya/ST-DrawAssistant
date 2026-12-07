@@ -28,7 +28,7 @@ import {
 } from '../store/settings-store';
 import { resolveActiveMaterialExtractionConfig } from './material-definitions';
 import { logger } from '../util/logger';
-import { getHostContext } from '../host';
+import { getHostContext, reloadHostCurrentChat, saveHostSettingsDebounced } from '../host';
 
 /** 插件写入宿主的全局正则固定 ID 前缀 */
 export const HOST_REGEX_ID_PREFIX = 'st_da_regex_';
@@ -433,21 +433,6 @@ function isRegexScriptEqual(a: unknown, b: HostRegexScriptData): boolean {
     return true;
 }
 
-function areManagedScriptListsEqual(
-    existingManaged: readonly unknown[],
-    desiredScripts: readonly HostRegexScriptData[]
-): boolean {
-    if (existingManaged.length !== desiredScripts.length) {
-        return false;
-    }
-    for (let i = 0; i < desiredScripts.length; i++) {
-        if (!isRegexScriptEqual(existingManaged[i], desiredScripts[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 function didDisplayScriptsChange(
     existingManaged: readonly unknown[],
     desiredScripts: readonly HostRegexScriptData[],
@@ -459,7 +444,47 @@ function didDisplayScriptsChange(
             displayRuleIds.has(String((item as { id?: unknown }).id ?? ''))
     );
     const nextDisplay = desiredScripts.filter((item) => displayRuleIds.has(item.id));
-    return !areManagedScriptListsEqual(prevDisplay, nextDisplay);
+    if (prevDisplay.length !== nextDisplay.length) {
+        return true;
+    }
+    const nextById = new Map(nextDisplay.map((item) => [item.id, item]));
+    const matchedIds = new Set<string>();
+    for (const prevItem of prevDisplay) {
+        const id = String((prevItem as { id?: unknown }).id ?? '');
+        const expected = nextById.get(id);
+        if (!expected || matchedIds.has(id) || !isRegexScriptEqual(prevItem, expected)) {
+            return true;
+        }
+        matchedIds.add(id);
+    }
+    return false;
+}
+
+function areRegexListsEquivalent(
+    existingList: readonly unknown[] | null,
+    mergedList: readonly unknown[]
+): boolean {
+    if (!existingList) {
+        return mergedList.length === 0;
+    }
+    if (existingList.length !== mergedList.length) {
+        return false;
+    }
+    for (let i = 0; i < existingList.length; i++) {
+        const prevItem = existingList[i];
+        const nextItem = mergedList[i];
+        if (prevItem === nextItem) {
+            continue;
+        }
+        if (
+            !isManagedHostRegexScript(prevItem) ||
+            !isManagedHostRegexScript(nextItem) ||
+            !isRegexScriptEqual(prevItem, nextItem as HostRegexScriptData)
+        ) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /**
@@ -493,11 +518,11 @@ export class HostRegexService {
     }
 
     /**
-     * 按固定前缀清洗宿主列表中的本插件旧条目，并将当前规则表同步写入
-     * `SillyTavern.getContext().extensionSettings.regex`。
+     * 按固定前缀在现有宿主位置更新本插件规则并保留用户自有规则顺序，
+     * 合并前后无实质差异时不改写 `extensionSettings.regex` 且不触发宿主保存。
      *
      * @param options.reloadChatOnDisplayChange 当显示控制正则发生实质变化时是否调用宿主 `reloadCurrentChat()`
-     * @param options.forceRebuild 为 `true` 时无条件重建内存条目顺序与对象实例（如插件启动重置规范）
+     * @param options.forceRebuild 强制全量扫描与差值比对；合并前后无变化时仍保持幂等跳过写入
      * @returns `{ changed, displayChanged }` 是否发生正则列表实质变更及显示规则变更
      */
     public syncToHost(options?: {
@@ -529,33 +554,49 @@ export class HostRegexService {
             return { changed: false, displayChanged: false };
         }
 
-        const userScripts: unknown[] = [];
+        const desiredById = new Map<string, HostRegexScriptData>();
+        for (const script of desiredScripts) {
+            desiredById.set(script.id, script);
+        }
+
         const prevManagedScripts: unknown[] = [];
+        const mergedList: unknown[] = [];
+        const placedIds = new Set<string>();
+
         for (const item of existingList ?? []) {
-            if (isManagedHostRegexScript(item)) {
-                prevManagedScripts.push(item);
-            } else {
-                userScripts.push(item);
+            if (!isManagedHostRegexScript(item)) {
+                mergedList.push(item);
+                continue;
+            }
+            prevManagedScripts.push(item);
+            const rawId =
+                item && typeof item === 'object' ? String((item as { id?: unknown }).id ?? '') : '';
+            const replacement = rawId ? desiredById.get(rawId) : undefined;
+            if (replacement && !placedIds.has(rawId)) {
+                mergedList.push(replacement);
+                placedIds.add(rawId);
             }
         }
 
-        const hasDiff = !areManagedScriptListsEqual(prevManagedScripts, desiredScripts);
+        for (const desired of desiredScripts) {
+            if (!placedIds.has(desired.id)) {
+                mergedList.push(desired);
+                placedIds.add(desired.id);
+            }
+        }
+
+        const hasDiff = !areRegexListsEquivalent(existingList, mergedList);
         const displayChanged = didDisplayScriptsChange(
             prevManagedScripts,
             desiredScripts,
             displayRuleIds
         );
 
-        if (!hasDiff && !options?.forceRebuild) {
-            return { changed: false, displayChanged: false };
-        }
-
-        // 先清洗所有命中插件固定前缀的旧条目，仅保留用户自有规则后再写入最新激活条目
-        extSettings.regex = [...userScripts, ...desiredScripts];
-
         if (!hasDiff) {
             return { changed: false, displayChanged: false };
         }
+
+        extSettings.regex = mergedList;
 
         const activeLabels =
             desiredScripts.length > 0
@@ -563,22 +604,10 @@ export class HostRegexService {
                 : '全部停用';
         logger.debug(`[HostRegexService] 已同步酒馆全局正则 (${activeLabels})`);
 
-        try {
-            hostContext.saveSettingsDebounced?.();
-        } catch (err) {
-            logger.warn('[HostRegexService] 调用宿主 saveSettingsDebounced 异常:', err);
-        }
+        saveHostSettingsDebounced();
 
-        if (
-            displayChanged &&
-            options?.reloadChatOnDisplayChange &&
-            typeof hostContext.reloadCurrentChat === 'function'
-        ) {
-            try {
-                void hostContext.reloadCurrentChat();
-            } catch (err) {
-                logger.warn('[HostRegexService] 调用宿主 reloadCurrentChat 异常:', err);
-            }
+        if (displayChanged && options?.reloadChatOnDisplayChange) {
+            reloadHostCurrentChat();
         }
 
         return { changed: true, displayChanged };

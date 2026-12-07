@@ -52,12 +52,6 @@ export function getHostActiveChatId(): string | undefined {
     return ctx?.chatId;
 }
 
-/** 获取当前宿主聊天消息总条数；无会话或非宿主环境返回 0 */
-export function getHostChatLength(): number {
-    const chat = getHostContext()?.chat;
-    return Array.isArray(chat) ? chat.length : 0;
-}
-
 export interface HostChatMessageSliceItem {
     readonly index: number;
     readonly message: ChatMessage;
@@ -163,22 +157,42 @@ export function getHostChatMetadata(): Record<string, unknown> | undefined {
     return ctx.chatMetadata;
 }
 
-/** 触发宿主防抖保存当前会话元数据 (`saveMetadataDebounced` 优先，其次 `saveMetadata`) */
+/** 触发宿主防抖保存当前会话元数据 (`saveMetadataDebounced`) */
 export function saveHostChatMetadata(): void {
     const ctx = getHostContext();
-    if (!ctx) {
+    if (!ctx || typeof ctx.saveMetadataDebounced !== 'function') {
         return;
     }
     try {
-        if (typeof ctx.saveMetadataDebounced === 'function') {
-            ctx.saveMetadataDebounced();
-            return;
-        }
-        if (typeof ctx.saveMetadata === 'function') {
-            void ctx.saveMetadata();
-        }
+        ctx.saveMetadataDebounced();
     } catch (err) {
         logger.warn('[HostContext] 保存宿主会话元数据异常:', err);
+    }
+}
+
+/** 触发宿主防抖保存全局扩展配置 (`saveSettingsDebounced`) */
+export function saveHostSettingsDebounced(): void {
+    const ctx = getHostContext();
+    if (!ctx || typeof ctx.saveSettingsDebounced !== 'function') {
+        return;
+    }
+    try {
+        ctx.saveSettingsDebounced();
+    } catch (err) {
+        logger.warn('[HostContext] 调用宿主 saveSettingsDebounced 异常:', err);
+    }
+}
+
+/** 触发宿主重载当前会话 (`reloadCurrentChat`) */
+export function reloadHostCurrentChat(): void {
+    const ctx = getHostContext();
+    if (!ctx || typeof ctx.reloadCurrentChat !== 'function') {
+        return;
+    }
+    try {
+        void ctx.reloadCurrentChat();
+    } catch (err) {
+        logger.warn('[HostContext] 调用宿主 reloadCurrentChat 异常:', err);
     }
 }
 

@@ -697,13 +697,12 @@ export class FloorSlotRenderer {
                 record: currentRecord,
                 metadata: currentRecord?.metadata,
                 imageUrl: slotState.displayUrl,
-                onPreview: (url) => {
+                onPreview: () => {
                     void this.openSlotLightbox(
                         slotState,
                         messageId,
                         instructionIndex,
-                        isImageActionPanelEnabled,
-                        url
+                        isImageActionPanelEnabled
                     );
                 },
                 onEdit: isImageActionPanelEnabled
@@ -832,10 +831,9 @@ export class FloorSlotRenderer {
         slotState: FloorSlotState,
         messageId: number,
         instructionIndex: number,
-        isImageActionPanelEnabled: boolean,
-        currentOverrideUrl?: string
+        isImageActionPanelEnabled: boolean
     ): Promise<void> {
-        const currentUrl = currentOverrideUrl || slotState.displayUrl;
+        let currentUrl = slotState.displayUrl;
         const currentImageId = slotState.imageId;
         const slotEntry = sessionLifecycle.getSlotEntry(slotState.target);
         const historyIds = Array.isArray(slotEntry?.history) ? slotEntry.history : [];
@@ -926,6 +924,20 @@ export class FloorSlotRenderer {
                   return undefined;
               })
             : undefined;
+        if (!currentUrl && currentImageId) {
+            currentUrl = urlPool.getUrl(currentImageId) || '';
+            if (!currentUrl) {
+                const currentBlob = await imageStorage.getImageBlob(currentImageId).catch((err) => {
+                    logger.debug(`[SlotRenderer] 读取当前图像 Blob 失败 (${currentImageId}):`, err);
+                    return undefined;
+                });
+                if (currentBlob && currentBlob.size > 0) {
+                    currentUrl = urlPool.createUrl(currentImageId, currentBlob);
+                } else if (currentRecord?.remotePath) {
+                    currentUrl = currentRecord.remotePath;
+                }
+            }
+        }
         items.push({
             url: currentUrl,
             imageId: currentImageId,

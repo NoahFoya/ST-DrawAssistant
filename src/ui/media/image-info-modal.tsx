@@ -23,7 +23,7 @@ import { overlayStack } from '../framework/overlay-stack';
 import { Toast } from '../feedback/toast';
 import { providerRegistry } from '../../provider/registry';
 import { imageStorage } from '../../store/image-storage';
-import { urlPool } from '../../store/url-pool';
+import { UrlPool } from '../../store/url-pool';
 import { copyTextToClipboard, downloadImageAsset } from '../../util/browser-io';
 import { dataUrlToBlob } from '../../util/http-client';
 import { ICONS } from '../components/icons';
@@ -400,10 +400,11 @@ function buildParamSections(
 
 function ImageInfoModalView(props: {
     options: ImageInfoModalOpenOptions;
+    fallbackUrlPool: UrlPool;
     onCloseModal: () => void;
     isStillOpen: () => boolean;
 }): VNode {
-    const { options, onCloseModal, isStillOpen } = props;
+    const { options, fallbackUrlPool, onCloseModal, isStillOpen } = props;
     const shellControllerRef = useRef<ModalShellController | null>(null);
     const metadata = (options.metadata || options.record?.metadata || {}) as Record<string, unknown>;
     const record = options.record;
@@ -488,7 +489,7 @@ function ImageInfoModalView(props: {
         }
         fallbackTriedRef.current = true;
         try {
-            const pooledUrl = urlPool.getUrl(imageId);
+            const pooledUrl = fallbackUrlPool.getUrl(imageId);
             if (pooledUrl && pooledUrl !== activeImageUrl) {
                 setActiveImageUrl(pooledUrl);
                 return;
@@ -497,12 +498,12 @@ function ImageInfoModalView(props: {
             if (!mountedRef.current || !isStillOpen() || !blob || blob.size === 0) {
                 return;
             }
-            const fallbackUrl = urlPool.createUrl(imageId, blob);
+            const fallbackUrl = fallbackUrlPool.createUrl(imageId, blob);
             setActiveImageUrl(fallbackUrl);
         } catch (err) {
             logger.warn(`[ImageInfoModal] 本地 Blob 回退载入失败 (imageId: ${imageId})`, err);
         }
-    }, [activeImageUrl, imageId, isStillOpen]);
+    }, [activeImageUrl, fallbackUrlPool, imageId, isStillOpen]);
 
     const sections = useMemo(() => buildParamSections(metadata, record), [metadata, record]);
 
@@ -636,8 +637,14 @@ function ImageInfoModalView(props: {
                             if (!activeImageUrl) return;
                             if (options.onPreview) {
                                 const previewCallback = options.onPreview;
+                                const isPrivateFallbackUrl = Boolean(
+                                    imageId && fallbackUrlPool.getUrl(imageId) === activeImageUrl
+                                );
+                                const safePreviewUrl = isPrivateFallbackUrl
+                                    ? initialImageUrl
+                                    : activeImageUrl;
                                 shellControllerRef.current?.forceClose();
-                                previewCallback(activeImageUrl);
+                                previewCallback(safePreviewUrl);
                                 return;
                             }
                             window.open(activeImageUrl, '_blank');
@@ -743,6 +750,7 @@ export class ImageInfoModal implements Disposable {
     private isOpenState = false;
     private openGeneration = 0;
     private portalHandle: ModalPortalHandle | null = null;
+    private readonly fallbackUrlPool = new UrlPool();
 
     /**
      * 打开并呈现图像元数据检视弹窗。
@@ -751,6 +759,7 @@ export class ImageInfoModal implements Disposable {
      */
     public open(options: ImageInfoModalOpenOptions = {}): void {
         if (typeof document === 'undefined' || !document.body) {
+            this.close();
             this.isOpenState = true;
             return;
         }
@@ -762,6 +771,7 @@ export class ImageInfoModal implements Disposable {
         this.portalHandle = mountModalPortal(() => (
             <ImageInfoModalView
                 options={options}
+                fallbackUrlPool={this.fallbackUrlPool}
                 onCloseModal={() => this.close()}
                 isStillOpen={() => this.isOpenState && this.openGeneration === capturedGen}
             />
@@ -776,6 +786,7 @@ export class ImageInfoModal implements Disposable {
         this.openGeneration += 1;
         this.portalHandle?.dispose();
         this.portalHandle = null;
+        this.fallbackUrlPool.revokeAll();
         overlayStack.remove('image-info-modal');
     }
 

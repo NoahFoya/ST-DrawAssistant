@@ -27,15 +27,6 @@ export interface HostContextLike {
     characters?: Array<{ name?: string }>;
     groupId?: string;
     groups?: Array<{ id?: string; name?: string }>;
-    eventSource?: {
-        on(event: string, handler: (...args: unknown[]) => void): void;
-        off?(event: string, handler: (...args: unknown[]) => void): void;
-        removeListener?(event: string, handler: (...args: unknown[]) => void): void;
-        emit?(event: string, ...args: unknown[]): void;
-    };
-    eventTypes?: {
-        CHAT_CHANGED?: string;
-    };
     saveChat?(): Promise<void> | void;
 }
 
@@ -55,11 +46,9 @@ export class SessionLifecycleManager implements Disposable {
     private readonly _urlPool: UrlPool;
     private readonly _getContext: () => HostContextLike | undefined;
     private readonly _settingsStore: SettingsStore;
-    private readonly _cleanups: Array<() => void> = [];
     private _cancelTasksByChat?: (chatId: string, reason?: string) => void;
     private _validateImageExists?: (imageId: string) => Promise<boolean>;
 
-    private _isBound = false;
     private _lastChatId?: string;
 
     public constructor(options: SessionLifecycleOptions = {}) {
@@ -87,59 +76,48 @@ export class SessionLifecycleManager implements Disposable {
     }
 
     /**
-     * 绑定宿主会话切换等全局事件。
+     * 从当前宿主上下文同步初始活跃会话标识。
      */
-    public bindHostEvents(): void {
-        if (this._isBound) {
-            return;
-        }
-
+    public syncInitialChat(): void {
         const context = this._getContext();
-        if (!context?.eventSource || !context.eventTypes) {
-            logger.warn('宿主上下文或事件总线未就绪，推迟绑定会话生命周期事件');
+        if (!context) {
+            return;
+        }
+        this._lastChatId = context.chatId;
+    }
+
+    /**
+     * 处理宿主会话切换：同会话重复通知直接跳过；跨会话切换时按配置取消旧会话未决任务并释放 URL 池。
+     */
+    public handleChatChanged(newChatId?: string): void {
+        const oldChatId = this._lastChatId;
+        const resolvedNewChatId =
+            typeof newChatId === 'string' && newChatId.trim().length > 0 ? newChatId : undefined;
+        const targetChatId = resolvedNewChatId ?? this._getContext()?.chatId;
+        if (oldChatId && targetChatId && oldChatId === targetChatId) {
             return;
         }
 
-        this._lastChatId = context.chatId;
-        const chatChangedEvent = context.eventTypes.CHAT_CHANGED ?? 'chat_id_changed';
+        logger.info(`检测到宿主会话变更 (${oldChatId ?? 'none'} -> ${targetChatId ?? 'none'})`);
+        this._lastChatId = targetChatId;
 
-        const onChatChanged = (...args: unknown[]) => {
-            const oldChatId = this._lastChatId;
-            const newChatId = typeof args[0] === 'string' ? args[0] : undefined;
-            const targetChatId = newChatId ?? this._getContext()?.chatId;
-            if (oldChatId && targetChatId && oldChatId === targetChatId) {
-                return;
+        const shouldCancel = this._settingsStore.get('cancelOnChatChange') ?? true;
+        if (shouldCancel && oldChatId && typeof this._cancelTasksByChat === 'function') {
+            try {
+                this._cancelTasksByChat(oldChatId, '宿主会话已切换');
+            } catch (err) {
+                logger.warn(`会话切换中止未决任务异常 [${oldChatId}]:`, err);
             }
+        }
 
-            logger.info(`检测到宿主会话变更 (${oldChatId ?? 'none'} -> ${targetChatId ?? 'none'})`);
-            this._lastChatId = targetChatId;
+        this._urlPool.revokeAll();
+    }
 
-            // 1. 默认开启切出会话取消未决任务 (cancelOnChatChange = true)；仅当用户主动关闭该开关时允许后台继续出图并仅存本地图库
-            const shouldCancel = this._settingsStore.get('cancelOnChatChange') ?? true;
-            if (shouldCancel && oldChatId && typeof this._cancelTasksByChat === 'function') {
-                try {
-                    this._cancelTasksByChat(oldChatId, '宿主会话已切换');
-                } catch (err) {
-                    logger.warn(`会话切换中止未决任务异常 [${oldChatId}]:`, err);
-                }
-            }
-
-            // 2. 释放脱离视图的临时楼层图片引用，避免内存泄漏
-            this._urlPool.revokeAll();
-        };
-
-        context.eventSource.on(chatChangedEvent, onChatChanged);
-
-        this._cleanups.push(() => {
-            if (typeof context.eventSource?.off === 'function') {
-                context.eventSource.off(chatChangedEvent, onChatChanged);
-            } else if (typeof context.eventSource?.removeListener === 'function') {
-                context.eventSource.removeListener(chatChangedEvent, onChatChanged);
-            }
-        });
-
-        this._isBound = true;
-        logger.info('已成功绑定宿主会话生命周期监听器');
+    /**
+     * 处理宿主会话加载完成通知，复用跨会话切换校验与清理逻辑。
+     */
+    public handleChatLoaded(loadedChatId?: string): void {
+        this.handleChatChanged(loadedChatId);
     }
 
     /**
@@ -421,17 +399,22 @@ export class SessionLifecycleManager implements Disposable {
         }
 
         const latestContext = this._getContext();
-        const latestMessage = latestContext?.chat?.[target.messageId];
-        if (
-            !latestContext?.chatId ||
-            latestContext.chatId !== target.chatId ||
-            latestMessage !== targetMessageObj
-        ) {
+        const latestChat = latestContext?.chat;
+        if (!latestContext?.chatId || latestContext.chatId !== target.chatId || !Array.isArray(latestChat)) {
             logger.warn(
-                `写入消息楼层跳过：目标会话或楼层消息已变更/删除 (#${target.messageId})，图像仍保留于图库`
+                `写入消息楼层跳过：目标会话已变更 (#${target.messageId})，图像仍保留于图库`
             );
             return false;
         }
+
+        const latestMessageId = latestChat.indexOf(targetMessageObj);
+        if (latestMessageId < 0) {
+            logger.warn(
+                `写入消息楼层跳过：目标楼层消息已删除 (#${target.messageId})，图像仍保留于图库`
+            );
+            return false;
+        }
+        const latestMessage = latestChat[latestMessageId];
 
         const latestText = resolveMessageText(latestMessage);
         let matchedLatestCommand:
@@ -442,7 +425,7 @@ export class SessionLifecycleManager implements Disposable {
             matchedLatestCommand = latestCommands[target.instructionIndex];
             if (latestCommands.length === 0 || target.instructionIndex >= latestCommands.length) {
                 logger.warn(
-                    `写入消息楼层跳过：转存等待期间目标消息指令结构已变更 (#${target.messageId})，图像仍保留于图库`
+                    `写入消息楼层跳过：转存等待期间目标消息指令结构已变更 (#${latestMessageId})，图像仍保留于图库`
                 );
                 return false;
             }
@@ -452,7 +435,7 @@ export class SessionLifecycleManager implements Disposable {
                 computeDrawingCommandHash(matchedLatestCommand.promptText) !== baseEntry.commandHash
             ) {
                 logger.warn(
-                    `写入消息楼层跳过：转存等待期间目标插槽指令正文已变更 (#${target.messageId}, 序号 ${target.instructionIndex})，图像仍保留于图库`
+                    `写入消息楼层跳过：转存等待期间目标插槽指令正文已变更 (#${latestMessageId}, 序号 ${target.instructionIndex})，图像仍保留于图库`
                 );
                 return false;
             }
@@ -467,7 +450,7 @@ export class SessionLifecycleManager implements Disposable {
             (swipeId >= 0 && swipeId < latestMessage.swipe_info!.length);
         if (!hasTargetSwipe) {
             logger.warn(
-                `写入消息楼层跳过：目标分支 (#${target.messageId}, 分支 ${swipeId}) 已不存在，图像仍保留于图库`
+                `写入消息楼层跳过：目标分支 (#${latestMessageId}, 分支 ${swipeId}) 已不存在，图像仍保留于图库`
             );
             return false;
         }
@@ -494,11 +477,11 @@ export class SessionLifecycleManager implements Disposable {
             try {
                 await saveChatFn.call(latestContext);
                 logger.info(
-                    `已成功回写楼层消息 (#${target.messageId}, 分支 ${swipeId}, 序号 ${target.instructionIndex})`
+                    `已成功回写楼层消息 (#${latestMessageId}, 分支 ${swipeId}, 序号 ${target.instructionIndex})`
                 );
                 return true;
             } catch (err) {
-                logger.error(`保存宿主会话记录失败 (#${target.messageId})`, err);
+                logger.error(`保存宿主会话记录失败 (#${latestMessageId})`, err);
                 return false;
             }
         }
@@ -806,19 +789,32 @@ export class SessionLifecycleManager implements Disposable {
             return false;
         }
 
+        const targetMessageObj = context.chat[target.messageId];
+        if (!targetMessageObj) {
+            return false;
+        }
+
         const charName = this.getCurrentCharacterName(context);
         const syncResult = await serverStorageService.syncSlotServerImage(slot, charName);
         if (!syncResult.hasChanges || !syncResult.imageUrl) {
             return false;
         }
 
-        // 转存结束后二次核对会话与目标记录归属，防止异步期间该记录已被重新生成为其他 imageId
+        // 转存结束后二次核对会话与目标消息对象身份（兼容异步期间前序楼层删除引起的下标前移）
         const latestContext = this._getContext();
-        const latestMessage = latestContext?.chat?.[target.messageId];
-        if (!latestContext?.chatId || latestContext.chatId !== target.chatId || !latestMessage) {
+        const latestChat = latestContext?.chat;
+        if (!latestContext?.chatId || latestContext.chatId !== target.chatId || !Array.isArray(latestChat)) {
             return false;
         }
-        const latestSlot = this.getSlotEntry(target);
+        const latestMessageId = latestChat.indexOf(targetMessageObj);
+        if (latestMessageId < 0) {
+            return false;
+        }
+        const latestMessage = latestChat[latestMessageId];
+        const latestSlot = this.getSlotEntry({
+            ...target,
+            messageId: latestMessageId,
+        });
         if (!latestSlot || latestSlot.imageId !== slot.imageId || latestSlot.imageUrl) {
             return false;
         }
@@ -835,7 +831,7 @@ export class SessionLifecycleManager implements Disposable {
                 await saveChatFn.call(latestContext);
                 return true;
             } catch (err) {
-                logger.error(`补存服务端路径后保存会话失败 (#${target.messageId})`, err);
+                logger.error(`补存服务端路径后保存会话失败 (#${latestMessageId})`, err);
                 return false;
             }
         }
@@ -843,27 +839,11 @@ export class SessionLifecycleManager implements Disposable {
     }
 
     /**
-     * 释放生命周期资源，解绑宿主监听器。
+     * 清理会话生命周期缓存状态并释放对象 URL 池。
      */
     public dispose(): void {
-        this.unbindHostEvents();
-    }
-
-    /**
-     * 解绑所有宿主监听器并重置状态。
-     */
-    public unbindHostEvents(): void {
-        for (const cleanup of this._cleanups) {
-            try {
-                cleanup();
-            } catch (err) {
-                logger.warn('解绑宿主监听器发生异常:', err);
-            }
-        }
-        this._cleanups.length = 0;
-        this._isBound = false;
         this._lastChatId = undefined;
-        logger.info('已解绑全部宿主会话生命周期监听器');
+        this._urlPool.revokeAll();
     }
 
     private getCurrentCharacterName(context?: HostContextLike): string | undefined {

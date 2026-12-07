@@ -108,6 +108,7 @@ export class GenerationOrchestrator {
     private _activeCount = 0;
     private _isProcessingQueue = false;
     private _isDisposed = false;
+    private _lifecycleEpoch = 0;
 
     public static readonly MAX_TASK_HISTORY = 150;
 
@@ -716,19 +717,27 @@ export class GenerationOrchestrator {
      * @param taskId 待执行任务标识符
      */
     private async executeTask(taskId: string): Promise<void> {
+        const capturedEpoch = this._lifecycleEpoch;
+        const isEpochStale = (): boolean =>
+            this._isDisposed || this._lifecycleEpoch !== capturedEpoch;
+
         const task = this._tasks.get(taskId);
         if (!task) {
-            this._activeCount = Math.max(0, this._activeCount - 1);
-            this.processQueue();
+            if (!isEpochStale()) {
+                this._activeCount = Math.max(0, this._activeCount - 1);
+                this.processQueue();
+            }
             return;
         }
 
         // 1. 使用任务入队时分配的唯一主键 imageId
         const imageId = task.imageId;
         if (!imageId) {
-            this.finalizeFailure(taskId, '生图任务缺少有效的图像标识符');
-            this._activeCount = Math.max(0, this._activeCount - 1);
-            this.processQueue();
+            if (!isEpochStale()) {
+                this.finalizeFailure(taskId, '生图任务缺少有效的图像标识符');
+                this._activeCount = Math.max(0, this._activeCount - 1);
+                this.processQueue();
+            }
             return;
         }
 
@@ -739,10 +748,16 @@ export class GenerationOrchestrator {
         // 3. 将任务状态更新为 generating
         this.transitionTaskStatus(taskId, 'generating', { imageId });
 
+        if (isEpochStale()) {
+            return;
+        }
+
         if (controller.signal.aborted || this.isTaskCancelled(taskId)) {
             this._controllers.delete(taskId);
-            this._activeCount = Math.max(0, this._activeCount - 1);
-            this.processQueue();
+            if (!isEpochStale()) {
+                this._activeCount = Math.max(0, this._activeCount - 1);
+                this.processQueue();
+            }
             return;
         }
 
@@ -759,8 +774,9 @@ export class GenerationOrchestrator {
         };
 
         const checkAbortedOrTimedOut = async (savedId?: string): Promise<boolean> => {
+            const stale = isEpochStale();
             const cancelled = this.isTaskCancelled(taskId);
-            if (!controller.signal.aborted && !cancelled && !isTimedOut) {
+            if (!stale && !controller.signal.aborted && !cancelled && !isTimedOut) {
                 return false;
             }
             if (savedId) {
@@ -768,12 +784,15 @@ export class GenerationOrchestrator {
                     logger.warn(`清理已取消/超时任务的未关联图像记录失败 [${savedId}]:`, delErr);
                 });
             }
+            if (stale) {
+                return true;
+            }
             if (cancelled) {
                 logger.info(`已取消任务退出，已丢弃未保存结果: ${taskId}`);
             } else if (isTimedOut) {
                 const timeoutSec = Math.round(timeoutMs / 1000);
                 this.finalizeFailure(taskId, `生图服务响应超时 (${timeoutSec}s)`);
-            } else if (!this._isDisposed) {
+            } else {
                 this.finalizeFailure(taskId, '生图任务已中止');
             }
             return true;
@@ -787,6 +806,9 @@ export class GenerationOrchestrator {
                     : DEFAULT_TASK_TIMEOUT_MS;
 
             timeoutTimer = setTimeout(() => {
+                if (isEpochStale()) {
+                    return;
+                }
                 isTimedOut = true;
                 logger.warn(`任务执行超时 (${Math.round(timeoutMs / 1000)}s): ${taskId}`);
                 controller.abort();
@@ -795,7 +817,7 @@ export class GenerationOrchestrator {
 
             // 4-6. 调度对应 Provider 执行生图请求
             const generated = await this.runProviderGeneration(task, taskId, controller.signal);
-            if (!generated || (await checkAbortedOrTimedOut())) {
+            if (isEpochStale() || !generated || (await checkAbortedOrTimedOut())) {
                 return;
             }
 
@@ -806,7 +828,7 @@ export class GenerationOrchestrator {
                 generated.result,
                 checkAbortedOrTimedOut
             );
-            if (!processed) {
+            if (isEpochStale() || !processed) {
                 return;
             }
 
@@ -819,9 +841,10 @@ export class GenerationOrchestrator {
                 processed.finalizedMetadata,
                 controller.signal,
                 clearTaskTimer,
-                checkAbortedOrTimedOut
+                checkAbortedOrTimedOut,
+                isEpochStale
             );
-            if (!persisted) {
+            if (isEpochStale() || !persisted) {
                 return;
             }
 
@@ -832,21 +855,33 @@ export class GenerationOrchestrator {
                 imageId,
                 processed.finalizedMetadata,
                 persisted.isGalleryDestination,
-                persisted.shouldEmitReady
+                persisted.shouldEmitReady,
+                isEpochStale
             );
         } catch (err: unknown) {
-            this.handleTaskExecutionError(taskId, err, controller, isTimedOut, timeoutMs);
+            this.handleTaskExecutionError(
+                taskId,
+                err,
+                controller,
+                isTimedOut,
+                timeoutMs,
+                isEpochStale
+            );
         } finally {
             clearTaskTimer();
-            this._controllers.delete(taskId);
+            if (!isEpochStale()) {
+                this._controllers.delete(taskId);
+            }
 
             // 统一清空底图与蒙版引用（含 Blob 与 Base64 字符串），防止内存占用滞留
             task.sourceImage = undefined;
             task.maskImage = undefined;
 
-            // 计数递减并调度后续任务
-            this._activeCount = Math.max(0, this._activeCount - 1);
-            this.processQueue();
+            // 仅在同生命周期纪元内递减活跃计数并调度后续队列
+            if (!isEpochStale()) {
+                this._activeCount = Math.max(0, this._activeCount - 1);
+                this.processQueue();
+            }
         }
     }
 
@@ -948,8 +983,12 @@ export class GenerationOrchestrator {
         finalizedMetadata: ImageGenerationMetadata,
         signal: AbortSignal,
         clearTaskTimer: () => void,
-        checkAbortedOrTimedOut: (savedId?: string) => Promise<boolean>
+        checkAbortedOrTimedOut: (savedId?: string) => Promise<boolean>,
+        isEpochStale: () => boolean
     ): Promise<{ isGalleryDestination: boolean; shouldEmitReady: boolean } | null> {
+        if (isEpochStale()) {
+            return null;
+        }
         const record: StoredImageRecord = {
             imageId,
             taskId: task.taskId,
@@ -994,7 +1033,10 @@ export class GenerationOrchestrator {
                 }
 
                 // 仅在尚未实际写入宿主楼层时才回滚已入库图像并中断收尾，避免楼层引用指向已删除资产
-                if (!wroteSlot && (await checkAbortedOrTimedOut(imageId))) {
+                if (isEpochStale() || (!wroteSlot && (await checkAbortedOrTimedOut(imageId)))) {
+                    if (!wroteSlot && isEpochStale()) {
+                        await checkAbortedOrTimedOut(imageId);
+                    }
                     return null;
                 }
             }
@@ -1010,11 +1052,18 @@ export class GenerationOrchestrator {
         imageId: string,
         finalizedMetadata: ImageGenerationMetadata,
         isGalleryDestination: boolean,
-        shouldEmitReady: boolean
+        shouldEmitReady: boolean,
+        isEpochStale: () => boolean
     ): void {
+        if (isEpochStale()) {
+            return;
+        }
         task.generationMetadata = finalizedMetadata;
         this.transitionTaskStatus(taskId, 'completed', { imageId });
 
+        if (isEpochStale()) {
+            return;
+        }
         if (shouldEmitReady) {
             this._eventBus.emit('image:ready', {
                 imageId,
@@ -1038,8 +1087,12 @@ export class GenerationOrchestrator {
         err: unknown,
         controller: AbortController,
         isTimedOut: boolean,
-        timeoutMs: number
+        timeoutMs: number,
+        isEpochStale: () => boolean
     ): void {
+        if (isEpochStale()) {
+            return;
+        }
         if (this.isTaskCancelled(taskId)) {
             logger.info(`已取消任务异常退出: ${taskId}`);
             return;
@@ -1060,7 +1113,7 @@ export class GenerationOrchestrator {
         }
 
         if (controller.signal.aborted) {
-            if (!this._isDisposed) {
+            if (!isEpochStale()) {
                 this.finalizeFailure(taskId, '生图任务已中止', err);
             }
             return;
@@ -1136,6 +1189,7 @@ export class GenerationOrchestrator {
      */
     public restore(): void {
         this._isDisposed = false;
+        this._lifecycleEpoch += 1;
     }
 
     /**
@@ -1147,6 +1201,7 @@ export class GenerationOrchestrator {
         }
 
         this._isDisposed = true;
+        this._lifecycleEpoch += 1;
         this._queue.length = 0;
         this._activeCount = 0;
 

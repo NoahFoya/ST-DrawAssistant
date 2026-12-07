@@ -30,12 +30,11 @@ export interface HostEventCallbacks {
     }): void;
     onMessageEdited?(payload: { readonly messageId: number; readonly source: 'edited' | 'updated' }): void;
     onMessageDeleted?(payload: {
-        readonly deletedIndex?: number;
         readonly remainingCount?: number;
         readonly rawData: unknown;
     }): void;
-    onChatChanged?(): void;
-    onChatLoaded?(): void;
+    onChatChanged?(payload?: { readonly chatId?: string }): void;
+    onChatLoaded?(payload?: { readonly chatId?: string }): void;
     onMoreMessagesLoaded?(): void;
     onAppReady?(): void;
 }
@@ -214,26 +213,31 @@ export class HostEventBridge implements Disposable {
         const msgDeletedEvent = eventTypes.MESSAGE_DELETED || 'message_deleted';
         listen(msgDeletedEvent, (data: unknown) => {
             this.clearPendingEditFallbackTimers();
-            const deletedIndex =
-                data && typeof data === 'object' ? extractHostMessageId(data) : undefined;
             const remainingCount = parseHostIndex(data);
             callbacks.onMessageDeleted?.({
-                deletedIndex,
                 remainingCount,
                 rawData: data,
             });
         });
 
         const chatChangedEvent = eventTypes.CHAT_CHANGED || 'chat_id_changed';
-        listen(chatChangedEvent, () => {
+        listen(chatChangedEvent, (rawChatId?: unknown) => {
             this.clearPendingEditFallbackTimers();
-            callbacks.onChatChanged?.();
+            const chatId =
+                typeof rawChatId === 'string' && rawChatId.trim().length > 0
+                    ? rawChatId
+                    : undefined;
+            callbacks.onChatChanged?.({ chatId });
         });
 
         const chatLoadedEvent = eventTypes.CHAT_LOADED || 'chatLoaded';
-        listen(chatLoadedEvent, () => {
+        listen(chatLoadedEvent, (rawChatId?: unknown) => {
             this.clearPendingEditFallbackTimers();
-            callbacks.onChatLoaded?.();
+            const chatId =
+                typeof rawChatId === 'string' && rawChatId.trim().length > 0
+                    ? rawChatId
+                    : undefined;
+            callbacks.onChatLoaded?.({ chatId });
         });
 
         const moreLoadedEvent = eventTypes.MORE_MESSAGES_LOADED || 'more_messages_loaded';

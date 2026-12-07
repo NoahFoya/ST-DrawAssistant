@@ -12,7 +12,7 @@
 import type { DrawingSlotEntry } from '@types';
 import { settingsStore } from '../store/settings-store';
 import { imageStorage } from '../store/image-storage';
-import { blobToBase64 } from '../util/http-client';
+import { blobToBase64, httpClient, HttpError } from '../util/http-client';
 import { logger } from '../util/logger';
 import { getHostContext } from '../host';
 
@@ -64,17 +64,13 @@ export class ServerStorageService {
             return null;
         }
 
-        const timeoutController = new AbortController();
-        const onExternalAbort = () => timeoutController.abort();
-        signal?.addEventListener('abort', onExternalAbort, { once: true });
-        const timeoutTimer = setTimeout(() => {
-            timeoutController.abort();
-        }, SERVER_UPLOAD_TIMEOUT_MS);
-
         try {
             const hostContext = this._getContext();
+            const customHeaders = hostContext?.getRequestHeaders
+                ? hostContext.getRequestHeaders()
+                : {};
             const headers: Record<string, string> = {
-                ...(hostContext?.getRequestHeaders ? hostContext.getRequestHeaders() : {}),
+                ...customHeaders,
                 'Content-Type': 'application/json',
             };
 
@@ -86,13 +82,15 @@ export class ServerStorageService {
                   : 'png';
 
             const rawBase64 = await blobToBase64(blob, false);
-            if (signal?.aborted || timeoutController.signal.aborted) {
+            if (signal?.aborted) {
                 return null;
             }
-            const response = await fetch('/api/images/upload', {
+            const response = await httpClient.fetchHost('/api/images/upload', {
                 method: 'POST',
                 headers,
-                signal: timeoutController.signal,
+                timeoutMs: SERVER_UPLOAD_TIMEOUT_MS,
+                retries: 0,
+                signal,
                 body: JSON.stringify({
                     image: rawBase64,
                     filename,
@@ -101,29 +99,28 @@ export class ServerStorageService {
                 }),
             });
 
-            if (response.ok) {
-                const data = await response.json();
-                if (data?.path) {
-                    const normalized = String(data.path).startsWith('/') ? data.path : `/${data.path}`;
-                    return normalized;
-                }
+            const data = await response.json();
+            if (data?.path) {
+                const normalized = String(data.path).startsWith('/') ? data.path : `/${data.path}`;
+                return normalized;
             }
 
-            logger.warn(`上传图片至 SillyTavern 宿主服务端响应状态异常: ${response.status}`);
+            logger.warn(`上传图片至 SillyTavern 宿主服务端响应缺少路径字段: ${response.status}`);
             return null;
         } catch (err) {
             if (signal?.aborted) {
                 return null;
             }
-            if (timeoutController.signal.aborted) {
+            if (err instanceof DOMException && err.name === 'TimeoutError') {
                 logger.warn(`上传图片至 SillyTavern 宿主服务端超时 (${Math.round(SERVER_UPLOAD_TIMEOUT_MS / 1000)}s)`);
+                return null;
+            }
+            if (err instanceof HttpError) {
+                logger.warn(`上传图片至 SillyTavern 宿主服务端响应状态异常: ${err.status}`);
                 return null;
             }
             logger.warn('上传图片至 SillyTavern 宿主服务端发生网络或解析异常:', err);
             return null;
-        } finally {
-            clearTimeout(timeoutTimer);
-            signal?.removeEventListener('abort', onExternalAbort);
         }
     }
 

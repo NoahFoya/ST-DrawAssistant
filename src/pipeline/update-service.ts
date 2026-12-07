@@ -34,12 +34,11 @@ import {
     postHostExtensionUpdate,
     postHostExtensionVersion,
     type HostExtensionTarget,
-    type HostExtensionUpdateResponse,
-    type HostExtensionVersionResponse,
 } from '../host';
 import { browserStorage } from '../util/storage-port';
 import { settingsStore, type SettingsStore } from '../store/settings-store';
 import { eventBus } from '../util/event-bus';
+import { httpClient, HttpError } from '../util/http-client';
 import { logger } from '../util/logger';
 import defaultChangelog from '../../config/changelog.json';
 
@@ -192,47 +191,15 @@ export class UpdateService {
         return this._rateLimitedUntil > Date.now();
     }
 
-    /** 构造带超时与外部 Signal 联动的中止控制器 */
-    private createTimeoutSignal(
-        timeoutMs: number,
-        externalSignal?: AbortSignal
-    ): { signal: AbortSignal; cleanup: () => void; wasTimeout: () => boolean } {
-        const controller = new AbortController();
-        let timedOut = false;
-        const timer = setTimeout(() => {
-            timedOut = true;
-            controller.abort();
-        }, timeoutMs);
-
-        const onExternalAbort = () => controller.abort();
-        if (externalSignal) {
-            if (externalSignal.aborted) {
-                controller.abort();
-            } else {
-                externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-            }
-        }
-
-        return {
-            signal: controller.signal,
-            wasTimeout: () => timedOut,
-            cleanup: () => {
-                clearTimeout(timer);
-                externalSignal?.removeEventListener('abort', onExternalAbort);
-            },
-        };
-    }
-
     /** 从 SillyTavern 宿主发现实际扩展名称与安装作用域 (`local` / `global`) */
     private async resolveHostExtensionTargets(
         externalSignal?: AbortSignal
     ): Promise<HostExtensionTarget[]> {
-        const { signal, cleanup } = this.createTimeoutSignal(HOST_DISCOVER_TIMEOUT_MS, externalSignal);
-        try {
-            return await discoverHostExtensionTargets(this._cachedHostTarget, signal);
-        } finally {
-            cleanup();
-        }
+        return await discoverHostExtensionTargets(
+            this._cachedHostTarget,
+            externalSignal,
+            HOST_DISCOVER_TIMEOUT_MS
+        );
     }
 
     /** 通过宿主 `/api/extensions/version` 校验本地 Git 仓库真实提交状态 */
@@ -242,30 +209,18 @@ export class UpdateService {
         currentSha: string | null;
         repoSlug: string;
     } | null> {
+        const hadCachedTarget = Boolean(this._cachedHostTarget);
         const targets = await this.resolveHostExtensionTargets(externalSignal);
 
         for (const target of targets) {
             if (externalSignal?.aborted) {
                 throw new DOMException('Aborted', 'AbortError');
             }
-            const { signal, cleanup } = this.createTimeoutSignal(
-                HOST_VERSION_TIMEOUT_MS,
-                externalSignal
-            );
             try {
-                const resp = await postHostExtensionVersion(target, signal);
-
-                if (!resp.ok) {
-                    const errMsg = await extractHostApiError(resp);
-                    // 若明确提示非 Git 仓库或缺少 git 命令，无需继续尝试其余作用域
-                    if (/not a git repository|spawn git|enoent/i.test(errMsg)) {
-                        logger.info(`[UpdateService] 宿主扩展暂不支持 Git 版本比对 (${errMsg})，回退远程校验`);
-                        return null;
-                    }
-                    continue;
-                }
-
-                const data = (await resp.json()) as HostExtensionVersionResponse;
+                const data = await postHostExtensionVersion(target, {
+                    signal: externalSignal,
+                    timeoutMs: HOST_VERSION_TIMEOUT_MS,
+                });
                 if (typeof data?.isUpToDate !== 'boolean' && !data?.currentCommitHash) {
                     continue;
                 }
@@ -296,20 +251,30 @@ export class UpdateService {
                         ? err
                         : new DOMException('Aborted', 'AbortError');
                 }
+                if (err instanceof HttpError) {
+                    const errMsg = await extractHostApiError(err);
+                    // 若明确提示非 Git 仓库或缺少 git 命令，无需继续尝试其余作用域
+                    if (/not a git repository|spawn git|enoent/i.test(errMsg)) {
+                        logger.info(`[UpdateService] 宿主扩展暂不支持 Git 版本比对 (${errMsg})，回退远程校验`);
+                        return null;
+                    }
+                    continue;
+                }
                 logger.debug(`[UpdateService] 宿主 Git 版本接口查询异常 (${target}):`, err);
-            } finally {
-                cleanup();
             }
         }
 
+        if (hadCachedTarget) {
+            this._cachedHostTarget = null;
+        }
         return null;
     }
 
-    /** 根据 GitHub API 403/429 响应计算限流恢复时间戳 */
-    private recordRateLimitCooldown(resp: Response): number {
+    /** 根据 GitHub API 403/429 响应头计算限流恢复时间戳 */
+    private recordRateLimitCooldown(headers?: Headers): number {
         let resetAtMs = Date.now() + DEFAULT_RATE_LIMIT_COOLDOWN_MS;
-        const resetHeader = resp.headers.get('X-RateLimit-Reset');
-        const retryAfterHeader = resp.headers.get('Retry-After');
+        const resetHeader = headers?.get('X-RateLimit-Reset');
+        const retryAfterHeader = headers?.get('Retry-After');
 
         if (resetHeader) {
             const epochSec = Number.parseInt(resetHeader, 10);
@@ -343,21 +308,16 @@ export class UpdateService {
             return null;
         }
 
-        const { signal, cleanup } = this.createTimeoutSignal(timeoutMs, externalSignal);
         try {
-            const resp = await fetch(`${GITHUB_API_BASE}/repos/${repo}`, {
+            const resp = await httpClient.fetch(`${GITHUB_API_BASE}/repos/${repo}`, {
                 method: 'GET',
+                timeoutMs,
+                retries: 0,
+                signal: externalSignal,
                 headers: {
                     Accept: 'application/vnd.github.v3+json',
                 },
-                signal,
             });
-            if (!resp.ok) {
-                if (resp.status === 403 || resp.status === 429) {
-                    this.recordRateLimitCooldown(resp);
-                }
-                return null;
-            }
             const meta = (await resp.json()) as { default_branch?: unknown };
             const defaultBranch =
                 typeof meta?.default_branch === 'string' ? meta.default_branch.trim() : '';
@@ -371,9 +331,11 @@ export class UpdateService {
                     ? err
                     : new DOMException('Aborted', 'AbortError');
             }
+            if (err instanceof HttpError && (err.status === 403 || err.status === 429)) {
+                this.recordRateLimitCooldown(err.headers);
+                return null;
+            }
             logger.debug(`[UpdateService] 解析仓库默认分支异常 (${repo}):`, err);
-        } finally {
-            cleanup();
         }
         return null;
     }
@@ -388,25 +350,17 @@ export class UpdateService {
         if (externalSignal?.aborted) {
             throw new DOMException('Aborted', 'AbortError');
         }
-        const { signal, cleanup, wasTimeout } = this.createTimeoutSignal(timeoutMs, externalSignal);
         try {
             const url = `${GITHUB_API_BASE}/repos/${repo}/commits/${encodeURIComponent(branch)}`;
-            const resp = await fetch(url, {
+            const resp = await httpClient.fetch(url, {
                 method: 'GET',
+                timeoutMs,
+                retries: 0,
+                signal: externalSignal,
                 headers: {
                     Accept: 'application/vnd.github.v3+json',
                 },
-                signal,
             });
-
-            if (!resp.ok) {
-                if (resp.status === 403 || resp.status === 429) {
-                    const resetAt = this.recordRateLimitCooldown(resp);
-                    const resetTimeStr = new Date(resetAt).toLocaleTimeString();
-                    throw new Error(`GitHub API 请求频次超限，将在 ${resetTimeStr} 后恢复，请稍后重试`);
-                }
-                throw new Error(`远程接口响应异常: HTTP ${resp.status}`);
-            }
 
             const rawData = (await resp.json()) as unknown;
             const commitObj = (Array.isArray(rawData) ? rawData[0] : rawData) as {
@@ -424,14 +378,25 @@ export class UpdateService {
             };
         } catch (err: unknown) {
             if (externalSignal?.aborted) {
-                throw new DOMException('Aborted', 'AbortError');
+                throw err instanceof DOMException && err.name === 'AbortError'
+                    ? err
+                    : new DOMException('Aborted', 'AbortError');
             }
-            if (wasTimeout() || (err instanceof DOMException && err.name === 'AbortError')) {
+            if (err instanceof HttpError) {
+                if (err.status === 403 || err.status === 429) {
+                    const resetAt = this.recordRateLimitCooldown(err.headers);
+                    const resetTimeStr = new Date(resetAt).toLocaleTimeString();
+                    throw new Error(`GitHub API 请求频次超限，将在 ${resetTimeStr} 后恢复，请稍后重试`);
+                }
+                throw new Error(`远程接口响应异常: HTTP ${err.status}`);
+            }
+            if (
+                (err instanceof DOMException && err.name === 'TimeoutError') ||
+                (err instanceof DOMException && err.name === 'AbortError')
+            ) {
                 throw new Error(`连接超时 (${Math.round(timeoutMs / 1000)}s)`);
             }
             throw err;
-        } finally {
-            cleanup();
         }
     }
 
@@ -457,23 +422,24 @@ export class UpdateService {
             if (externalSignal?.aborted) {
                 throw new DOMException('Aborted', 'AbortError');
             }
-            const { signal, cleanup } = this.createTimeoutSignal(timeoutMs, externalSignal);
             try {
-                const resp = await fetch(url, { method: 'GET', signal });
-                if (!resp.ok) {
-                    continue;
-                }
+                const resp = await httpClient.fetch(url, {
+                    method: 'GET',
+                    timeoutMs,
+                    retries: 0,
+                    signal: externalSignal,
+                });
                 const json = (await resp.json()) as { version?: unknown };
                 if (typeof json?.version === 'string' && json.version.trim()) {
                     return json.version.trim();
                 }
             } catch (err: unknown) {
                 if (externalSignal?.aborted) {
-                    throw new DOMException('Aborted', 'AbortError');
+                    throw err instanceof DOMException && err.name === 'AbortError'
+                        ? err
+                        : new DOMException('Aborted', 'AbortError');
                 }
                 logger.debug(`[UpdateService] 静态版本清单拉取失败 (${url}):`, err);
-            } finally {
-                cleanup();
             }
         }
         return null;
@@ -553,6 +519,15 @@ export class UpdateService {
                 this._inFlightGeneration === generation
             ) {
                 sharedController.abort();
+                this.cancelCheckWithoutError(generation);
+                if (this._checkGeneration === generation) {
+                    this._checkGeneration += 1;
+                }
+                if (this._inFlightCheckController === sharedController) {
+                    this._inFlightCheckPromise = null;
+                    this._inFlightCheckController = null;
+                    this._inFlightGeneration = 0;
+                }
             }
         };
 
@@ -992,6 +967,7 @@ export class UpdateService {
         });
 
         try {
+            const hadCachedTarget = Boolean(this._cachedHostTarget);
             const targets = await this.resolveHostExtensionTargets(options?.signal);
 
             let updateSuccess = false;
@@ -1002,47 +978,45 @@ export class UpdateService {
                 if (options?.signal?.aborted) {
                     throw new DOMException('Aborted', 'AbortError');
                 }
-                const { signal, cleanup, wasTimeout } = this.createTimeoutSignal(
-                    HOST_UPDATE_TIMEOUT_MS,
-                    options?.signal
-                );
                 try {
-                    const resp = await postHostExtensionUpdate(target, signal);
-
-                    if (resp.ok) {
-                        this._cachedHostTarget = target;
-                        const data = (await resp.json().catch((err) => {
-                            logger.debug('[UpdateService] 解析宿主更新响应 JSON 失败:', err);
-                            return {};
-                        })) as HostExtensionUpdateResponse;
-                        if (typeof data?.currentCommitHash === 'string' && data.currentCommitHash.trim()) {
-                            pulledSha = data.currentCommitHash.trim().slice(0, 7);
-                        }
-                        updateSuccess = true;
-                        break;
+                    const data = await postHostExtensionUpdate(target, {
+                        signal: options?.signal,
+                        timeoutMs: HOST_UPDATE_TIMEOUT_MS,
+                    });
+                    this._cachedHostTarget = target;
+                    if (typeof data?.currentCommitHash === 'string' && data.currentCommitHash.trim()) {
+                        pulledSha = data.currentCommitHash.trim().slice(0, 7);
                     }
-
-                    lastError = await extractHostApiError(resp);
-                    if (/not a git repository|dirty|local changes|would be overwritten|uncommitted|spawn git|enoent/i.test(lastError)) {
-                        break;
-                    }
+                    updateSuccess = true;
+                    break;
                 } catch (e: unknown) {
                     if (options?.signal?.aborted) {
                         throw e instanceof DOMException && e.name === 'AbortError'
                             ? e
                             : new DOMException('Aborted', 'AbortError');
                     }
-                    if (wasTimeout()) {
+                    if (
+                        (e instanceof DOMException && e.name === 'TimeoutError') ||
+                        (e instanceof DOMException && e.name === 'AbortError')
+                    ) {
                         lastError = `连接或 git pull 超时 (${Math.round(HOST_UPDATE_TIMEOUT_MS / 1000)}s)`;
-                    } else {
-                        lastError = e instanceof Error ? e.message : String(e);
+                        continue;
                     }
-                } finally {
-                    cleanup();
+                    if (e instanceof HttpError) {
+                        lastError = await extractHostApiError(e);
+                        if (/not a git repository|dirty|local changes|would be overwritten|uncommitted|spawn git|enoent/i.test(lastError)) {
+                            break;
+                        }
+                        continue;
+                    }
+                    lastError = e instanceof Error ? e.message : String(e);
                 }
             }
 
             if (!updateSuccess) {
+                if (hadCachedTarget) {
+                    this._cachedHostTarget = null;
+                }
                 throw new Error(this.formatApplyError(lastError));
             }
 

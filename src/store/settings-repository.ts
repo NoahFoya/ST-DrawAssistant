@@ -22,9 +22,8 @@ import {
     type ProviderServiceSwitchOverrides,
     type ProviderServiceSwitchResult,
 } from '../domain';
-import { getHostContext } from '../host';
+import { getHostContext, saveHostSettingsDebounced } from '../host';
 import { eventBus } from '../util/event-bus';
-import { logger } from '../util/logger';
 import { createEmptyPresetSettings } from './static-preset-loader';
 import {
     LOCAL_AI_SECRETS_KEY,
@@ -746,12 +745,6 @@ export class SettingsRepository {
                 sanitized as unknown as Record<string, unknown>;
         }
 
-        if (typeof hostContext?.saveSettingsDebounced === 'function') {
-            try {
-                hostContext.saveSettingsDebounced();
-            } catch (err) {
-                logger.error('调用宿主 saveSettingsDebounced 异常:', err);
-            }
-        }
+        saveHostSettingsDebounced();
     }
 }

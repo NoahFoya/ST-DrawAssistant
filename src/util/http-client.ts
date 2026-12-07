@@ -38,6 +38,8 @@ export interface HttpErrorOptions {
     readonly isTransportDiagnostic?: boolean;
     /** 是否属于接口鉴权失败（含 SillyTavern 将 401 改写为 400 Unauthorized 的场景） */
     readonly isAuthError?: boolean;
+    /** 响应头集合，供调用方读取限流重置或重试间隔信息 */
+    readonly headers?: Headers;
 }
 
 /** HTTP 请求异常结构 */
@@ -48,6 +50,7 @@ export class HttpError extends Error {
     public readonly url: string;
     public readonly isTransportDiagnostic: boolean;
     public readonly isAuthError: boolean;
+    public readonly headers?: Headers;
 
     public constructor(
         status: number,
@@ -64,6 +67,7 @@ export class HttpError extends Error {
         this.details = details;
         this.isTransportDiagnostic = Boolean(options?.isTransportDiagnostic);
         this.isAuthError = Boolean(options?.isAuthError);
+        this.headers = options?.headers;
     }
 }
 
@@ -212,6 +216,7 @@ function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T>
         return promise;
     }
     if (signal.aborted) {
+        promise.catch(() => undefined);
         return Promise.reject(
             signal.reason instanceof Error
                 ? signal.reason
@@ -239,9 +244,14 @@ function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T>
     });
 }
 
+/** 主动触发与指定 Response 绑定的中止清理句柄（幂等） */
+export function releaseResponseAbortCleanup(response: Response): void {
+    RESPONSE_CLEANUPS.get(response)?.();
+}
+
 /**
- * 为 Response 的正文读取方法绑定 AbortSignal 监听与幂等清理逻辑，
- * 保证响应头已返回后，在读取或下载大型二进制正文期间依然可即时响应中止并释放监听器。
+ * 为 Response 的正文读取方法（含流式 `body.getReader()`）绑定 AbortSignal 监听与幂等清理逻辑，
+ * 当响应流完成、取消或信号中止时自动移除事件监听。
  */
 function attachResponseAbortCleanup(response: Response, signal: AbortSignal, cleanup: () => void): Response {
     let cleaned = false;
@@ -249,17 +259,32 @@ function attachResponseAbortCleanup(response: Response, signal: AbortSignal, cle
         if (cleaned) return;
         cleaned = true;
         RESPONSE_CLEANUPS.delete(response);
+        signal.removeEventListener('abort', cleanupOnce);
         cleanup();
     };
     RESPONSE_CLEANUPS.set(response, cleanupOnce);
 
-    const methods = ['text', 'json', 'blob', 'arrayBuffer'] as const;
+    if (signal.aborted) {
+        cleanupOnce();
+    } else {
+        signal.addEventListener('abort', cleanupOnce, { once: true });
+    }
+
+    const methods = ['text', 'json', 'blob', 'arrayBuffer', 'bytes'] as const;
     for (const method of methods) {
         const original = (response as unknown as Record<string, unknown>)[method];
         if (typeof original !== 'function') {
             continue;
         }
         const wrapped = function (this: Response) {
+            if (signal.aborted) {
+                cleanupOnce();
+                return Promise.reject(
+                    signal.reason instanceof Error
+                        ? signal.reason
+                        : new DOMException(String(signal.reason || 'Aborted'), 'AbortError')
+                );
+            }
             const inner = (original as (this: Response) => Promise<unknown>).call(this);
             return raceWithAbort(inner, signal).finally(cleanupOnce);
         };
@@ -271,6 +296,77 @@ function attachResponseAbortCleanup(response: Response, signal: AbortSignal, cle
             });
         } catch {
             // 部分测试替身对象若被冻结则保持原方法
+        }
+    }
+
+    const body = response.body;
+    if (body && typeof body.getReader === 'function') {
+        const originalGetReader = body.getReader.bind(body) as (options?: unknown) => unknown;
+        const wrappedGetReader = function (this: ReadableStream<Uint8Array>, options?: unknown) {
+            const reader = originalGetReader(options) as ReadableStreamDefaultReader<Uint8Array> | null;
+            if (!reader || typeof reader.read !== 'function') {
+                return reader;
+            }
+            const originalRead = reader.read.bind(reader);
+            const originalCancel =
+                typeof reader.cancel === 'function' ? reader.cancel.bind(reader) : undefined;
+            const originalReleaseLock =
+                typeof reader.releaseLock === 'function'
+                    ? reader.releaseLock.bind(reader)
+                    : undefined;
+
+            try {
+                Object.defineProperty(reader, 'read', {
+                    value: () =>
+                        raceWithAbort(originalRead(), signal).then(
+                            (chunk) => {
+                                if (chunk?.done) {
+                                    cleanupOnce();
+                                }
+                                return chunk;
+                            },
+                            (err) => {
+                                cleanupOnce();
+                                throw err;
+                            }
+                        ),
+                    configurable: true,
+                    writable: true,
+                });
+                if (originalCancel) {
+                    Object.defineProperty(reader, 'cancel', {
+                        value: (reason?: unknown) =>
+                            Promise.resolve(originalCancel(reason)).finally(cleanupOnce),
+                        configurable: true,
+                        writable: true,
+                    });
+                }
+                if (originalReleaseLock) {
+                    Object.defineProperty(reader, 'releaseLock', {
+                        value: () => {
+                            try {
+                                originalReleaseLock();
+                            } finally {
+                                cleanupOnce();
+                            }
+                        },
+                        configurable: true,
+                        writable: true,
+                    });
+                }
+            } catch {
+                // 只读 reader 替身保持原方法
+            }
+            return reader;
+        };
+        try {
+            Object.defineProperty(body, 'getReader', {
+                value: wrappedGetReader,
+                configurable: true,
+                writable: true,
+            });
+        } catch {
+            // 只读 body 保持原方法
         }
     }
 
@@ -292,13 +388,40 @@ export function getHostRequestHeaders(): Record<string, string> {
     }
 }
 
-/**
- * 组合多个 AbortSignal，并转发首个中止信号原因。
- */
-function composeAbortSignal(signals: (AbortSignal | null | undefined)[]): { signal: AbortSignal; cleanup: () => void } {
-    const validSignals = signals.filter((s): s is AbortSignal => Boolean(s));
-    const controller = new AbortController();
+/** 组合中止信号句柄 */
+export interface ComposedAbortSignalHandle {
+    readonly signal: AbortSignal;
+    readonly cleanup: () => void;
+}
 
+/** 超时与外部信号组合控制句柄 */
+export interface TimeoutAbortSignalHandle extends ComposedAbortSignalHandle {
+    readonly wasTimeout: () => boolean;
+}
+
+/**
+ * 组合多个 AbortSignal，优先使用原生 `AbortSignal.any`，不支持或遇非原生替身时回退监听器桥接。
+ */
+export function composeAbortSignals(
+    signals: ReadonlyArray<AbortSignal | null | undefined>
+): ComposedAbortSignalHandle {
+    const validSignals = signals.filter((s): s is AbortSignal => Boolean(s));
+    if (validSignals.length === 1) {
+        return { signal: validSignals[0], cleanup: () => undefined };
+    }
+
+    const abortAny = (AbortSignal as unknown as {
+        any?: (list: readonly AbortSignal[]) => AbortSignal;
+    }).any;
+    if (validSignals.length > 0 && typeof abortAny === 'function') {
+        try {
+            return { signal: abortAny(validSignals), cleanup: () => undefined };
+        } catch {
+            // 跨 realm 或测试替身信号无法传入 WebIDL AbortSignal.any 时回退监听器桥接
+        }
+    }
+
+    const controller = new AbortController();
     const listeners = new Map<AbortSignal, () => void>();
     for (const sig of validSignals) {
         if (sig.aborted) {
@@ -314,9 +437,49 @@ function composeAbortSignal(signals: (AbortSignal | null | undefined)[]): { sign
         for (const [sig, onAbort] of listeners.entries()) {
             sig.removeEventListener('abort', onAbort);
         }
+        listeners.clear();
     };
 
     return { signal: controller.signal, cleanup };
+}
+
+/**
+ * 构造绑定超时计时器与外部中止信号的组合 AbortSignal 句柄。
+ */
+export function createTimeoutAbortSignal(
+    timeoutMs: number,
+    externalSignal?: AbortSignal | null
+): TimeoutAbortSignalHandle {
+    const timeoutController = new AbortController();
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0 && !externalSignal?.aborted) {
+        timer = setTimeout(() => {
+            timer = null;
+            timedOut = true;
+            timeoutController.abort(
+                new DOMException(`Request timed out after ${timeoutMs}ms`, 'TimeoutError')
+            );
+        }, timeoutMs);
+    }
+
+    const { signal, cleanup: cleanupComposed } = composeAbortSignals([
+        externalSignal,
+        timeoutController.signal,
+    ]);
+
+    return {
+        signal,
+        wasTimeout: () => timedOut,
+        cleanup: () => {
+            if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+            }
+            cleanupComposed();
+        },
+    };
 }
 
 /**
@@ -594,7 +757,7 @@ function isAuthFailureSignal(
 /**
  * 从 HttpError.details 或纯文本中提取简洁可读的错误摘要。
  */
-function extractBriefErrorDetail(details: unknown, maxLen = 260): string | undefined {
+export function extractBriefErrorDetail(details: unknown, maxLen = 260): string | undefined {
     if (!details) return undefined;
     if (typeof details === 'string') {
         const cleaned = details.replace(/\s+/g, ' ').trim();
@@ -792,11 +955,7 @@ export class HttpClient {
         let lastError: unknown;
 
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
-            const timeoutSignal = typeof AbortSignal.timeout === 'function'
-                ? AbortSignal.timeout(timeoutMs)
-                : undefined;
-
-            const { signal, cleanup } = composeAbortSignal([userSignal, timeoutSignal]);
+            const { signal, cleanup, wasTimeout } = createTimeoutAbortSignal(timeoutMs, userSignal);
             let handoffToResponse = false;
 
             try {
@@ -813,7 +972,12 @@ export class HttpClient {
                             details = rawText || undefined;
                         }
                     } catch (readErr: unknown) {
-                        if (userSignal?.aborted || timeoutSignal?.aborted) {
+                        if (wasTimeout() && !userSignal?.aborted) {
+                            throw readErr instanceof DOMException && readErr.name === 'TimeoutError'
+                                ? readErr
+                                : new DOMException(`Request timed out after ${timeoutMs}ms`, 'TimeoutError');
+                        }
+                        if (userSignal?.aborted) {
                             throw readErr;
                         }
                         details = undefined;
@@ -825,7 +989,7 @@ export class HttpClient {
                             '酒馆 CORS 代理未开启 (CORS proxy is disabled)：请在 SillyTavern 根目录的 config.yaml 中将 enableCorsProxy 设为 true 后重启酒馆（或启动参数加 --corsProxy），或在「插件设置」中切换为“浏览器直连 (Direct)”模式',
                             displayUrl,
                             details,
-                            { isTransportDiagnostic: true }
+                            { isTransportDiagnostic: true, headers: response.headers }
                         );
                     }
 
@@ -839,7 +1003,7 @@ export class HttpClient {
                             `酒馆代理拒绝回环自请求 (Circular requests are not allowed) [${displayUrl}]：目标地址与当前 SillyTavern 同源，请直接访问同源路径或使用“浏览器直连”模式`,
                             displayUrl,
                             details,
-                            { isTransportDiagnostic: true }
+                            { isTransportDiagnostic: true, headers: response.headers }
                         );
                     }
 
@@ -853,7 +1017,7 @@ export class HttpClient {
                             `酒馆宿主 CSRF 校验失败或会话已过期 (HTTP 403)：请刷新 SillyTavern 页面获取最新认证令牌后重试 [${displayUrl}]`,
                             displayUrl,
                             details,
-                            { isTransportDiagnostic: true }
+                            { isTransportDiagnostic: true, headers: response.headers }
                         );
                     }
 
@@ -871,7 +1035,7 @@ export class HttpClient {
                             `${prefix}: 请检查生图服务是否在目标端口正常运行 [${displayUrl}]`,
                             displayUrl,
                             details,
-                            { isTransportDiagnostic: true }
+                            { isTransportDiagnostic: true, headers: response.headers }
                         );
                     }
 
@@ -886,6 +1050,7 @@ export class HttpClient {
                             : `酒馆代理转发请求失败 (HTTP 500) [${displayUrl}]：SillyTavern 后台请求上游服务时发生连接异常（超时、DNS 解析失败、TLS 证书错误或后台 requestProxy 配置异常），请查看 SillyTavern 终端输出确认详细错误。`;
                         throw new HttpError(500, hint, displayUrl, details, {
                             isTransportDiagnostic: true,
+                            headers: response.headers,
                         });
                     }
 
@@ -900,7 +1065,10 @@ export class HttpClient {
                         response.statusText,
                         displayUrl,
                         details,
-                        isAuthError ? { isAuthError: true } : undefined
+                        {
+                            ...(isAuthError ? { isAuthError: true } : {}),
+                            headers: response.headers,
+                        }
                     );
 
                     // 判断是否属于可重试的瞬态状态
@@ -923,7 +1091,7 @@ export class HttpClient {
                             buildHtmlProxyFallbackMessage(displayUrl, htmlFallback),
                             displayUrl,
                             htmlFallback.snippet || undefined,
-                            { isTransportDiagnostic: true }
+                            { isTransportDiagnostic: true, headers: response.headers }
                         );
                     }
                 }
@@ -932,8 +1100,13 @@ export class HttpClient {
                 return attachResponseAbortCleanup(response, signal, cleanup);
             } catch (err: unknown) {
                 lastError = err;
-                // 若用户已主动取消或本次请求已达到超时阈值，不执行重试
-                if (userSignal?.aborted || timeoutSignal?.aborted) {
+                // 若请求达到超时阈值且未被外部信号先取消，标准化抛出 TimeoutError 且不再重试
+                if (wasTimeout() && !userSignal?.aborted) {
+                    throw err instanceof DOMException && err.name === 'TimeoutError'
+                        ? err
+                        : new DOMException(`Request timed out after ${timeoutMs}ms`, 'TimeoutError');
+                }
+                if (userSignal?.aborted) {
                     throw err;
                 }
 
@@ -1081,7 +1254,7 @@ export class HttpClient {
                 response.ok &&
                 (rawCt.includes('text/html') || rawCt.includes('application/xhtml+xml'))
             ) {
-                RESPONSE_CLEANUPS.get(response)?.();
+                releaseResponseAbortCleanup(response);
                 return {
                     ok: false,
                     status: response.status,
@@ -1090,7 +1263,7 @@ export class HttpClient {
                     error: `目标地址返回了 HTML 网页而非 API 接口响应 [${url}]：请检查服务地址、接口路径是否正确，或确认服务已正常开启 API`,
                 };
             }
-            RESPONSE_CLEANUPS.get(response)?.();
+            releaseResponseAbortCleanup(response);
 
             return {
                 ok: response.ok,

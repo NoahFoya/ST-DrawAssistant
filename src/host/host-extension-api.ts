@@ -6,7 +6,7 @@
  * 的请求构造、目标查找与响应解包逻辑。
  */
 
-import { getHostRequestHeaders } from './host-context';
+import { extractBriefErrorDetail, httpClient, HttpError } from '../util/http-client';
 
 export interface HostExtensionTarget {
     readonly extensionName: string;
@@ -31,29 +31,50 @@ export interface HostExtensionUpdateResponse {
     readonly currentCommitHash?: string;
 }
 
-/** 提取宿主接口返回的错误信息文本 */
-export async function extractHostApiError(resp: Response): Promise<string> {
-    const text = await resp.text().catch(() => '');
-    if (text) {
-        try {
-            const json = JSON.parse(text) as { error?: unknown; message?: unknown };
-            if (typeof json.error === 'string' && json.error.trim()) {
-                return json.error.trim();
-            }
-            if (typeof json.message === 'string' && json.message.trim()) {
-                return json.message.trim();
-            }
-        } catch {
-            return text.slice(0, 200).trim();
-        }
-    }
-    return `HTTP ${resp.status}`;
+export interface HostExtensionRequestOptions {
+    readonly signal?: AbortSignal;
+    readonly timeoutMs?: number;
 }
 
-/** 从宿主 `/api/extensions/discover` 发现插件实际目录名与安装作用域 */
+/** 提取宿主接口返回的错误信息文本（兼容 HttpError 与 Response） */
+export async function extractHostApiError(errorOrResponse: unknown): Promise<string> {
+    if (errorOrResponse instanceof HttpError) {
+        return (
+            extractBriefErrorDetail(errorOrResponse.details, 200) ||
+            `HTTP ${errorOrResponse.status}`
+        );
+    }
+    if (
+        errorOrResponse &&
+        typeof errorOrResponse === 'object' &&
+        typeof (errorOrResponse as Response).text === 'function'
+    ) {
+        const resp = errorOrResponse as Response;
+        const text = await resp.text().catch(() => '');
+        if (text) {
+            try {
+                const parsed = JSON.parse(text) as unknown;
+                const extracted = extractBriefErrorDetail(parsed, 200);
+                if (extracted) {
+                    return extracted;
+                }
+            } catch {
+                const cleaned = extractBriefErrorDetail(text, 200);
+                if (cleaned) {
+                    return cleaned;
+                }
+            }
+        }
+        return `HTTP ${resp.status}`;
+    }
+    return errorOrResponse instanceof Error ? errorOrResponse.message : '未知宿主接口错误';
+}
+
+/** 从宿主 `/api/extensions/discover` 发现插件实际目录名与安装作用域；命中缓存或发现结果时直接短路返回 */
 export async function discoverHostExtensionTargets(
     cachedTarget?: HostExtensionTarget | null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    timeoutMs = 3000
 ): Promise<HostExtensionTarget[]> {
     const dedupeTargets = (list: ReadonlyArray<HostExtensionTarget>): HostExtensionTarget[] => {
         const seen = new Set<string>();
@@ -69,31 +90,30 @@ export async function discoverHostExtensionTargets(
     };
 
     if (cachedTarget) {
-        return dedupeTargets([cachedTarget, ...DEFAULT_HOST_EXTENSION_TARGETS]);
+        return [cachedTarget];
     }
 
     const discovered: HostExtensionTarget[] = [];
     try {
-        const resp = await fetch('/api/extensions/discover', {
+        const resp = await httpClient.fetchHost('/api/extensions/discover', {
             method: 'GET',
-            headers: getHostRequestHeaders(),
+            timeoutMs,
+            retries: 0,
             signal,
         });
-        if (resp.ok) {
-            const list = (await resp.json()) as unknown;
-            if (Array.isArray(list)) {
-                for (const entry of list) {
-                    const rec = entry as { name?: unknown; type?: unknown };
-                    const name = typeof rec?.name === 'string' ? rec.name.trim() : '';
-                    if (
-                        name &&
-                        (name === 'ST-DrawAssistant' || name.endsWith('/ST-DrawAssistant'))
-                    ) {
-                        discovered.push({
-                            extensionName: name,
-                            global: rec.type === 'global',
-                        });
-                    }
+        const list = (await resp.json()) as unknown;
+        if (Array.isArray(list)) {
+            for (const entry of list) {
+                const rec = entry as { name?: unknown; type?: unknown };
+                const name = typeof rec?.name === 'string' ? rec.name.trim() : '';
+                if (
+                    name &&
+                    (name === 'ST-DrawAssistant' || name.endsWith('/ST-DrawAssistant'))
+                ) {
+                    discovered.push({
+                        extensionName: name,
+                        global: rec.type === 'global',
+                    });
                 }
             }
         }
@@ -104,37 +124,45 @@ export async function discoverHostExtensionTargets(
         // 宿主未提供 discover 接口或请求失败时回退默认候选清单
     }
 
-    return dedupeTargets([...discovered, ...DEFAULT_HOST_EXTENSION_TARGETS]);
+    if (discovered.length > 0) {
+        return dedupeTargets(discovered);
+    }
+
+    return dedupeTargets(DEFAULT_HOST_EXTENSION_TARGETS);
 }
 
 /** 调用 `/api/extensions/version` 查询宿主本地扩展 Git 状态 */
 export async function postHostExtensionVersion(
     target: HostExtensionTarget,
-    signal?: AbortSignal
-): Promise<Response> {
-    return fetch('/api/extensions/version', {
+    options?: HostExtensionRequestOptions
+): Promise<HostExtensionVersionResponse> {
+    const resp = await httpClient.fetchHost('/api/extensions/version', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            ...getHostRequestHeaders(),
         },
         body: JSON.stringify(target),
-        signal,
+        timeoutMs: options?.timeoutMs,
+        retries: 0,
+        signal: options?.signal,
     });
+    return (await resp.json()) as HostExtensionVersionResponse;
 }
 
 /** 调用 `/api/extensions/update` 触发宿主服务端执行扩展拉取更新 */
 export async function postHostExtensionUpdate(
     target: HostExtensionTarget,
-    signal?: AbortSignal
-): Promise<Response> {
-    return fetch('/api/extensions/update', {
+    options?: HostExtensionRequestOptions
+): Promise<HostExtensionUpdateResponse> {
+    const resp = await httpClient.fetchHost('/api/extensions/update', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            ...getHostRequestHeaders(),
         },
         body: JSON.stringify(target),
-        signal,
+        timeoutMs: options?.timeoutMs,
+        retries: 0,
+        signal: options?.signal,
     });
+    return (await resp.json().catch(() => ({}))) as HostExtensionUpdateResponse;
 }

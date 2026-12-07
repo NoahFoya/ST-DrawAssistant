@@ -19,6 +19,7 @@ import {
 import { lexiconIndexService } from './pipeline/lexicon-index-service';
 import { promptInjector } from './pipeline/prompt-injector';
 import { sessionLifecycle } from './pipeline/session-lifecycle';
+import { updateService } from './pipeline/update-service';
 import {
     sessionMaterialStore,
     settingsStore,
@@ -41,33 +42,6 @@ import { MESSAGE_SCAN_DEBOUNCE_DELAY_MS } from './config/constants';
 import { eventBus } from './util/event-bus';
 import { logger } from './util/logger';
 
-export type * from '@types';
-export * from './config/constants';
-export * from './domain';
-export * from './util';
-export {
-    getHostContext,
-    isHostContextAvailable,
-    getHostActiveChatId,
-    getHostChatMessage,
-    HostEventBridge,
-    parseHostIndex,
-    extractHostMessageId,
-    discoverHostExtensionTargets,
-    postHostExtensionVersion,
-    postHostExtensionUpdate,
-    extractHostApiError,
-    DEFAULT_HOST_EXTENSION_TARGETS,
-    type HostExtensionTarget,
-    type HostExtensionVersionResponse,
-    type HostExtensionUpdateResponse,
-    type HostEventCallbacks,
-} from './host';
-export * from './store';
-export * from './provider';
-export * from './pipeline';
-export * from './ui';
-
 let isInitialized = false;
 let initPromise: Promise<void> | null = null;
 let lifecycleAbortController: AbortController | null = null;
@@ -78,6 +52,14 @@ let unbindSettingsSync: (() => void) | null = null;
 let unbindArchiveConfirmOpen: (() => void) | null = null;
 let unbindAiChangeReviewOpen: (() => void) | null = null;
 const hostEventBridge = new HostEventBridge();
+
+function runAiTrackerSafely(action: string, callback: () => void): void {
+    try {
+        callback();
+    } catch (err) {
+        logger.warn(`[AI Tracker] ${action} 执行异常:`, err);
+    }
+}
 
 async function scheduleStableAutoGenerate(params: {
     messageId: number;
@@ -297,12 +279,23 @@ export async function initOnce(): Promise<void> {
             });
             drawerEntryInstance.mount();
 
-            // 4. 绑定会话与宿主事件桥
-            sessionLifecycle.bindHostEvents();
+            // 4. 同步初始会话并绑定宿主事件桥
+            let hasScheduledInitialChatScan = false;
+            const scheduleInitialChatScanOnce = (): void => {
+                if (hasScheduledInitialChatScan) {
+                    return;
+                }
+                hasScheduledInitialChatScan = true;
+                messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
+            };
+
+            sessionLifecycle.syncInitialChat();
             hostEventBridge.bind({
                 onMessageReceived: ({ messageId, type }) => {
                     floorCoordinator.issueAutoGenTicket(messageId, type);
-                    floorTrackerController.handleMessageReceived({ messageId, type });
+                    runAiTrackerSafely('handleMessageReceived', () => {
+                        floorTrackerController.handleMessageReceived({ messageId, type });
+                    });
                 },
                 onGenerationStarted: () => {
                     floorCoordinator.onHostGenerationStarted();
@@ -327,12 +320,16 @@ export async function initOnce(): Promise<void> {
                 },
                 onMessageSent: () => {
                     void promptInjector.scheduleSyncToHost();
-                    floorTrackerController.handleMessageSent();
+                    runAiTrackerSafely('handleMessageSent', () => {
+                        floorTrackerController.handleMessageSent();
+                    });
                 },
                 onMessageSwiped: ({ messageId, swipeId }) => {
                     floorCoordinator.clearAutoGenTicket();
                     floorCoordinator.abortActiveAutoGenWaits();
-                    floorTrackerController.handleMessageSwiped({ messageId });
+                    runAiTrackerSafely('handleMessageSwiped', () => {
+                        floorTrackerController.handleMessageSwiped({ messageId });
+                    });
                     void messageDecorator.handleMessageSwiped(messageId, swipeId);
                     void promptInjector.scheduleSyncToHost();
                 },
@@ -345,35 +342,45 @@ export async function initOnce(): Promise<void> {
                     void promptInjector.scheduleSyncToHost();
                 },
                 onMessageEdited: ({ messageId }) => {
-                    floorTrackerController.handleMessageEdited({ messageId });
+                    runAiTrackerSafely('handleMessageEdited', () => {
+                        floorTrackerController.handleMessageEdited({ messageId });
+                    });
                     if (!settingsStore.getSettings().enabled) {
                         return;
                     }
                     void messageDecorator.handleMessageEdited(messageId);
                     void promptInjector.scheduleSyncToHost();
                 },
-                onMessageDeleted: ({ deletedIndex, remainingCount }) => {
+                onMessageDeleted: ({ remainingCount }) => {
                     floorCoordinator.clearAutoGenTicket();
                     floorCoordinator.abortActiveAutoGenWaits();
-                    floorCoordinator.reconcileDeletedMessages({ deletedIndex, remainingCount });
-                    floorTrackerController.handleMessageDeleted({ deletedIndex, remainingCount });
+                    floorCoordinator.reconcileDeletedMessages({ remainingCount });
+                    runAiTrackerSafely('handleMessageDeleted', () => {
+                        floorTrackerController.handleMessageDeleted({ remainingCount });
+                    });
                     void messageDecorator.resyncAfterMessageDeleted();
                     void promptInjector.scheduleSyncToHost();
                 },
-                onChatChanged: () => {
+                onChatChanged: (payload) => {
                     floorCoordinator.clearAutoGenTicket();
                     floorCoordinator.abortActiveAutoGenWaits();
+                    sessionLifecycle.handleChatChanged(payload?.chatId);
                     messageDecorator.clearCurrentButtons({ preserveFloorSlots: true });
                     messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
                     sessionMaterialStore.notifyChatChanged();
-                    floorTrackerController.handleChatChanged();
+                    runAiTrackerSafely('handleChatChanged', () => {
+                        floorTrackerController.handleChatChanged();
+                    });
                     void promptInjector.scheduleSyncToHost();
                 },
-                onChatLoaded: () => {
+                onChatLoaded: (payload) => {
                     floorCoordinator.clearAutoGenTicket();
+                    sessionLifecycle.handleChatLoaded(payload?.chatId);
                     messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
                     sessionMaterialStore.notifyChatChanged();
-                    floorTrackerController.handleChatChanged();
+                    runAiTrackerSafely('handleChatChanged(onChatLoaded)', () => {
+                        floorTrackerController.handleChatChanged();
+                    });
                     void promptInjector.scheduleSyncToHost();
                 },
                 onMoreMessagesLoaded: () => {
@@ -381,7 +388,10 @@ export async function initOnce(): Promise<void> {
                 },
                 onAppReady: () => {
                     drawerEntryInstance?.mount();
-                    messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
+                    if (!hasScheduledInitialChatScan || document.querySelector('#chat .mes[mesid]') !== null) {
+                        messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
+                        hasScheduledInitialChatScan = true;
+                    }
                 },
             });
 
@@ -415,9 +425,11 @@ export async function initOnce(): Promise<void> {
                 void promptInjector.scheduleSyncToHost();
             });
 
-            // 6. 首屏初始化同步与后台资产预同步（启动时按固定前缀先清洗旧正则再重建写入）
+            // 6. 首屏初始化同步与后台资产预同步
             hostRegexService.syncToHost({ forceRebuild: true });
-            messageDecorator.scheduleScanAllMessages(MESSAGE_SCAN_DEBOUNCE_DELAY_MS);
+            if (document.querySelector('#chat .mes[mesid]') !== null) {
+                scheduleInitialChatScanOnce();
+            }
             void promptInjector.scheduleSyncToHost();
 
             const activeProvider = settingsStore.get('activeProvider') || 'comfyui';
@@ -470,7 +482,8 @@ export function disposeExtension(): void {
         unbindAiChangeReviewOpen = null;
     }
 
-    sessionLifecycle.unbindHostEvents();
+    sessionLifecycle.dispose();
+    updateService.clearCache();
     lexiconIndexService.dispose();
     generationOrchestrator.dispose();
 
