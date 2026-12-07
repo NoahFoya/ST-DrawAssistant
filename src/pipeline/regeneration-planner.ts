@@ -23,6 +23,7 @@ import type {
 import {
     ALL_PROVIDERS,
     assertNever,
+    detectComfyLoaderKind,
     isNovelAIUcPreset,
     resolveGeminiModelCapabilities,
     resolveGrokModelCapabilities,
@@ -99,8 +100,6 @@ export interface BuildRegenSubmitSpecInput {
     readonly store?: Pick<SettingsStore, 'get' | 'getSettings' | 'getPreset' | 'getProviderConfig'>;
 }
 
-type ComfyLoaderKind = 'checkpoint' | 'unet' | 'unknown';
-
 interface OriginalReplayEvaluation {
     readonly valid: boolean;
     readonly blockingReason?: string;
@@ -138,30 +137,6 @@ function getProviderDisplayLabel(provider?: ProviderType): string {
         return '未知服务';
     }
     return getTabDisplayTitle(provider);
-}
-
-/** 识别 ComfyUI 工作流节点图的主模型加载器架构类型，避免跨工作流注入不兼容模型 */
-function detectComfyLoaderKind(workflow: Record<string, unknown> | undefined): ComfyLoaderKind {
-    if (!workflow || typeof workflow !== 'object') {
-        return 'unknown';
-    }
-    let hasCheckpoint = false;
-    let hasUnet = false;
-    for (const node of Object.values(workflow)) {
-        if (!node || typeof node !== 'object') continue;
-        const nodeObj = node as { class_type?: unknown; inputs?: Record<string, unknown> };
-        const classType = typeof nodeObj.class_type === 'string' ? nodeObj.class_type : '';
-        const inputs = nodeObj.inputs;
-        if (classType === 'UNETLoader' || (inputs && 'unet_name' in inputs)) {
-            hasUnet = true;
-        }
-        if (classType.includes('CheckpointLoader') || (inputs && 'ckpt_name' in inputs)) {
-            hasCheckpoint = true;
-        }
-    }
-    if (hasUnet && !hasCheckpoint) return 'unet';
-    if (hasCheckpoint && !hasUnet) return 'checkpoint';
-    return 'unknown';
 }
 
 function resolveActiveProviderType(

@@ -167,12 +167,7 @@ export class SessionMaterialController {
         }
 
         const prevAvatarId = (item.id && existingMap[item.id]?.data?.avatarId) || '';
-        let preparedItem = item;
-        if (kind === 'character') {
-            preparedItem = this.ensureBoundOutfitsImported(item as PresetItem<CharacterPresetData>);
-        }
-
-        const saved = sessionMaterialStore.upsertSessionMaterial(kind, preparedItem);
+        const saved = sessionMaterialStore.upsertSessionMaterial(kind, item);
         const nextAvatarId = saved.data?.avatarId || '';
         if (prevAvatarId && prevAvatarId !== nextAvatarId) {
             this.pruneAvatarPool(prevAvatarId);
@@ -188,41 +183,6 @@ export class SessionMaterialController {
             { level: 'success' }
         );
         return true;
-    }
-
-    private ensureBoundOutfitsImported(
-        charItem: PresetItem<CharacterPresetData>
-    ): PresetItem<CharacterPresetData> {
-        const boundIds = charItem.data?.boundOutfitIds || [];
-        if (boundIds.length === 0) {
-            return charItem;
-        }
-        const sessionOutfits = sessionMaterialStore.getState().sessionOutfits;
-        const globalOutfits = settingsStore.getPresets<OutfitPresetData>('outfits');
-        const nextBound: string[] = [];
-        for (const rawId of boundIds) {
-            const cleanBid = (rawId || '').trim();
-            if (!cleanBid) continue;
-            if (cleanBid in sessionOutfits) {
-                if (!nextBound.includes(cleanBid)) nextBound.push(cleanBid);
-                continue;
-            }
-            if (globalOutfits.some((o) => o.id === cleanBid)) {
-                const imported = sessionMaterialStore.importGlobalToSession('outfit', cleanBid, {
-                    enable: false,
-                });
-                if (imported && !nextBound.includes(imported.sessionId)) {
-                    nextBound.push(imported.sessionId);
-                }
-            }
-        }
-        return {
-            ...charItem,
-            data: {
-                ...charItem.data,
-                boundOutfitIds: nextBound,
-            },
-        };
     }
 
     public async exportDraftToGlobal(

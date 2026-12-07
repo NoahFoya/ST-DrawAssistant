@@ -13,10 +13,17 @@ import type {
     PresetSettings,
     PromptPresetData,
     ProviderType,
-    WorkflowPresetData,
 } from '@types';
 import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
 import { getTabDisplayTitle } from '../config/tab-descriptors';
+import {
+    FLAT_PRESET_CATEGORIES,
+    PRESET_CATALOG_REGISTRY,
+    getPresetCategoryLabel,
+    getPresetCategoryMeta,
+    isProviderMapPresetCategory,
+    isValidPresetCategory,
+} from '../domain/preset/preset-catalog-registry';
 import {
     normalizePresetNameKey,
     sanitizeImportedObject,
@@ -100,14 +107,18 @@ const OFFICIAL_SYNC_CATEGORY_LABELS: Readonly<Record<OfficialPresetSyncCategory,
     injectionAndRules: '提示词通道与素材规则',
 };
 
-const INJECTION_BUCKET_LABELS: Readonly<Record<string, string>> = {
-    material_extractions: '档案提取规则',
-    material_formats: '变量与宏格式',
-    prompt_story: '故事插画通道',
-    prompt_character: '素材创作通道',
-    prompt_vocab: '词汇指导通道',
-    prompt_material: '素材注入通道',
-};
+const INJECTION_RULE_CATEGORIES = PRESET_CATALOG_REGISTRY.filter(
+    (entry) => entry.officialSyncGroup === 'injectionAndRules'
+);
+
+const INJECTION_BUCKET_ORDER: readonly Exclude<PresetCategory, 'drawing' | 'prompts'>[] = [
+    'material_extractions',
+    'material_formats',
+    'prompt_story',
+    'prompt_character',
+    'prompt_vocab',
+    'prompt_material',
+];
 
 function canonicalizeForCompare(value: unknown): unknown {
     if (Array.isArray(value)) {
@@ -392,7 +403,7 @@ function planOfficialPresetSync(
                 now,
                 category: 'workflows',
                 bucketKey: 'workflows',
-                bucketLabel: 'ComfyUI 工作流',
+                bucketLabel: getPresetCategoryLabel('workflows'),
                 mode,
                 selectedKeys,
             }
@@ -489,7 +500,7 @@ function planOfficialPresetSync(
                 now,
                 category: 'materialsAndThemes',
                 bucketKey: 'outfits',
-                bucketLabel: '服装档案',
+                bucketLabel: getPresetCategoryLabel('outfits'),
                 mode,
                 selectedKeys,
             }
@@ -504,7 +515,7 @@ function planOfficialPresetSync(
                 now,
                 category: 'materialsAndThemes',
                 bucketKey: 'characters',
-                bucketLabel: '角色档案',
+                bucketLabel: getPresetCategoryLabel('characters'),
                 mode,
                 selectedKeys,
                 transformData: (data) => {
@@ -525,7 +536,7 @@ function planOfficialPresetSync(
                 now,
                 category: 'materialsAndThemes',
                 bucketKey: 'themes',
-                bucketLabel: '界面主题',
+                bucketLabel: getPresetCategoryLabel('themes'),
                 mode,
                 selectedKeys,
             }
@@ -554,28 +565,19 @@ function planOfficialPresetSync(
 
     // 5. 提示词通道与素材规则预设
     if (selectedSet.has('injectionAndRules')) {
-        const ruleKeys = [
-            'material_extractions',
-            'material_formats',
-            'prompt_story',
-            'prompt_character',
-            'prompt_vocab',
-            'prompt_material',
-        ] as const;
-
         let overwriteCount = 0;
         let addCount = 0;
         let customPreservedCount = 0;
         const items: OfficialPresetDiffItem[] = [];
 
-        for (const key of ruleKeys) {
+        for (const key of INJECTION_BUCKET_ORDER) {
             const localArr = (nextPresets[key] as PresetItem<unknown>[]) || [];
             const offArr = (official[key] as PresetItem<unknown>[]) || [];
             const merged = mergePresetListByName(localArr, offArr, {
                 now,
                 category: 'injectionAndRules',
                 bucketKey: key,
-                bucketLabel: INJECTION_BUCKET_LABELS[key] || key,
+                bucketLabel: getPresetCategoryLabel(key),
                 mode,
                 selectedKeys,
             });
@@ -639,7 +641,7 @@ function validateImportedPresetBucket(
     const validatedList: unknown[] = [];
     const seenIds = new Set<string>();
     const seenMaterialNames = new Set<string>();
-    const enforceUniqueName = cat === 'characters' || cat === 'outfits';
+    const enforceUniqueName = getPresetCategoryMeta(cat).requiresUniqueName;
 
     for (const rawItem of rawList) {
         if (!isPlainObject(rawItem)) {
@@ -723,9 +725,8 @@ function validateImportedPresetsSection(
 ): ImportedPresetsSectionOutcome {
     const cleanedPresets: Record<string, unknown> = {};
     for (const [catKey, catVal] of Object.entries(rawPresets)) {
-        if (FORBIDDEN_MERGE_KEYS.has(catKey)) continue;
-        const cat = catKey as PresetCategory;
-        if (cat === 'drawing' || cat === 'prompts') {
+        if (FORBIDDEN_MERGE_KEYS.has(catKey) || !isValidPresetCategory(catKey)) continue;
+        if (isProviderMapPresetCategory(catKey)) {
             if (!isPlainObject(catVal)) {
                 return {
                     ok: false,
@@ -742,7 +743,7 @@ function validateImportedPresetsSection(
                     };
                 }
                 const checked = validateImportedPresetBucket(
-                    cat,
+                    catKey,
                     subArr,
                     `${catKey}.${subKey}`
                 );
@@ -759,7 +760,7 @@ function validateImportedPresetsSection(
                     error: `配置备份格式无效：presets.${catKey} 必须为数组`,
                 };
             }
-            const checked = validateImportedPresetBucket(cat, catVal, catKey);
+            const checked = validateImportedPresetBucket(catKey, catVal, catKey);
             if (!checked.ok) {
                 return checked;
             }
@@ -1099,13 +1100,17 @@ export class PresetLifecycle {
                 officialPresets.material_extractions
             );
             next.materialConfig.activeExtractionPresetId =
-                officialPresets.material_extractions[0]?.id || 'material_extraction_default';
+                officialPresets.material_extractions[0]?.id ||
+                getPresetCategoryMeta('material_extractions').materialDefaultActiveId ||
+                '';
         }
 
         if (options.materialFormatPresets && officialPresets) {
             next.presets.material_formats = structuredClone(officialPresets.material_formats);
             next.materialConfig.activeFormatPresetId =
-                officialPresets.material_formats[0]?.id || 'material_format_default';
+                officialPresets.material_formats[0]?.id ||
+                getPresetCategoryMeta('material_formats').materialDefaultActiveId ||
+                '';
         }
 
         if (
@@ -1265,7 +1270,7 @@ export class PresetLifecycle {
                     return [
                         {
                             bucketKey: 'workflows',
-                            bucketLabel: 'ComfyUI 工作流',
+                            bucketLabel: getPresetCategoryLabel('workflows'),
                             officialList: (official.workflows || []) as PresetItem<unknown>[],
                             localList: (local.workflows || []) as PresetItem<unknown>[],
                         },
@@ -1278,65 +1283,22 @@ export class PresetLifecycle {
                         localList: (local.drawing?.[prov] || []) as PresetItem<unknown>[],
                     }));
                 case 'materialsAndThemes':
-                    return [
-                        {
-                            bucketKey: 'themes',
-                            bucketLabel: '界面主题',
-                            officialList: (official.themes || []) as PresetItem<unknown>[],
-                            localList: (local.themes || []) as PresetItem<unknown>[],
-                        },
-                        {
-                            bucketKey: 'characters',
-                            bucketLabel: '角色档案',
-                            officialList: (official.characters || []) as PresetItem<unknown>[],
-                            localList: (local.characters || []) as PresetItem<unknown>[],
-                        },
-                        {
-                            bucketKey: 'outfits',
-                            bucketLabel: '服装档案',
-                            officialList: (official.outfits || []) as PresetItem<unknown>[],
-                            localList: (local.outfits || []) as PresetItem<unknown>[],
-                        },
-                    ];
+                    return (['themes', 'characters', 'outfits'] as const).map((cat) => ({
+                        bucketKey: cat,
+                        bucketLabel: getPresetCategoryLabel(cat),
+                        officialList: (official[cat] || []) as PresetItem<unknown>[],
+                        localList: (local[cat] || []) as PresetItem<unknown>[],
+                    }));
                 case 'injectionAndRules':
-                    return [
-                        {
-                            bucketKey: 'prompt_story',
-                            bucketLabel: INJECTION_BUCKET_LABELS.prompt_story,
-                            officialList: (official.prompt_story || []) as PresetItem<unknown>[],
-                            localList: (local.prompt_story || []) as PresetItem<unknown>[],
-                        },
-                        {
-                            bucketKey: 'prompt_vocab',
-                            bucketLabel: INJECTION_BUCKET_LABELS.prompt_vocab,
-                            officialList: (official.prompt_vocab || []) as PresetItem<unknown>[],
-                            localList: (local.prompt_vocab || []) as PresetItem<unknown>[],
-                        },
-                        {
-                            bucketKey: 'prompt_character',
-                            bucketLabel: INJECTION_BUCKET_LABELS.prompt_character,
-                            officialList: (official.prompt_character || []) as PresetItem<unknown>[],
-                            localList: (local.prompt_character || []) as PresetItem<unknown>[],
-                        },
-                        {
-                            bucketKey: 'prompt_material',
-                            bucketLabel: INJECTION_BUCKET_LABELS.prompt_material,
-                            officialList: (official.prompt_material || []) as PresetItem<unknown>[],
-                            localList: (local.prompt_material || []) as PresetItem<unknown>[],
-                        },
-                        {
-                            bucketKey: 'material_extractions',
-                            bucketLabel: INJECTION_BUCKET_LABELS.material_extractions,
-                            officialList: (official.material_extractions || []) as PresetItem<unknown>[],
-                            localList: (local.material_extractions || []) as PresetItem<unknown>[],
-                        },
-                        {
-                            bucketKey: 'material_formats',
-                            bucketLabel: INJECTION_BUCKET_LABELS.material_formats,
-                            officialList: (official.material_formats || []) as PresetItem<unknown>[],
-                            localList: (local.material_formats || []) as PresetItem<unknown>[],
-                        },
-                    ];
+                    return INJECTION_RULE_CATEGORIES.map((entry) => {
+                        const cat = entry.category as Exclude<PresetCategory, 'drawing' | 'prompts'>;
+                        return {
+                            bucketKey: cat,
+                            bucketLabel: entry.label,
+                            officialList: (official[cat] || []) as PresetItem<unknown>[],
+                            localList: (local[cat] || []) as PresetItem<unknown>[],
+                        };
+                    });
             }
         };
 
@@ -1437,25 +1399,10 @@ export class PresetLifecycle {
                 nextPresets.drawing[prov] as PresetItem<unknown>[]
             ) as PresetItem<DrawingPresetData>[];
         }
-        nextPresets.workflows = filterBucket(
-            'workflows',
-            nextPresets.workflows as PresetItem<unknown>[]
-        ) as PresetItem<WorkflowPresetData>[];
-
-        for (const key of [
-            'themes',
-            'characters',
-            'outfits',
-            'prompt_story',
-            'prompt_vocab',
-            'prompt_character',
-            'prompt_material',
-            'material_extractions',
-            'material_formats',
-        ] as const) {
-            (nextPresets as unknown as Record<string, unknown>)[key] = filterBucket(
-                key,
-                nextPresets[key] as PresetItem<unknown>[]
+        for (const cat of FLAT_PRESET_CATEGORIES) {
+            (nextPresets as unknown as Record<string, unknown>)[cat] = filterBucket(
+                cat,
+                nextPresets[cat] as PresetItem<unknown>[]
             );
         }
 

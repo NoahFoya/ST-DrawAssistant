@@ -3,7 +3,7 @@
  *
  * @remarks
  * 保持完全无 DOM 与 UI 交互副作用，供 `PresetsManagerState` 与跨分类导入导出服务共享：
- * 1. 定义全部 12 类本地预设描述符、ID 前缀、回落命名与目标跳转路由；
+ * 1. 基于 `@domain` 预设目录注册表派生 12 类预设描述符、指针映射与生图服务过滤条件；
  * 2. 将设置仓库快照规整为统一列表项 (`UnifiedPresetEntry[]`) 并计算生效标记；
  * 3. 提供按分类、生图服务与关键字过滤的纯函数 (`filterUnifiedEntries`)。
  */
@@ -12,11 +12,19 @@ import type {
     DrawingPresetData,
     PresetCategory,
     PresetItem,
-    PromptChannelId,
     ProviderType,
     WorkflowPresetData,
 } from '@types';
-import { PROVIDER_SELECT_OPTIONS } from '../../domain';
+import {
+    MATERIAL_CONFIG_ACTIVE_FIELD_MAP,
+    PRESET_CATALOG_BY_CATEGORY,
+    PRESET_CATALOG_REGISTRY,
+    PROMPT_CHANNEL_CATEGORY_MAP,
+    PROVIDER_SELECT_OPTIONS,
+    VALID_PRESET_CATEGORIES,
+    isProviderMapPresetCategory,
+    type PresetCategoryMeta,
+} from '../../domain';
 import { ALL_PROVIDERS } from '../../store/preset-repository';
 import type { DrawAssistantSettings } from '../../store/settings-store';
 import type { SelectOption } from '../types';
@@ -44,160 +52,25 @@ export interface UnifiedPresetEntry {
     readonly target: PresetEditTarget;
 }
 
-export interface PresetCategoryDescriptor {
-    readonly category: PresetCategory;
-    readonly label: string;
-    readonly supportsProvider: boolean;
-    readonly idPrefix: string;
-    readonly defaultFallbackName: string;
-    readonly targetTabId: (provider?: ProviderType) => string;
-    readonly targetSubTab?: string;
-}
+export type PresetCategoryDescriptor = PresetCategoryMeta;
 
 const PROVIDER_LABEL_MAP: Readonly<Record<ProviderType, string>> = Object.fromEntries(
     PROVIDER_SELECT_OPTIONS.map((opt) => [opt.value as ProviderType, opt.label])
 ) as Record<ProviderType, string>;
 
-export const PRESET_CATEGORY_DESCRIPTORS: readonly PresetCategoryDescriptor[] = [
-    {
-        category: 'drawing',
-        label: '生图参数',
-        supportsProvider: true,
-        idPrefix: 'drawing_',
-        defaultFallbackName: '导入生图预设',
-        targetTabId: (prov) => prov || 'comfyui',
-    },
-    {
-        category: 'prompts',
-        label: '生图提示词',
-        supportsProvider: true,
-        idPrefix: 'prompt_',
-        defaultFallbackName: '导入提示词预设',
-        targetTabId: (prov) => prov || 'comfyui',
-    },
-    {
-        category: 'workflows',
-        label: 'ComfyUI 工作流',
-        supportsProvider: false,
-        idPrefix: 'workflow_',
-        defaultFallbackName: '导入工作流',
-        targetTabId: () => 'comfyui',
-    },
-    {
-        category: 'prompt_story',
-        label: '故事插画通道',
-        supportsProvider: false,
-        idPrefix: 'prompt_story_',
-        defaultFallbackName: '导入故事插画预设',
-        targetTabId: () => 'prompts',
-        targetSubTab: 'story',
-    },
-    {
-        category: 'prompt_vocab',
-        label: '词汇指导通道',
-        supportsProvider: false,
-        idPrefix: 'prompt_vocab_',
-        defaultFallbackName: '导入词汇指导预设',
-        targetTabId: () => 'prompts',
-        targetSubTab: 'vocab',
-    },
-    {
-        category: 'prompt_character',
-        label: '素材创作通道',
-        supportsProvider: false,
-        idPrefix: 'prompt_character_',
-        defaultFallbackName: '导入素材创作预设',
-        targetTabId: () => 'prompts',
-        targetSubTab: 'character',
-    },
-    {
-        category: 'prompt_material',
-        label: '素材注入通道',
-        supportsProvider: false,
-        idPrefix: 'prompt_material_',
-        defaultFallbackName: '导入素材注入预设',
-        targetTabId: () => 'prompts',
-        targetSubTab: 'material',
-    },
-    {
-        category: 'characters',
-        label: '角色档案',
-        supportsProvider: false,
-        idPrefix: 'char_',
-        defaultFallbackName: '导入角色档案',
-        targetTabId: () => 'materials',
-        targetSubTab: 'characters',
-    },
-    {
-        category: 'outfits',
-        label: '服装档案',
-        supportsProvider: false,
-        idPrefix: 'outfit_',
-        defaultFallbackName: '导入服装档案',
-        targetTabId: () => 'materials',
-        targetSubTab: 'outfits',
-    },
-    {
-        category: 'material_extractions',
-        label: '档案提取规则',
-        supportsProvider: false,
-        idPrefix: 'mat_ext_',
-        defaultFallbackName: '导入提取规则',
-        targetTabId: () => 'materials',
-        targetSubTab: 'extraction',
-    },
-    {
-        category: 'material_formats',
-        label: '变量与宏格式',
-        supportsProvider: false,
-        idPrefix: 'mat_fmt_',
-        defaultFallbackName: '导入格式预设',
-        targetTabId: () => 'materials',
-        targetSubTab: 'format',
-    },
-    {
-        category: 'themes',
-        label: '界面主题',
-        supportsProvider: false,
-        idPrefix: 'theme_',
-        defaultFallbackName: '导入主题预设',
-        targetTabId: () => 'theme',
-    },
-] as const;
+export const PRESET_CATEGORY_DESCRIPTORS: readonly PresetCategoryDescriptor[] =
+    PRESET_CATALOG_REGISTRY;
 
-export const DESCRIPTOR_BY_CATEGORY: ReadonlyMap<PresetCategory, PresetCategoryDescriptor> = new Map(
-    PRESET_CATEGORY_DESCRIPTORS.map((d) => [d.category, d])
-);
+export const DESCRIPTOR_BY_CATEGORY: ReadonlyMap<PresetCategory, PresetCategoryDescriptor> =
+    PRESET_CATALOG_BY_CATEGORY;
 
-export const VALID_CATEGORIES = new Set<string>(
-    PRESET_CATEGORY_DESCRIPTORS.map((d) => d.category)
-);
+export const VALID_CATEGORIES: ReadonlySet<string> = VALID_PRESET_CATEGORIES;
 
 export const VALID_PROVIDERS = new Set<string>(ALL_PROVIDERS);
 
-export const PROMPT_CHANNEL_KEY_MAP: Readonly<Partial<Record<PresetCategory, PromptChannelId>>> = {
-    prompt_story: 'story',
-    prompt_vocab: 'vocab',
-    prompt_character: 'character',
-    prompt_material: 'material',
-};
+export const PROMPT_CHANNEL_KEY_MAP = PROMPT_CHANNEL_CATEGORY_MAP;
 
-export const MATERIAL_CONFIG_ACTIVE_FIELD_MAP: Readonly<
-    Partial<
-        Record<
-            PresetCategory,
-            | 'activeCharacterPresetId'
-            | 'activeOutfitPresetId'
-            | 'activeExtractionPresetId'
-            | 'activeFormatPresetId'
-        >
-    >
-> = {
-    characters: 'activeCharacterPresetId',
-    outfits: 'activeOutfitPresetId',
-    material_extractions: 'activeExtractionPresetId',
-    material_formats: 'activeFormatPresetId',
-};
+export { MATERIAL_CONFIG_ACTIVE_FIELD_MAP };
 
 export function buildUnifiedPresetKey(
     category: PresetCategory,
@@ -351,7 +224,7 @@ export function filterUnifiedEntries(
     searchQuery: string
 ): UnifiedPresetEntry[] {
     const query = searchQuery.trim().toLowerCase();
-    const showProv = category === 'all' || category === 'drawing' || category === 'prompts';
+    const showProv = category === 'all' || isProviderMapPresetCategory(category);
 
     return entries.filter((entry) => {
         if (category !== 'all' && entry.category !== category) {

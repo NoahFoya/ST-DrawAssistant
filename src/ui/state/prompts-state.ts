@@ -15,6 +15,7 @@ import type { Disposable } from '../types';
 import type { PresetActionType } from '../composite';
 import {
     AppValidationError,
+    PROMPT_CHANNEL_ENTRIES,
     normalizePresetNameKey,
     parsePresetBatchJson,
     stripJsonExtension,
@@ -60,40 +61,23 @@ export interface PromptChannelMeta {
     readonly desc: string;
 }
 
-export const PROMPT_CHANNELS: readonly PromptChannelMeta[] = [
-    {
-        id: 'story',
-        category: 'prompt_story',
-        label: CHANNELS_UI.story.label,
-        defaultDepth: 0,
-        defaultOrder: 10,
-        desc: CHANNELS_UI.story.desc,
-    },
-    {
-        id: 'vocab',
-        category: 'prompt_vocab',
-        label: CHANNELS_UI.vocab.label,
-        defaultDepth: 7,
-        defaultOrder: 200,
-        desc: CHANNELS_UI.vocab.desc,
-    },
-    {
-        id: 'character',
-        category: 'prompt_character',
-        label: CHANNELS_UI.character.label,
-        defaultDepth: 0,
-        defaultOrder: 20,
-        desc: CHANNELS_UI.character.desc,
-    },
-    {
-        id: 'material',
-        category: 'prompt_material',
-        label: CHANNELS_UI.material.label,
-        defaultDepth: 0,
-        defaultOrder: 30,
-        desc: CHANNELS_UI.material.desc,
-    },
-];
+const CHANNEL_DEFAULTS: Readonly<Record<PromptChannelId, { depth: number; order: number }>> = {
+    story: { depth: 0, order: 10 },
+    vocab: { depth: 7, order: 200 },
+    character: { depth: 0, order: 20 },
+    material: { depth: 0, order: 30 },
+};
+
+export const PROMPT_CHANNELS: readonly PromptChannelMeta[] = PROMPT_CHANNEL_ENTRIES.map(
+    ({ channelId, category }) => ({
+        id: channelId,
+        category,
+        label: CHANNELS_UI[channelId].label,
+        defaultDepth: CHANNEL_DEFAULTS[channelId].depth,
+        defaultOrder: CHANNEL_DEFAULTS[channelId].order,
+        desc: CHANNELS_UI[channelId].desc,
+    })
+);
 
 export type PromptsSubTabId = PromptChannelId | 'preview';
 

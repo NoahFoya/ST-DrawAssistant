@@ -11,10 +11,6 @@ import type {
     PresetItem,
 } from '@types';
 import { DEFAULT_EXTRACTION_CONFIG } from '../../../pipeline/archive-extractor';
-import {
-    normalizeCharacterData,
-    normalizeOutfitData,
-} from '../../../pipeline/material-definitions';
 import { getResolvedSessionMaterials } from '../../../store';
 import { SessionActivationList, SessionImportBar } from '../../composite';
 import {
@@ -110,9 +106,7 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                             variant="compact"
                             entries={resolved.characters}
                             emptyText={QUICK_MAT_UI.charactersList.emptyText}
-                            getDisplayName={(entry) =>
-                                normalizeCharacterData(entry.item.data).name || entry.item.name
-                            }
+                            getDisplayName={(entry) => entry.item.data.name || entry.item.name}
                             onUpdateRule={(id, patch) =>
                                 state.updateSessionMaterialRule('character', id, patch)
                             }
@@ -128,9 +122,7 @@ export function QuickMaterialsTab(props: QuickPanelSubViewProps): VNode {
                             variant="compact"
                             entries={resolved.outfits}
                             emptyText={QUICK_MAT_UI.outfitsList.emptyText}
-                            getDisplayName={(entry) =>
-                                normalizeOutfitData(entry.item.data).name || entry.item.name
-                            }
+                            getDisplayName={(entry) => entry.item.data.name || entry.item.name}
                             onUpdateRule={(id, patch) =>
                                 state.updateSessionMaterialRule('outfit', id, patch)
                             }

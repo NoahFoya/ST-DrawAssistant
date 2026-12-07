@@ -8,8 +8,6 @@
  */
 
 import type {
-    CharacterPresetData,
-    OutfitPresetData,
     PresetCategory,
     PresetItem,
     ProviderType,
@@ -19,6 +17,8 @@ import {
     buildPresetBundlePayload,
     buildPresetCollectionPayload,
     formatBatchImportSummary,
+    getPresetCategoryMeta,
+    isValidPresetCategory,
     normalizePresetNameKey,
     parseComfyWorkflowBatchData,
     parsePresetBatchData,
@@ -29,28 +29,14 @@ import {
     type ParsedPresetCandidate,
     type PresetBundlePayload,
 } from '../../domain';
-import {
-    normalizeCharacterData,
-    normalizeOutfitData,
-    resolveOutfitIdsFromRefs,
-} from '../../pipeline/material-definitions';
+import { presetTransferService } from '../../pipeline/preset-transfer-service';
 import { settingsStore } from '../../store/settings-store';
-import {
-    attachEmbeddedAvatarToData,
-    importEmbeddedAvatarFromData,
-    materialImageStorage,
-} from '../../store/material-image-storage';
 import { downloadJsonFile, readFileAsText } from '../../util/browser-io';
 import { logger } from '../../util/logger';
 import { isPlainObject } from '../../util/object-safety';
 import { Toast } from '../feedback/toast';
-import { exportSinglePresetToFile, generateUniquePresetId } from './preset-crud-ops';
-import {
-    DESCRIPTOR_BY_CATEGORY,
-    VALID_CATEGORIES,
-    VALID_PROVIDERS,
-    type UnifiedPresetEntry,
-} from './unified-preset-catalog';
+import { exportSinglePresetToFile } from './preset-crud-ops';
+import { VALID_PROVIDERS, type UnifiedPresetEntry } from './unified-preset-catalog';
 
 export interface PresetCollectionTransferCallbacks {
     readonly isDisposed: () => boolean;
@@ -70,16 +56,12 @@ async function buildExportablePresetItem(
     );
     if (!item) return null;
 
-    const clonedData = structuredClone(item.data);
-    if (
-        (entry.category === 'characters' || entry.category === 'outfits') &&
-        isPlainObject(clonedData)
-    ) {
-        await attachEmbeddedAvatarToData(clonedData);
-    }
+    const exportData = isPlainObject(item.data)
+        ? await presetTransferService.prepareExportDataWithEmbeddedAvatar(entry.category, item.data)
+        : structuredClone(item.data);
     return {
         ...item,
-        data: clonedData,
+        data: exportData as Record<string, unknown>,
     };
 }
 
@@ -173,10 +155,9 @@ function resolveBucketTarget(
     getSelectedCategoryFilter: () => 'all' | PresetCategory,
     getSelectedProviderFilter: () => 'all' | ProviderType
 ): { targetCategory: PresetCategory; targetProvider?: ProviderType } {
-    let targetCategory: PresetCategory | null =
-        typeof params.category === 'string' && VALID_CATEGORIES.has(params.category)
-            ? (params.category as PresetCategory)
-            : null;
+    let targetCategory: PresetCategory | null = isValidPresetCategory(params.category)
+        ? params.category
+        : null;
     let targetProvider: ProviderType | undefined =
         typeof params.provider === 'string' && VALID_PROVIDERS.has(params.provider)
             ? (params.provider as ProviderType)
@@ -195,10 +176,7 @@ function resolveBucketTarget(
         targetCategory = filterCat;
     }
 
-    const desc = DESCRIPTOR_BY_CATEGORY.get(targetCategory);
-    if (!desc) {
-        throw new AppValidationError(`不支持的预设分类: ${targetCategory}`);
-    }
+    const desc = getPresetCategoryMeta(targetCategory);
     if (desc.supportsProvider && !targetProvider) {
         if (params.strictTagOnly) {
             throw new AppValidationError(
@@ -237,10 +215,7 @@ async function commitBucketCandidates(params: {
         importedOutfitIdMap,
         isDisposed,
     } = params;
-    const desc = DESCRIPTOR_BY_CATEGORY.get(targetCategory);
-    if (!desc) {
-        throw new AppValidationError(`不支持的预设分类: ${targetCategory}`);
-    }
+    const desc = getPresetCategoryMeta(targetCategory);
 
     const cacheKey = `${targetCategory}:${targetProvider || ''}`;
     let nameSet = existingNamesCache.get(cacheKey);
@@ -283,69 +258,28 @@ async function commitBucketCandidates(params: {
             nameSet,
             desc.defaultFallbackName
         );
-        const newId = generateUniquePresetId(usedIds, idPrefix);
-        usedIds.add(newId);
-
-        let finalData: Record<string, unknown> = sanitizedData;
-        let importedAvatarId = '';
-
-        if (targetCategory === 'characters' || targetCategory === 'outfits') {
-            const avatarRes = await importEmbeddedAvatarFromData(sanitizedData, isDisposed);
-            if (avatarRes.aborted) {
-                return { importedCount, failedCount, firstError };
-            }
-            importedAvatarId = avatarRes.avatarId;
-            if (targetCategory === 'characters') {
-                const baseChar = normalizeCharacterData({
-                    ...sanitizedData,
-                    name: finalName,
-                    avatarId: importedAvatarId,
-                });
-                const remappedRefs = (baseChar.boundOutfitIds || []).map(
-                    (ref) => importedOutfitIdMap.get(ref) ?? ref
-                );
-                const existingOutfits = settingsStore.getPresets<OutfitPresetData>('outfits');
-                const charData: CharacterPresetData = {
-                    ...baseChar,
-                    boundOutfitIds: resolveOutfitIdsFromRefs(remappedRefs, existingOutfits),
-                };
-                finalData = charData as unknown as Record<string, unknown>;
-            } else {
-                const outfitData: OutfitPresetData = normalizeOutfitData({
-                    ...sanitizedData,
-                    name: finalName,
-                    avatarId: importedAvatarId,
-                });
-                finalData = outfitData as unknown as Record<string, unknown>;
-            }
-        }
 
         try {
-            settingsStore.savePreset(
-                targetCategory,
-                {
-                    id: newId,
-                    name: finalName,
-                    ...(candidate.description
-                        ? { description: candidate.description }
-                        : typeof finalData.description === 'string' &&
-                            finalData.description.trim()
-                          ? { description: finalData.description.trim() }
-                          : {}),
-                    data: finalData,
-                    updatedAt: Date.now(),
-                },
-                targetProvider
-            );
+            const committed = await presetTransferService.commitImportedPresetItem({
+                category: targetCategory,
+                provider: targetProvider,
+                idPrefix,
+                finalName,
+                ...(candidate.description ? { description: candidate.description } : {}),
+                rawData: sanitizedData,
+                outfitIdMap: importedOutfitIdMap,
+                existingIds: usedIds,
+                isDisposed,
+            });
+            if (committed.aborted) {
+                return { importedCount, failedCount, firstError };
+            }
             if (targetCategory === 'outfits' && candidate.sourceId) {
-                importedOutfitIdMap.set(candidate.sourceId, newId);
+                importedOutfitIdMap.set(candidate.sourceId, committed.id);
             }
             touchedCategories.add(targetCategory);
             importedCount += 1;
         } catch (saveErr: unknown) {
-            if (importedAvatarId) {
-                void materialImageStorage.deleteAvatar(importedAvatarId);
-            }
             failedCount += 1;
             firstError ??= saveErr instanceof Error ? saveErr.message : String(saveErr);
         }

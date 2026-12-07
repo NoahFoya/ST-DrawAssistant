@@ -666,7 +666,6 @@ export class MaterialsState implements Disposable {
 
         if (action === 'save') {
             const oldBaselineAvatar = ctrl.baselineSnapshot.value?.avatarId || '';
-            const prevCurrentPreset = ctrl.currentPreset.value;
             const trimmedDraftName = (ctrl.draftConfig.value?.name || '').trim();
             if (!trimmedDraftName) {
                 Toast.show(
@@ -687,15 +686,8 @@ export class MaterialsState implements Disposable {
                 Toast.show('预设名称已存在，请修改名称后再保存', { level: 'warning' });
                 return false;
             }
-            if (prevCurrentPreset) {
-                ctrl.currentPreset.value = {
-                    ...prevCurrentPreset,
-                    name: trimmedDraftName,
-                };
-            }
             const ok = await ctrl.handleAction('save', targetId);
             if (!ok) {
-                ctrl.currentPreset.value = prevCurrentPreset;
                 return false;
             }
             const currentAvatar = ctrl.baselineSnapshot.value?.avatarId || '';
@@ -720,25 +712,7 @@ export class MaterialsState implements Disposable {
         }
 
         if (action === 'rename') {
-            const wasDirty = ctrl.isDirty.value;
-            const ok = await ctrl.handleAction('rename', targetId);
-            if (!ok) return false;
-            const renamed = ctrl.currentPreset.value;
-            if (renamed) {
-                if (wasDirty) {
-                    ctrl.baselineSnapshot.value = {
-                        ...ctrl.baselineSnapshot.value,
-                        name: renamed.name,
-                    };
-                    ctrl.draftConfig.value = {
-                        ...ctrl.draftConfig.value,
-                        name: renamed.name,
-                    };
-                } else {
-                    ctrl.reloadFromStore();
-                }
-            }
-            return true;
+            return await ctrl.handleAction('rename', targetId);
         }
 
         if (action === 'select') {

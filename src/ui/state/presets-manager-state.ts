@@ -9,6 +9,7 @@
 
 import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { PresetCategory, ProviderType, WorkflowPresetData } from '@types';
+import { isProviderMapPresetCategory } from '../../domain';
 import { settingsStore } from '../../store/settings-store';
 import { materialImageStorage } from '../../store/material-image-storage';
 import { promptInjector } from '../../pipeline/prompt-injector';
@@ -94,7 +95,7 @@ export class PresetsManagerState implements Disposable {
 
         this.showProviderFilter = computed(() => {
             const cat = this.selectedCategory.value;
-            return cat === 'all' || cat === 'drawing' || cat === 'prompts';
+            return cat === 'all' || isProviderMapPresetCategory(cat);
         });
 
         this.filteredEntries = computed(() =>

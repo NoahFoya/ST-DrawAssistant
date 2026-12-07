@@ -10,7 +10,7 @@
  * 3. 支持从全局预设库显式导入或覆盖到当前会话 (`importGlobalToSession`)，
  *    也支持将当前会话中新增或演进的档案导出或覆盖写回至全局预设库 (`exportSessionToGlobal`)，写回时保留当前会话副本不移除；
  * 4. 宿主未打开聊天（如酒馆欢迎页 `chatId` 为空）或缺少 `chatMetadata` 时，写入不会静默持久化到无效对象，而是按会话告警并暂存页面内存；
- * 5. 维护按 `chatId`、`fallbackKey`、`hostMetaRef`、`rawRef` 与内部版本号校验的只读读取缓存，减少重复标准化与深拷贝开销。
+ * 5. 在水合解析与状态写入边界一次性完成角色/服装档案数据结构标准化及关联绑定服装统一拷入，并维护只读读取缓存。
  */
 
 import type {
@@ -22,6 +22,7 @@ import type {
     SessionMaterialState,
     SessionMaterialSyncMeta,
 } from '@types';
+import { normalizeCharacterData, normalizeOutfitData } from '../domain/material';
 import { normalizePresetNameKey } from '../domain/preset/preset-validation';
 import {
     getHostActiveChatId,
@@ -154,7 +155,10 @@ function normalizeRulesDict(
     return out;
 }
 
-function normalizePresetDict<T>(raw: unknown): Record<string, PresetItem<T>> {
+function normalizePresetDict<T>(
+    raw: unknown,
+    normalizeData: (rawData: Record<string, unknown>) => T
+): Record<string, PresetItem<T>> {
     if (!isPlainObject(raw)) {
         return {};
     }
@@ -164,10 +168,12 @@ function normalizePresetDict<T>(raw: unknown): Record<string, PresetItem<T>> {
         if (!isPlainObject(val) || !isPlainObject(val.data)) continue;
         const id = typeof val.id === 'string' && val.id.trim() ? val.id.trim() : key.trim();
         const name = typeof val.name === 'string' ? val.name : '';
+        const cloned = structuredClone(val) as Record<string, unknown>;
         out[id] = {
-            ...(structuredClone(val) as unknown as PresetItem<T>),
+            ...(cloned as unknown as PresetItem<T>),
             id,
             name,
+            data: normalizeData(cloned.data as Record<string, unknown>),
         };
     }
     return out;
@@ -207,8 +213,14 @@ export function normalizeSessionMaterialState(raw: unknown): SessionMaterialStat
             ? Math.floor(scanDepthRaw)
             : empty.scanDepth;
 
-    const sessionCharacters = normalizePresetDict<CharacterPresetData>(raw.sessionCharacters);
-    const sessionOutfits = normalizePresetDict<OutfitPresetData>(raw.sessionOutfits);
+    const sessionCharacters = normalizePresetDict<CharacterPresetData>(
+        raw.sessionCharacters,
+        normalizeCharacterData
+    );
+    const sessionOutfits = normalizePresetDict<OutfitPresetData>(
+        raw.sessionOutfits,
+        normalizeOutfitData
+    );
 
     return {
         version: 1,
@@ -452,9 +464,12 @@ export class SessionMaterialStore {
 
     private commitState(
         nextState: SessionMaterialState,
-        reason: SessionMaterialCommitReason
+        reason: SessionMaterialCommitReason,
+        options?: { readonly alreadyNormalized?: boolean }
     ): SessionMaterialState {
-        const normalized = normalizeSessionMaterialState(nextState);
+        const normalized = options?.alreadyNormalized
+            ? nextState
+            : normalizeSessionMaterialState(nextState);
         const stored = structuredClone(normalized);
         const chatId = getHostActiveChatId();
         const fallbackKey = chatId || DEFAULT_FALLBACK_CHAT_KEY;
@@ -500,7 +515,8 @@ export class SessionMaterialStore {
                 ...cur,
                 scanDepth: nextScanDepth,
             },
-            'config-updated'
+            'config-updated',
+            { alreadyNormalized: true }
         );
     }
 
@@ -544,12 +560,104 @@ export class SessionMaterialStore {
                     },
                 },
             },
-            'rule-updated'
+            'rule-updated',
+            { alreadyNormalized: true }
         );
     }
 
     /**
-     * 向当前会话新增或保存更新一条角色/服装档案。
+     * 在当前提交草稿中解析并统一拷入角色 `boundOutfitIds` 尚未收录到会话的全局绑定服装：
+     * 已存在于当前会话（含命中 `syncMeta.globalId`）时直接复用其会话 ID 并跳过重复写入。
+     */
+    private resolveOrImportBoundOutfits(
+        rawBoundIds: readonly string[],
+        nextSessionOutfits: Record<string, PresetItem<OutfitPresetData>>,
+        nextOutfitRules: Record<string, MaterialItemActivationRule>,
+        nextSyncMeta: Record<string, SessionMaterialSyncMeta>,
+        now: number,
+        options: { readonly dropUnresolved: boolean }
+    ): { readonly remappedBoundIds: string[]; readonly bundledOutfitCount: number } {
+        if (rawBoundIds.length === 0) {
+            return { remappedBoundIds: [], bundledOutfitCount: 0 };
+        }
+
+        const remappedBoundIds: string[] = [];
+        let bundledOutfitCount = 0;
+        let cachedGlobalOutfits: PresetItem<OutfitPresetData>[] | null = null;
+
+        const pushUniqueId = (id: string) => {
+            if (id && !remappedBoundIds.includes(id)) {
+                remappedBoundIds.push(id);
+            }
+        };
+
+        for (const rawBid of rawBoundIds) {
+            const cleanBid = (rawBid || '').trim();
+            if (!cleanBid) continue;
+
+            if (cleanBid in nextSessionOutfits) {
+                pushUniqueId(cleanBid);
+                continue;
+            }
+
+            const linkedEntry = Object.entries(nextSyncMeta).find(
+                ([k, meta]) =>
+                    k.startsWith('outfit:') &&
+                    meta.globalId === cleanBid &&
+                    k.slice('outfit:'.length) in nextSessionOutfits
+            );
+            if (linkedEntry) {
+                pushUniqueId(linkedEntry[0].slice('outfit:'.length));
+                continue;
+            }
+
+            if (cachedGlobalOutfits === null) {
+                cachedGlobalOutfits = this.globalPort ? this.globalPort.getOutfits() : [];
+            }
+            const globalOutfit = cachedGlobalOutfits.find((o) => o.id === cleanBid);
+            if (!globalOutfit) {
+                if (!options.dropUnresolved) {
+                    pushUniqueId(cleanBid);
+                }
+                continue;
+            }
+
+            const usedOutfitIds = new Set(Object.keys(nextSessionOutfits));
+            const sessionOutfitId = !usedOutfitIds.has(cleanBid)
+                ? cleanBid
+                : buildUniqueSessionId('outfit', globalOutfit.name || 'outfit', usedOutfitIds);
+            const outfitName = resolveUniquePresetCopyName(
+                (globalOutfit.name || globalOutfit.data?.name || '专属服装').trim(),
+                Object.values(nextSessionOutfits)
+            );
+            const normalizedOutfitData = normalizeOutfitData(globalOutfit.data);
+            normalizedOutfitData.name = outfitName;
+            const clonedOutfit: PresetItem<OutfitPresetData> = {
+                ...structuredClone(globalOutfit),
+                id: sessionOutfitId,
+                name: outfitName,
+                data: normalizedOutfitData,
+                updatedAt: now,
+            };
+
+            nextSessionOutfits[sessionOutfitId] = clonedOutfit;
+            nextOutfitRules[sessionOutfitId] = {
+                enabled: false,
+                triggerMode: 'keyword',
+            };
+            nextSyncMeta[buildSyncMetaKey('outfit', sessionOutfitId)] = {
+                globalId: globalOutfit.id,
+                syncedAt: now,
+            };
+            bundledOutfitCount += 1;
+            pushUniqueId(sessionOutfitId);
+        }
+
+        return { remappedBoundIds, bundledOutfitCount };
+    }
+
+    /**
+     * 向当前会话新增或保存更新一条角色/服装档案（写入边界完成标准化并随同导入关联全局服装）。
      */
     public upsertSessionMaterial<T extends CharacterPresetData | OutfitPresetData>(
         kind: 'character' | 'outfit',
@@ -565,20 +673,41 @@ export class SessionMaterialStore {
         const targetId = cleanId || buildUniqueSessionId(kind, item.name || 'session', usedIds);
 
         const now = Date.now();
-        const clonedData = structuredClone(item.data);
-        const trimmedName = (item.name || clonedData.name || '').trim();
+        const normalizedData =
+            kind === 'character'
+                ? normalizeCharacterData(item.data as unknown as Record<string, unknown>)
+                : normalizeOutfitData(item.data as unknown as Record<string, unknown>);
+        const trimmedName = (item.name || normalizedData.name || '').trim();
         if (trimmedName) {
-            clonedData.name = trimmedName;
+            normalizedData.name = trimmedName;
         }
+
+        const nextSessionOutfits = { ...cur.sessionOutfits };
+        const nextOutfitRules = { ...cur.outfitRules };
+        const nextSyncMeta = { ...(cur.syncMeta || {}) };
+        if (kind === 'character') {
+            const charData = normalizedData as CharacterPresetData;
+            if (charData.boundOutfitIds.length > 0) {
+                const { remappedBoundIds } = this.resolveOrImportBoundOutfits(
+                    charData.boundOutfitIds,
+                    nextSessionOutfits,
+                    nextOutfitRules,
+                    nextSyncMeta,
+                    now,
+                    { dropUnresolved: false }
+                );
+                charData.boundOutfitIds = remappedBoundIds;
+            }
+        }
+
         const savedItem: PresetItem<T> = {
             ...structuredClone(item),
             id: targetId,
             name: trimmedName || item.name || targetId,
-            data: clonedData,
+            data: normalizedData as T,
             updatedAt: item.updatedAt || now,
         };
 
-        const nextSyncMeta = { ...(cur.syncMeta || {}) };
         if (options?.globalSyncId) {
             nextSyncMeta[buildSyncMetaKey(kind, targetId)] = {
                 globalId: options.globalSyncId,
@@ -586,7 +715,8 @@ export class SessionMaterialStore {
             };
         }
 
-        const nextRules = { ...cur[ruleGroup] };
+        const nextRules =
+            kind === 'outfit' ? nextOutfitRules : { ...cur[ruleGroup] };
         const prevRule = nextRules[targetId];
         if (!prevRule || options?.enable !== undefined || options?.triggerMode !== undefined) {
             nextRules[targetId] = {
@@ -598,14 +728,26 @@ export class SessionMaterialStore {
         this.commitState(
             {
                 ...cur,
-                [storeKey]: {
-                    ...existingMap,
-                    [targetId]: savedItem,
-                },
-                [ruleGroup]: nextRules,
+                sessionOutfits:
+                    kind === 'outfit'
+                        ? {
+                              ...nextSessionOutfits,
+                              [targetId]: savedItem as unknown as PresetItem<OutfitPresetData>,
+                          }
+                        : nextSessionOutfits,
+                sessionCharacters:
+                    kind === 'character'
+                        ? {
+                              ...cur.sessionCharacters,
+                              [targetId]: savedItem as unknown as PresetItem<CharacterPresetData>,
+                          }
+                        : cur.sessionCharacters,
+                outfitRules: kind === 'outfit' ? nextRules : nextOutfitRules,
+                characterRules: kind === 'character' ? nextRules : cur.characterRules,
                 syncMeta: nextSyncMeta,
             },
-            options?.reason ?? 'material-synced'
+            options?.reason ?? 'material-synced',
+            { alreadyNormalized: true }
         );
         return savedItem;
     }
@@ -650,7 +792,8 @@ export class SessionMaterialStore {
                 [ruleGroup]: nextRules,
                 syncMeta: nextSyncMeta,
             },
-            reason
+            reason,
+            { alreadyNormalized: true }
         );
         return true;
     }
@@ -724,15 +867,16 @@ export class SessionMaterialStore {
         const nextSyncMeta = { ...(cur.syncMeta || {}) };
         let bundledOutfitCount = 0;
 
-        const rawGlobalCopy = structuredClone(globalItem);
+        const normalizedGlobalData =
+            kind === 'character'
+                ? normalizeCharacterData(globalItem.data as unknown as Record<string, unknown>)
+                : normalizeOutfitData(globalItem.data as unknown as Record<string, unknown>);
+        normalizedGlobalData.name = finalName;
         const clonedGlobal: PresetItem<CharacterPresetData | OutfitPresetData> = {
-            ...rawGlobalCopy,
+            ...structuredClone(globalItem),
             id: finalSessionId,
             name: finalName,
-            data: {
-                ...rawGlobalCopy.data,
-                name: finalName,
-            },
+            data: normalizedGlobalData,
             updatedAt: now,
         };
 
@@ -740,71 +884,16 @@ export class SessionMaterialStore {
             const charItem = clonedGlobal as PresetItem<CharacterPresetData>;
             const rawBoundIds = charItem.data.boundOutfitIds || [];
             if (rawBoundIds.length > 0) {
-                const globalOutfits = this.globalPort.getOutfits();
-                const remappedBoundIds: string[] = [];
-                for (const rawBid of rawBoundIds) {
-                    const cleanBid = (rawBid || '').trim();
-                    if (!cleanBid) continue;
-
-                    // 优先复用当前会话内已存在（同 ID 或关联同 globalId）的服装副本并保留其现有启用状态
-                    let existingSessionOutfitId =
-                        cleanBid in nextSessionOutfits ? cleanBid : undefined;
-                    if (!existingSessionOutfitId) {
-                        const linkedOutfitEntry = Object.entries(nextSyncMeta).find(
-                            ([k, meta]) =>
-                                k.startsWith('outfit:') &&
-                                meta.globalId === cleanBid &&
-                                k.slice('outfit:'.length) in nextSessionOutfits
-                        );
-                        existingSessionOutfitId = linkedOutfitEntry?.[0].slice('outfit:'.length);
-                    }
-                    if (existingSessionOutfitId) {
-                        if (!remappedBoundIds.includes(existingSessionOutfitId)) {
-                            remappedBoundIds.push(existingSessionOutfitId);
-                        }
-                        continue;
-                    }
-
-                    const globalOutfit = globalOutfits.find((o) => o.id === cleanBid);
-                    if (!globalOutfit) {
-                        continue;
-                    }
-                    const usedOutfitIds = new Set(Object.keys(nextSessionOutfits));
-                    const sessionOutfitId = !usedOutfitIds.has(cleanBid)
-                        ? cleanBid
-                        : buildUniqueSessionId('outfit', globalOutfit.name || 'outfit', usedOutfitIds);
-                    const outfitName = resolveUniquePresetCopyName(
-                        (globalOutfit.name || globalOutfit.data?.name || '专属服装').trim(),
-                        Object.values(nextSessionOutfits)
-                    );
-                    const rawOutfitCopy = structuredClone(globalOutfit);
-                    const clonedOutfit: PresetItem<OutfitPresetData> = {
-                        ...rawOutfitCopy,
-                        id: sessionOutfitId,
-                        name: outfitName,
-                        data: {
-                            ...rawOutfitCopy.data,
-                            name: outfitName,
-                        },
-                        updatedAt: now,
-                    };
-
-                    nextSessionOutfits[sessionOutfitId] = clonedOutfit;
-                    // 随角色拷入的专属服装默认关闭独立启用开关，仅在角色注入时随 boundOutfitIds 自动一并展开
-                    nextOutfitRules[sessionOutfitId] = {
-                        enabled: false,
-                        triggerMode: 'keyword',
-                    };
-                    nextSyncMeta[buildSyncMetaKey('outfit', sessionOutfitId)] = {
-                        globalId: globalOutfit.id,
-                        syncedAt: now,
-                    };
-                    bundledOutfitCount += 1;
-                    if (!remappedBoundIds.includes(sessionOutfitId)) {
-                        remappedBoundIds.push(sessionOutfitId);
-                    }
-                }
-                charItem.data.boundOutfitIds = remappedBoundIds;
+                const resolvedOutfits = this.resolveOrImportBoundOutfits(
+                    rawBoundIds,
+                    nextSessionOutfits,
+                    nextOutfitRules,
+                    nextSyncMeta,
+                    now,
+                    { dropUnresolved: true }
+                );
+                charItem.data.boundOutfitIds = resolvedOutfits.remappedBoundIds;
+                bundledOutfitCount = resolvedOutfits.bundledOutfitCount;
             }
             nextSessionChars[finalSessionId] = charItem;
             const prevRule = nextCharRules[finalSessionId];
@@ -839,7 +928,8 @@ export class SessionMaterialStore {
                 sessionOutfits: nextSessionOutfits,
                 syncMeta: nextSyncMeta,
             },
-            'material-synced'
+            'material-synced',
+            { alreadyNormalized: true }
         );
 
         return {

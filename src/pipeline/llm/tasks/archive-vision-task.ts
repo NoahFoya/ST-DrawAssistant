@@ -209,7 +209,7 @@ function buildExtractedCharacterItem(
     rawChar: Record<string, unknown>,
     avatarId?: string,
     linkedOutfitName?: string
-): ExtractedArchiveItem {
+): { item: ExtractedArchiveItem; draft: CharacterPresetData } {
     const parts = normalizeVisionPartsMap('character', rawChar.parts);
     const name = cleanTextField(rawChar.name) || 'AI 识图角色';
     const aliases = cleanTextField(rawChar.aliases);
@@ -230,23 +230,26 @@ function buildExtractedCharacterItem(
         parts,
     });
     return {
-        kind: 'character',
-        rawBlock: '',
-        startIndex: 0,
-        name: normalized.name,
-        aliases: normalized.aliases,
-        trigger: normalized.trigger,
-        description: normalized.description,
-        boundOutfitIds: normalized.boundOutfitIds,
-        ...(normalized.avatarId ? { avatarId: normalized.avatarId } : {}),
-        parts: normalized.parts as Record<string, string>,
+        item: {
+            kind: 'character',
+            rawBlock: '',
+            startIndex: 0,
+            name: normalized.name,
+            aliases: normalized.aliases,
+            trigger: normalized.trigger,
+            description: normalized.description,
+            boundOutfitIds: normalized.boundOutfitIds,
+            ...(normalized.avatarId ? { avatarId: normalized.avatarId } : {}),
+            parts: normalized.parts as Record<string, string>,
+        },
+        draft: normalized,
     };
 }
 
 function buildExtractedOutfitItem(
     rawOutfit: Record<string, unknown>,
     avatarId?: string
-): ExtractedArchiveItem {
+): { item: ExtractedArchiveItem; draft: OutfitPresetData } {
     const parts = normalizeVisionPartsMap('outfit', rawOutfit.parts);
     const stylePrompt = cleanTagField(rawOutfit.stylePrompt);
     if (stylePrompt && !parts.style) {
@@ -265,16 +268,19 @@ function buildExtractedOutfitItem(
         parts,
     });
     return {
-        kind: 'outfit',
-        rawBlock: '',
-        startIndex: 0,
-        name: normalized.name,
-        aliases: normalized.aliases,
-        trigger: normalized.trigger,
-        description: normalized.description,
-        boundOutfitIds: [],
-        ...(normalized.avatarId ? { avatarId: normalized.avatarId } : {}),
-        parts: normalized.parts as Record<string, string>,
+        item: {
+            kind: 'outfit',
+            rawBlock: '',
+            startIndex: 0,
+            name: normalized.name,
+            aliases: normalized.aliases,
+            trigger: normalized.trigger,
+            description: normalized.description,
+            boundOutfitIds: [],
+            ...(normalized.avatarId ? { avatarId: normalized.avatarId } : {}),
+            parts: normalized.parts as Record<string, string>,
+        },
+        draft: normalized,
     };
 }
 
@@ -369,35 +375,20 @@ export async function runArchiveVisionTask(
 
     let outfitNameForBinding: string | undefined;
     if ((options.scope === 'outfit' || options.scope === 'both') && rawOutfit) {
-        const outfitItem = buildExtractedOutfitItem(rawOutfit, options.avatarIdForItems);
-        items.push(outfitItem);
-        outfitNameForBinding = outfitItem.name;
-        outfitDraft = normalizeOutfitData({
-            name: outfitItem.name,
-            aliases: outfitItem.aliases,
-            trigger: outfitItem.trigger,
-            description: outfitItem.description,
-            avatarId: outfitItem.avatarId ?? '',
-            parts: outfitItem.parts,
-        });
+        const builtOutfit = buildExtractedOutfitItem(rawOutfit, options.avatarIdForItems);
+        items.push(builtOutfit.item);
+        outfitNameForBinding = builtOutfit.item.name;
+        outfitDraft = builtOutfit.draft;
     }
 
     if ((options.scope === 'character' || options.scope === 'both') && rawChar) {
-        const charItem = buildExtractedCharacterItem(
+        const builtChar = buildExtractedCharacterItem(
             rawChar,
             options.avatarIdForItems,
             options.scope === 'both' ? outfitNameForBinding : undefined
         );
-        items.unshift(charItem);
-        characterDraft = normalizeCharacterData({
-            name: charItem.name,
-            aliases: charItem.aliases,
-            trigger: charItem.trigger,
-            description: charItem.description,
-            avatarId: charItem.avatarId ?? '',
-            boundOutfitIds: charItem.boundOutfitIds,
-            parts: charItem.parts,
-        });
+        items.unshift(builtChar.item);
+        characterDraft = builtChar.draft;
     }
 
     if (items.length === 0) {

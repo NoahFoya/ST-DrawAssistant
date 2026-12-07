@@ -2,8 +2,10 @@
  * 通用预设状态控制器 (PresetController)。
  *
  * @remarks
- * 封装预设的查询、切换、新建、保存、另存为、重命名、导入、导出与删除逻辑。
- * 基于 @preact/signals 维护当前预设快照、未保存草稿、修改字段集与失效字段集。
+ * 封装预设的查询、切换、新建、保存、另存为、重命名、导入、导出与删除逻辑：
+ * 1. 基于 `@preact/signals` 维护当前预设快照、未保存草稿、修改字段集与失效字段集；
+ * 2. 支持持久化主选中模式 (`selectionMode: 'store'`) 与局部独立编辑选中模式 (`selectionMode: 'local'`)；
+ * 3. 支持可选存储结构与表单草稿结构的双向转换 (`hydrateDraft` / `serializeDraft`)。
  */
 
 import { signal, computed, type Signal, type ReadonlySignal } from '@preact/signals';
@@ -14,9 +16,16 @@ import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import {
+    AppValidationError,
+    getPresetCategoryMeta,
     parsePresetBatchJson,
+    sanitizeImportedObject,
     validatePresetPayloadError,
 } from '../../domain';
+import type {
+    BatchImportCandidate,
+    BatchParseResult,
+} from '../../pipeline/preset-transfer-service';
 import {
     confirmAndDeletePreset,
     exportPresetBundleToFile,
@@ -35,72 +44,111 @@ export function evaluatePresetDataDirty(
     return PresetController.defaultEvaluateDirty(draft, base);
 }
 
-export interface PresetControllerOptions<TData extends Record<string, unknown>> {
+export interface PresetControllerOptions<
+    TStored extends object,
+    TDraft extends object = TStored,
+> {
     /** 预设所属分类 */
     category: PresetCategory;
-    /** 若为 drawing 分类，需指定归属的提供商类型 */
+    /** 若为按提供商分桶分类（如 drawing / prompts），需指定归属提供商类型 */
     provider?: ProviderType;
-    /** 新建或克隆预设时的 ID 前缀，默认 `${provider || category}_preset_` */
+    /** 选中态管理模式：'store' 同步读写持久化指针，'local' 仅维护控制器内部独立编辑选中 ID */
+    selectionMode?: 'store' | 'local';
+    /** 新建或克隆预设时的 ID 前缀 */
     idPrefix?: string;
     /** 新建预设弹窗的提示语，默认 "请输入新预设名称:" */
     promptMessageForNew?: string;
-    /** 新建预设弹窗的默认名称，默认 "新建预设" */
+    /** 新建预设弹窗的默认名称 */
     defaultNewName?: string;
     /** 重命名弹窗的提示语，默认 "请输入预设新名称:" */
     promptMessageForRename?: string;
-    /**
-     * 另存为预设弹窗提示语。
-     * 若未提供，默认使用 "请输入另存预设的新名称:"，并通过 ConfirmDialog.prompt 交互输入。
-     */
+    /** 另存为预设弹窗提示语 */
     promptMessageForSaveAs?: string;
-    /** 导入预设缺省名称，默认 "导入预设" */
+    /** 导入预设缺省名称 */
     defaultImportName?: string;
     /** 导出文件名前缀 */
     exportFilenamePrefix?: string;
-    /** 新建预设时的干净初始默认模板生成函数。未提供时使用首个基准预设的数据克隆或空对象 */
-    defaultTemplate?: () => TData;
-    /** 删除时要求至少保留的预设数量（如主题要求至少保留 1 套，生图参数预设允许删空为 0） */
+    /** 新建预设时的干净初始默认存储数据生成函数 */
+    defaultTemplate?: () => TStored;
+    /** 删除时要求至少保留的预设数量 */
     minRemainingOnDelete?: number;
     /** 删除受阻时的提示消息 */
     minRemainingWarning?: string;
-    /** 自定义获取预设列表函数（如从独立服务或动态源提供预设列表） */
-    getPresetsOverride?: () => PresetItem<TData>[];
-    /** 读取当前持久化激活预设 ID 的函数 */
-    getActiveId: () => string;
-    /** 将激活预设 ID 写回持久化存储的函数 */
-    setActiveId: (id: string) => void;
+    /** 自定义获取预设列表函数 */
+    getPresetsOverride?: () => PresetItem<TStored>[];
+    /** 持久化选中模式下读取当前激活预设 ID 的函数 */
+    getActiveId?: () => string;
+    /** 持久化选中模式下写回激活预设 ID 的函数 */
+    setActiveId?: (id: string) => void;
+    /** 当选中 ID 缺失或无效时的初始/回落预设解析函数 */
+    resolveFallbackId?: (
+        presets: ReadonlyArray<PresetItem<TStored>>,
+        candidateId: string
+    ) => string;
+    /** 切换或重置脏草稿时是否由控制器弹出确认框（卡片组件自管理确认时设为 false） */
+    confirmSwitchWhenDirty?: boolean;
+    /** 将存储层预设映射为表单草稿结构 */
+    hydrateDraft?: (stored: TStored | undefined, preset: PresetItem<TStored>) => TDraft;
+    /** 将表单草稿还原为存储层结构（返回 null 表示校验未通过并中止操作） */
+    serializeDraft?: (
+        draft: TDraft,
+        existing: TStored | undefined,
+        action: 'save' | 'new' | 'saveAs' | 'export'
+    ) => TStored | null;
+    /** 自定义草稿克隆方法 */
+    cloneDraft?: (draft: TDraft) => TDraft;
+    /** 切换/新建预设前空池默认值草稿 */
+    emptyDraft?: () => TDraft;
     /** 保存或另存为预设前的必填项校验，返回缺失字段名称列表 */
-    validateRequired?: (draft: TData) => string[];
-    /** 执行新建、保存、另存为操作前的额外前置校验 */
-    canPerformAction?: (action: PresetActionType, draft: TData) => { allowed: boolean; message?: string };
-    /** 自定义脏字段集计算函数；未提供时默认执行键序无关的规范深比较（顶层将 undefined 与空串视作等价） */
-    evaluateDirtyFields?: (draft: TData, baseline: TData) => Set<string>;
-    /** 自定义失效字段集计算函数（如检查绑定的工作流或提示词 ID 是否存在） */
-    evaluateInvalidFields?: (draft: TData) => Set<string>;
+    validateRequired?: (draft: TDraft) => string[];
+    /** 执行动作前的前置校验 */
+    canPerformAction?: (
+        action: PresetActionType,
+        draft: TDraft
+    ) => { allowed: boolean; message?: string };
+    /** 自定义脏字段集计算函数 */
+    evaluateDirtyFields?: (draft: TDraft, baseline: TDraft) => Set<string>;
+    /** 自定义失效字段集计算函数 */
+    evaluateInvalidFields?: (draft: TDraft) => Set<string>;
+    /** 自定义批量文件解析函数 */
+    parseBatchFile?: (rawText: string, file: File) => BatchParseResult<Record<string, unknown>>;
+    /** 自定义导入条目校验（undefined 则沿用分类标准校验） */
+    validateImportCandidate?: (
+        candidate: BatchImportCandidate<Record<string, unknown>>
+    ) => AppValidationError | null;
     /** 预设切换、重置或保存完成后的回调 */
-    onPresetApplied?: (preset: PresetItem<TData> | null, draft: TData) => void;
+    onPresetApplied?: (preset: PresetItem<TStored> | null, draft: TDraft) => void;
+    /** 预设被删除后的通知回调 */
+    onPresetDeleted?: (deletedId: string, remaining: PresetItem<TStored>[]) => void;
     /** 草稿字段发生修改时的回调 */
-    onDraftChanged?: (draft: TData) => void;
+    onDraftChanged?: (draft: TDraft) => void;
+    /** 动作成功单文件导入 Toast 格式化函数 */
+    formatImportToast?: (importedName: string, summaryMessage: string) => string | null;
     /** 是否在保存、新建、重命名、删除、重置时弹出 Toast 提示 */
     showToast?: boolean;
 }
 
-export class PresetController<TData extends Record<string, unknown>> {
-    private readonly options: PresetControllerOptions<TData>;
+export class PresetController<
+    TStored extends object,
+    TDraft extends object = TStored,
+> {
+    private readonly options: PresetControllerOptions<TStored, TDraft>;
     private readonly idPrefix: string;
+    private readonly selectionMode: 'store' | 'local';
+    private readonly requiresUniqueName: boolean;
     private isDisposed = false;
 
     /** 当前分类下的预设列表 */
-    public readonly presets: Signal<PresetItem<TData>[]>;
-    /** 当前激活的预设 ID */
+    public readonly presets: Signal<PresetItem<TStored>[]>;
+    /** 当前激活（或局部编辑选中）的预设 ID */
     public readonly activePresetId: Signal<string>;
-    /** 当前激活的预设完整对象（无预设时为 null） */
-    public readonly currentPreset: Signal<PresetItem<TData> | null>;
-    /** 激活预设的持久化基准快照 */
-    public readonly baselineSnapshot: Signal<TData>;
+    /** 当前选中的预设完整对象（无预设时为 null） */
+    public readonly currentPreset: Signal<PresetItem<TStored> | null>;
+    /** 选中预设的基线快照 */
+    public readonly baselineSnapshot: Signal<TDraft>;
     /** 表单当前正在编辑的未保存草稿 */
-    public readonly draftConfig: Signal<TData>;
-    /** 外部手动标记的附加失效字段集（如输入框内尚未写入草稿的非法 JSON） */
+    public readonly draftConfig: Signal<TDraft>;
+    /** 外部手动标记的附加失效字段集 */
     public readonly extraInvalidFields: Signal<Set<string>>;
 
     /** 供 PresetToolbar 直接消费的轻量条目列表 */
@@ -112,16 +160,21 @@ export class PresetController<TData extends Record<string, unknown>> {
     /** 自动派生的失效字段集合 */
     public readonly invalidFields: ReadonlySignal<Set<string>>;
 
-    public constructor(options: PresetControllerOptions<TData>) {
+    public constructor(options: PresetControllerOptions<TStored, TDraft>) {
         this.options = options;
+        const categoryMeta = getPresetCategoryMeta(options.category);
+        this.requiresUniqueName = categoryMeta.requiresUniqueName;
+        this.selectionMode = options.selectionMode ?? 'store';
         this.idPrefix =
-            options.idPrefix ?? `${options.provider || options.category}_preset_`;
+            options.idPrefix ??
+            (options.provider ? `${options.provider}_preset_` : `${options.category}_preset_`);
 
-        this.presets = signal<PresetItem<TData>[]>([]);
+        const emptyDraft = this.createEmptyDraft();
+        this.presets = signal<PresetItem<TStored>[]>([]);
         this.activePresetId = signal<string>('');
-        this.currentPreset = signal<PresetItem<TData> | null>(null);
-        this.baselineSnapshot = signal<TData>({} as TData);
-        this.draftConfig = signal<TData>({} as TData);
+        this.currentPreset = signal<PresetItem<TStored> | null>(null);
+        this.baselineSnapshot = signal<TDraft>(this.cloneDraftValue(emptyDraft));
+        this.draftConfig = signal<TDraft>(emptyDraft);
         this.extraInvalidFields = signal<Set<string>>(new Set());
 
         this.toolbarItems = computed(() =>
@@ -149,8 +202,10 @@ export class PresetController<TData extends Record<string, unknown>> {
             return result;
         });
 
-        // 初始化加载当前激活预设
-        const initialId = this.options.getActiveId();
+        const initialId =
+            this.selectionMode === 'local'
+                ? this.options.getActiveId?.() || ''
+                : this.options.getActiveId?.() || '';
         this.applyActivePreset(initialId, { persist: false, silent: true });
     }
 
@@ -184,15 +239,17 @@ export class PresetController<TData extends Record<string, unknown>> {
     /**
      * 默认的逐字段规范化脏状态计算（键序无关，顶层将 undefined 与空串视作等价）。
      */
-    public static defaultEvaluateDirty<T extends Record<string, unknown>>(
+    public static defaultEvaluateDirty<T extends object>(
         draft: T,
         baseline: T
     ): Set<string> {
+        const draftRec = (draft || {}) as Record<string, unknown>;
+        const baseRec = (baseline || {}) as Record<string, unknown>;
         const dirty = new Set<string>();
-        const allKeys = new Set([...Object.keys(draft || {}), ...Object.keys(baseline || {})]);
+        const allKeys = new Set([...Object.keys(draftRec), ...Object.keys(baseRec)]);
         for (const key of allKeys) {
-            const curVal = draft?.[key];
-            const baseVal = baseline?.[key];
+            const curVal = draftRec[key];
+            const baseVal = baseRec[key];
             if (curVal === baseVal) continue;
             if ((curVal === undefined || curVal === '') && (baseVal === undefined || baseVal === '')) {
                 continue;
@@ -204,14 +261,46 @@ export class PresetController<TData extends Record<string, unknown>> {
         return dirty;
     }
 
+    private cloneDraftValue(draft: TDraft): TDraft {
+        if (this.options.cloneDraft) {
+            return this.options.cloneDraft(draft);
+        }
+        return structuredClone(draft);
+    }
+
+    private createEmptyDraft(): TDraft {
+        if (this.options.emptyDraft) {
+            return this.options.emptyDraft();
+        }
+        return {} as TDraft;
+    }
+
+    private hydrateStoredPreset(preset: PresetItem<TStored>): TDraft {
+        if (this.options.hydrateDraft) {
+            return this.options.hydrateDraft(preset.data, preset);
+        }
+        return structuredClone(preset.data || ({} as TStored)) as unknown as TDraft;
+    }
+
+    private serializeDraftValue(
+        draft: TDraft,
+        existing: TStored | undefined,
+        action: 'save' | 'new' | 'saveAs' | 'export'
+    ): TStored | null {
+        if (this.options.serializeDraft) {
+            return this.options.serializeDraft(draft, existing, action);
+        }
+        return structuredClone(draft) as unknown as TStored;
+    }
+
     /**
      * 查询最新预设列表。
      */
-    public fetchPresetsList(): PresetItem<TData>[] {
+    public fetchPresetsList(): PresetItem<TStored>[] {
         if (this.options.getPresetsOverride) {
             return this.options.getPresetsOverride();
         }
-        return settingsStore.getPresets<TData>(this.options.category, this.options.provider);
+        return settingsStore.getPresets<TStored>(this.options.category, this.options.provider);
     }
 
     /**
@@ -222,15 +311,69 @@ export class PresetController<TData extends Record<string, unknown>> {
     }
 
     /**
+     * 校验当前选中预设 ID 是否仍在预设池中，缺失时才触发回退应用（不破坏有效未保存草稿）。
+     */
+    public ensureValidSelection(preferredId?: string): void {
+        const list = this.fetchPresetsList();
+        this.presets.value = list;
+        const curId = this.activePresetId.peek();
+        if (curId && list.some((p) => p.id === curId)) {
+            return;
+        }
+        const nextId = this.options.resolveFallbackId
+            ? this.options.resolveFallbackId(list, preferredId ?? '')
+            : preferredId || '';
+        this.applyActivePreset(nextId, { persist: false, silent: true });
+    }
+
+    /**
+     * 在当前无未保存修改时将局部选中 ID 对齐到外部候选 ID。
+     */
+    public syncSelectionIfClean(candidateId: string): void {
+        const list = this.presets.peek();
+        if (this.isDirty.peek()) {
+            return;
+        }
+        const resolved = this.options.resolveFallbackId
+            ? this.options.resolveFallbackId(list, candidateId)
+            : (candidateId || '').trim();
+        if (resolved && list.some((p) => p.id === resolved)) {
+            if (resolved !== this.activePresetId.peek()) {
+                this.applyActivePreset(resolved, { persist: false, silent: true });
+            }
+        } else if (!this.activePresetId.peek() || !list.some((p) => p.id === this.activePresetId.peek())) {
+            this.applyActivePreset(list[0]?.id || '', { persist: false, silent: true });
+        }
+    }
+
+    /**
+     * 刷新预设池并定位至指定有效预设 ID。
+     */
+    public focusPreset(id: string): boolean {
+        const trimmed = (id || '').trim();
+        if (!trimmed) return false;
+        this.refreshPresets();
+        const exists = this.presets.peek().some((p) => p.id === trimmed);
+        if (!exists) return false;
+        if (trimmed !== this.activePresetId.peek()) {
+            this.applyActivePreset(trimmed, { persist: false, silent: true });
+        }
+        return true;
+    }
+
+    /**
      * 从存储层重新加载预设列表并同步当前激活预设快照。
      */
     public reloadFromStore(): void {
-        const targetId = this.options.getActiveId() || this.activePresetId.value;
+        const targetId =
+            this.selectionMode === 'local'
+                ? this.activePresetId.peek()
+                : this.options.getActiveId?.() || this.activePresetId.peek();
         this.applyActivePreset(targetId, { persist: false, silent: true });
     }
 
     /**
-     * 激活并应用指定的预设。
+     * 激活并选中指定的预设。
      */
     public applyActivePreset(
         presetId: string,
@@ -239,27 +382,35 @@ export class PresetController<TData extends Record<string, unknown>> {
         const list = this.fetchPresetsList();
         this.presets.value = list;
 
-        const target = list.find((p) => p.id === presetId) ?? (list.length > 0 ? list[0] : null);
+        const resolvedCandidate = this.options.resolveFallbackId
+            ? this.options.resolveFallbackId(list, presetId)
+            : presetId;
+        const target =
+            list.find((p) => p.id === resolvedCandidate) ?? (list.length > 0 ? list[0] : null);
 
         if (target) {
+            const hydrated = this.hydrateStoredPreset(target);
             this.currentPreset.value = target;
             this.activePresetId.value = target.id;
-            this.baselineSnapshot.value = structuredClone(target.data || ({} as TData));
-            this.draftConfig.value = structuredClone(target.data || ({} as TData));
+            this.baselineSnapshot.value = this.cloneDraftValue(hydrated);
+            this.draftConfig.value = hydrated;
             this.extraInvalidFields.value = new Set();
 
-            const currentStoredId = this.options.getActiveId();
-            if (options?.persist !== false && target.id !== currentStoredId) {
-                this.options.setActiveId(target.id);
+            if (this.selectionMode === 'store' && this.options.setActiveId) {
+                const currentStoredId = this.options.getActiveId?.() ?? '';
+                if (options?.persist !== false && target.id !== currentStoredId) {
+                    this.options.setActiveId(target.id);
+                }
             }
         } else {
-            // 整个预设池已清空：置空激活预设，草稿保留当前值
             this.currentPreset.value = null;
             this.activePresetId.value = '';
-            this.baselineSnapshot.value = {} as TData;
+            this.baselineSnapshot.value = this.createEmptyDraft();
             this.extraInvalidFields.value = new Set();
-            if (options?.persist !== false && this.options.getActiveId() !== '') {
-                this.options.setActiveId('');
+            if (this.selectionMode === 'store' && this.options.setActiveId) {
+                if (options?.persist !== false && (this.options.getActiveId?.() ?? '') !== '') {
+                    this.options.setActiveId('');
+                }
             }
         }
 
@@ -269,9 +420,17 @@ export class PresetController<TData extends Record<string, unknown>> {
     }
 
     /**
+     * 直接替换当前表单草稿对象（常用于内嵌受控编辑器传回整份草稿对象）。
+     */
+    public replaceDraft(nextDraft: TDraft): void {
+        this.draftConfig.value = this.cloneDraftValue(nextDraft);
+        this.options.onDraftChanged?.(this.draftConfig.value);
+    }
+
+    /**
      * 更新草稿中的单个字段并触发响应式脏状态重算。
      */
-    public updateDraft<K extends keyof TData>(key: K, value: TData[K]): void {
+    public updateDraft<K extends keyof TDraft>(key: K, value: TDraft[K]): void {
         this.draftConfig.value = {
             ...this.draftConfig.value,
             [key]: value,
@@ -282,7 +441,7 @@ export class PresetController<TData extends Record<string, unknown>> {
     /**
      * 批量合并更新草稿中的多个字段。
      */
-    public patchDraft(patch: Partial<TData>): void {
+    public patchDraft(patch: Partial<TDraft>): void {
         this.draftConfig.value = {
             ...this.draftConfig.value,
             ...patch,
@@ -323,10 +482,10 @@ export class PresetController<TData extends Record<string, unknown>> {
     }
 
     private isMaterialArchiveCategory(): boolean {
-        return this.options.category === 'characters' || this.options.category === 'outfits';
+        return this.requiresUniqueName;
     }
 
-    private syncMaterialInnerName(data: TData, nextName: string): TData {
+    private syncMaterialInnerName(data: TStored, nextName: string): TStored {
         if (!this.isMaterialArchiveCategory() || !data || typeof data !== 'object') {
             return data;
         }
@@ -336,10 +495,28 @@ export class PresetController<TData extends Record<string, unknown>> {
         };
     }
 
+    private syncMaterialDraftName(draft: TDraft, nextName: string): TDraft {
+        if (!this.isMaterialArchiveCategory() || !draft || typeof draft !== 'object') {
+            return draft;
+        }
+        return {
+            ...draft,
+            name: nextName,
+        };
+    }
+
+    private resolveTargetPreset(targetId?: string): PresetItem<TStored> | null {
+        const list = this.fetchPresetsList();
+        const resolvedId = targetId ?? this.currentPreset.value?.id;
+        if (!resolvedId) return null;
+        return list.find((p) => p.id === resolvedId) ?? this.currentPreset.value;
+    }
+
     private async executeAction(
         action: PresetActionType,
         targetId?: string
     ): Promise<boolean> {
+        const categoryMeta = getPresetCategoryMeta(this.options.category);
         if (this.options.canPerformAction) {
             const check = this.options.canPerformAction(action, this.draftConfig.value);
             if (!check.allowed) {
@@ -354,6 +531,7 @@ export class PresetController<TData extends Record<string, unknown>> {
             case 'select': {
                 if (targetId !== undefined) {
                     if (
+                        this.options.confirmSwitchWhenDirty !== false &&
                         targetId !== this.activePresetId.value &&
                         this.isDirty.value
                     ) {
@@ -383,11 +561,13 @@ export class PresetController<TData extends Record<string, unknown>> {
                         return false;
                     }
                 }
-                const cur = this.currentPreset.value;
                 const list = this.fetchPresetsList();
+                const cur = targetId
+                    ? list.find((p) => p.id === targetId) ?? null
+                    : this.currentPreset.value;
                 const defaultName = cur
                     ? `${cur.name || '预设'} (副本)`
-                    : (this.options.defaultNewName ?? '新建预设');
+                    : (this.options.defaultNewName ?? categoryMeta.defaultNewName);
                 const promptMsg = cur
                     ? (this.options.promptMessageForSaveAs ?? '请输入新预设名称:')
                     : (this.options.promptMessageForNew ?? '请输入新预设名称:');
@@ -401,22 +581,46 @@ export class PresetController<TData extends Record<string, unknown>> {
                 });
                 if (!cleanTargetName) return false;
 
-                const newId = this.generateUniqueId();
-                const baseData =
-                    cur || this.isDirty.value
-                        ? structuredClone(this.draftConfig.value)
-                        : this.options.defaultTemplate
-                          ? this.options.defaultTemplate()
-                          : structuredClone(this.draftConfig.value);
+                const serializeAction = action;
+                let baseData: TStored | null;
+                if (cur || this.isDirty.value) {
+                    baseData = this.serializeDraftValue(
+                        this.draftConfig.value,
+                        cur?.data,
+                        serializeAction
+                    );
+                } else if (this.options.defaultTemplate) {
+                    baseData = this.options.defaultTemplate();
+                } else {
+                    baseData = this.serializeDraftValue(
+                        this.draftConfig.value,
+                        undefined,
+                        serializeAction
+                    );
+                }
+                if (baseData === null) return false;
 
-                const created: PresetItem<TData> = {
+                const newId = this.generateUniqueId();
+                const created: PresetItem<TStored> = {
                     id: newId,
                     name: cleanTargetName,
                     data: this.syncMaterialInnerName(baseData, cleanTargetName),
                     updatedAt: Date.now(),
                 };
                 settingsStore.savePreset(this.options.category, created, this.options.provider);
-                this.applyActivePreset(newId);
+                if (this.options.hydrateDraft && cur) {
+                    // 另存为或新建均同步切至新条目，确保草稿快照匹配刚保存内容
+                    this.refreshPresets();
+                    this.activePresetId.value = newId;
+                    this.currentPreset.value =
+                        this.presets.value.find((p) => p.id === newId) ?? created;
+                    const snap = this.cloneDraftValue(this.draftConfig.value);
+                    this.baselineSnapshot.value = this.cloneDraftValue(snap);
+                    this.draftConfig.value = snap;
+                    this.extraInvalidFields.value = new Set();
+                } else {
+                    this.applyActivePreset(newId);
+                }
                 if (this.options.showToast) {
                     Toast.show(`已创建预设: ${cleanTargetName}`, { level: 'success' });
                 }
@@ -431,27 +635,30 @@ export class PresetController<TData extends Record<string, unknown>> {
                         return false;
                     }
                 }
-                const cur = this.currentPreset.value;
+                const cur = this.resolveTargetPreset(targetId);
                 if (!cur) {
-                    // 当无激活预设时，弹窗询问新预设名称并将当前草稿直接保存为新预设，不丢失用户参数
                     const list = this.fetchPresetsList();
                     const cleanNewName = await promptCreatePresetName({
                         title: '保存预设',
                         message: this.options.promptMessageForNew ?? '请输入预设名称:',
-                        defaultValue: this.options.defaultNewName ?? '新建预设',
+                        defaultValue: this.options.defaultNewName ?? categoryMeta.defaultNewName,
                         placeholder: '请输入预设名称',
                         existingPresets: list,
                     });
                     if (!cleanNewName) return false;
 
+                    const serialized = this.serializeDraftValue(
+                        this.draftConfig.value,
+                        undefined,
+                        'save'
+                    );
+                    if (serialized === null) return false;
+
                     const newId = this.generateUniqueId();
-                    const newPreset: PresetItem<TData> = {
+                    const newPreset: PresetItem<TStored> = {
                         id: newId,
                         name: cleanNewName,
-                        data: this.syncMaterialInnerName(
-                            structuredClone(this.draftConfig.value),
-                            cleanNewName
-                        ),
+                        data: this.syncMaterialInnerName(serialized, cleanNewName),
                         updatedAt: Date.now(),
                     };
                     settingsStore.savePreset(this.options.category, newPreset, this.options.provider);
@@ -462,17 +669,42 @@ export class PresetController<TData extends Record<string, unknown>> {
                     return true;
                 }
 
-                const toSave: PresetItem<TData> = {
+                const serialized = this.serializeDraftValue(
+                    this.draftConfig.value,
+                    cur.data,
+                    'save'
+                );
+                if (serialized === null) return false;
+
+                const rawDraftName =
+                    typeof (this.draftConfig.value as Record<string, unknown>).name === 'string'
+                        ? ((this.draftConfig.value as Record<string, unknown>).name as string).trim()
+                        : '';
+                const effectiveName =
+                    this.isMaterialArchiveCategory() && rawDraftName ? rawDraftName : cur.name;
+
+                const toSave: PresetItem<TStored> = {
                     ...cur,
-                    data: structuredClone(this.draftConfig.value),
+                    name: effectiveName,
+                    data: this.syncMaterialInnerName(serialized, effectiveName),
                     updatedAt: Date.now(),
                 };
                 settingsStore.savePreset(this.options.category, toSave, this.options.provider);
                 const persisted = this.fetchPresetsList().find((p) => p.id === cur.id) ?? toSave;
-                this.currentPreset.value = persisted;
-                this.baselineSnapshot.value = structuredClone(this.draftConfig.value);
-                this.refreshPresets();
-                this.options.onPresetApplied?.(persisted, this.draftConfig.value);
+                const savedDraft = this.syncMaterialDraftName(
+                    this.cloneDraftValue(this.draftConfig.value),
+                    persisted.name
+                );
+
+                if (cur.id === this.activePresetId.peek() || !targetId) {
+                    this.currentPreset.value = persisted;
+                    this.baselineSnapshot.value = this.cloneDraftValue(savedDraft);
+                    this.draftConfig.value = savedDraft;
+                    this.refreshPresets();
+                    this.options.onPresetApplied?.(persisted, this.draftConfig.value);
+                } else {
+                    this.refreshPresets();
+                }
                 if (this.options.showToast) {
                     Toast.show('已成功保存修改', { level: 'success' });
                 }
@@ -480,7 +712,7 @@ export class PresetController<TData extends Record<string, unknown>> {
             }
 
             case 'rename': {
-                const cur = this.currentPreset.value;
+                const cur = this.resolveTargetPreset(targetId);
                 if (!cur) return false;
 
                 const list = this.fetchPresetsList();
@@ -493,7 +725,7 @@ export class PresetController<TData extends Record<string, unknown>> {
                 });
                 if (!cleanNewName) return false;
 
-                const updated: PresetItem<TData> = {
+                const updated: PresetItem<TStored> = {
                     ...cur,
                     name: cleanNewName,
                     data: this.syncMaterialInnerName(cur.data, cleanNewName),
@@ -501,16 +733,18 @@ export class PresetController<TData extends Record<string, unknown>> {
                 };
                 settingsStore.savePreset(this.options.category, updated, this.options.provider);
                 const persisted = this.fetchPresetsList().find((p) => p.id === cur.id) ?? updated;
-                this.currentPreset.value = persisted;
-                if (this.isMaterialArchiveCategory()) {
-                    this.baselineSnapshot.value = this.syncMaterialInnerName(
-                        this.baselineSnapshot.value,
-                        cleanNewName
-                    );
-                    this.draftConfig.value = this.syncMaterialInnerName(
-                        this.draftConfig.value,
-                        cleanNewName
-                    );
+                if (cur.id === this.activePresetId.peek() || !targetId) {
+                    this.currentPreset.value = persisted;
+                    if (this.isMaterialArchiveCategory()) {
+                        this.baselineSnapshot.value = this.syncMaterialDraftName(
+                            this.baselineSnapshot.value,
+                            cleanNewName
+                        );
+                        this.draftConfig.value = this.syncMaterialDraftName(
+                            this.draftConfig.value,
+                            cleanNewName
+                        );
+                    }
                 }
                 this.refreshPresets();
                 if (this.options.showToast) {
@@ -520,14 +754,17 @@ export class PresetController<TData extends Record<string, unknown>> {
             }
 
             case 'export': {
-                const cur = this.currentPreset.value;
+                const cur = this.resolveTargetPreset(targetId);
                 if (!cur) return false;
 
-                const draft = this.draftConfig.value;
-                const exportData =
-                    draft && typeof draft === 'object' && !Array.isArray(draft)
-                        ? this.syncMaterialInnerName(structuredClone(draft), cur.name)
-                        : cur.data;
+                const serialized = this.serializeDraftValue(
+                    this.draftConfig.value,
+                    cur.data,
+                    'export'
+                );
+                if (serialized === null) return false;
+
+                const exportData = this.syncMaterialInnerName(serialized, cur.name);
                 const prefix =
                     this.options.exportFilenamePrefix ??
                     `${this.options.provider || this.options.category}_preset_`;
@@ -557,7 +794,7 @@ export class PresetController<TData extends Record<string, unknown>> {
             }
 
             case 'reset': {
-                if (this.isDirty.value) {
+                if (this.options.confirmSwitchWhenDirty !== false && this.isDirty.value) {
                     const confirmed = await ConfirmDialog.confirm({
                         title: '重置修改确认',
                         message: '确定要放弃当前未保存的修改并恢复为激活预设初始值吗？',
@@ -581,7 +818,8 @@ export class PresetController<TData extends Record<string, unknown>> {
                     currentList,
                     title: '删除预设确认',
                     confirmMessage: (name) => `确定要删除预设「${name}」吗？此操作无法撤销。`,
-                    minRemaining: this.options.minRemainingOnDelete ?? 0,
+                    minRemaining:
+                        this.options.minRemainingOnDelete ?? categoryMeta.minRemainingOnDelete,
                     minRemainingWarning:
                         this.options.minRemainingWarning ?? '至少保留一套基准预设，无法删除',
                     deleteFromStore: (id) =>
@@ -590,25 +828,27 @@ export class PresetController<TData extends Record<string, unknown>> {
                 });
                 if (!res.deleted) return false;
 
-                const isDeletingActive = this.currentPreset.value?.id === targetIdToDelete;
+                const isDeletingActive = this.activePresetId.peek() === targetIdToDelete;
                 const remaining = res.remaining;
 
                 if (isDeletingActive) {
                     if (remaining.length > 0) {
                         this.applyActivePreset(remaining[0].id);
                     } else {
-                        // 预设池删空：保留当前控件草稿值，置空激活预设 ID 并通知视图同步
                         this.presets.value = [];
                         this.currentPreset.value = null;
                         this.activePresetId.value = '';
-                        this.baselineSnapshot.value = structuredClone(this.draftConfig.value);
-                        this.options.setActiveId('');
+                        this.baselineSnapshot.value = this.cloneDraftValue(this.draftConfig.value);
+                        if (this.selectionMode === 'store') {
+                            this.options.setActiveId?.('');
+                        }
                         this.options.onPresetApplied?.(null, this.draftConfig.value);
                     }
                 } else {
                     this.presets.value = remaining;
                 }
 
+                this.options.onPresetDeleted?.(targetIdToDelete, remaining);
                 if (this.options.showToast) {
                     Toast.show('已删除指定预设', { level: 'info' });
                 }
@@ -622,7 +862,7 @@ export class PresetController<TData extends Record<string, unknown>> {
      * 静默放弃当前未保存草稿，恢复为激活预设基线快照。
      */
     public discardDraft(): void {
-        this.draftConfig.value = structuredClone(this.baselineSnapshot.value);
+        this.draftConfig.value = this.cloneDraftValue(this.baselineSnapshot.value);
         this.extraInvalidFields.value = new Set();
         this.options.onDraftChanged?.(this.draftConfig.value);
         this.options.onPresetApplied?.(this.currentPreset.value, this.draftConfig.value);
@@ -637,11 +877,11 @@ export class PresetController<TData extends Record<string, unknown>> {
      * 批量解析并导入一个或多个外部 JSON 预设文件（支持单预设及合集数组格式）。
      */
     public async handleImportFiles(files: File[]): Promise<void> {
+        const categoryMeta = getPresetCategoryMeta(this.options.category);
         const fallbackName =
-            this.options.defaultImportName ||
-            `导入的 ${this.options.provider || this.options.category} 预设`;
+            this.options.defaultImportName || categoryMeta.defaultFallbackName;
 
-        await runStandardPresetImport<Record<string, unknown>, TData>({
+        await runStandardPresetImport<Record<string, unknown>, TStored>({
             files,
             category: this.options.category,
             provider: this.options.provider,
@@ -654,18 +894,26 @@ export class PresetController<TData extends Record<string, unknown>> {
             isDisposed: () => this.isDisposed,
             isDirty: () => this.isDirty.value,
             fetchExistingPresets: () => this.fetchPresetsList(),
-            parseFile: (rawText, file) => parsePresetBatchJson(rawText, file.name),
-            validateCandidate: (candidate) =>
-                validatePresetPayloadError(this.options.category, candidate.data),
+            parseFile: this.options.parseBatchFile
+                ? this.options.parseBatchFile
+                : (rawText, file) => parsePresetBatchJson(rawText, file.name),
+            validateCandidate: this.options.validateImportCandidate
+                ? this.options.validateImportCandidate
+                : (candidate) => validatePresetPayloadError(this.options.category, candidate.data),
             mapCommitData: (data, finalName) =>
-                this.syncMaterialInnerName(data as TData, finalName),
+                this.syncMaterialInnerName(sanitizeImportedObject(data) as TStored, finalName),
             onAfterCommit: (lastImportedId) => {
+                this.refreshPresets();
                 if (lastImportedId) {
                     this.applyActivePreset(lastImportedId);
                 }
             },
-            formatSingleSuccessToast: (_name, summary) =>
-                this.options.showToast ? summary : null,
+            formatSingleSuccessToast: (name, summary) => {
+                if (!this.options.showToast) return null;
+                return this.options.formatImportToast
+                    ? this.options.formatImportToast(name, summary)
+                    : summary;
+            },
         });
     }
 

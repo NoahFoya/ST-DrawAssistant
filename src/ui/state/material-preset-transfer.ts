@@ -1,8 +1,9 @@
 /**
- * 角色与服装预设导入、导出与另存迁移服务 (MaterialPresetTransfer)。
+ * 角色与服装预设 UI 导入导出交互适配层 (MaterialPresetTransfer)。
  *
  * @remarks
- * 处理全局素材库的单文件/合集导入、嵌入头像打包导出与另存新副本，保持与主状态控制器解耦。
+ * 将 JSON 解析、重名消歧、`_embeddedAvatarDataUrl` 编解码与存储回滚统一委托给
+ * `PresetTransferService` 及 `preset-crud-ops`，本模块仅负责弹窗确认、Toast 提示与草稿参考图池联动。
  */
 
 import type { CharacterPresetData, OutfitPresetData } from '@types';
@@ -10,29 +11,22 @@ import {
     buildPresetBundlePayload,
     normalizePresetNameKey,
     parsePresetBatchJson,
-    sanitizeImportedObject,
-    stripJsonExtension,
     validatePresetPayloadError,
 } from '../../domain';
 import {
-    normalizeCharacterData,
-    normalizeOutfitData,
-    resolveOutfitIdsFromRefs,
-} from '../../pipeline/material-definitions';
-import { presetTransferService } from '../../pipeline/preset-transfer-service';
+    isPresetBundleOrArrayJson,
+    parseSinglePresetJsonPayload,
+    presetTransferService,
+} from '../../pipeline/preset-transfer-service';
 import { promptInjector } from '../../pipeline/prompt-injector';
 import { settingsStore } from '../../store';
-import {
-    attachEmbeddedAvatarToData,
-    importEmbeddedAvatarFromData,
-    materialImageStorage,
-} from '../../store/material-image-storage';
+import { materialImageStorage } from '../../store/material-image-storage';
 import { downloadJsonFile, readFileAsText } from '../../util/browser-io';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { Toast } from '../feedback/toast';
 import type { PresetController } from './preset-controller';
-import { resolveUniquePresetName } from './preset-crud-ops';
+import { generateUniquePresetId, resolveUniquePresetName } from './preset-crud-ops';
 
 export interface MaterialTransferDeps {
     readonly charController: PresetController<CharacterPresetData>;
@@ -42,24 +36,31 @@ export interface MaterialTransferDeps {
     readonly releaseAvatarIfUnused: (avatarId: string) => void;
 }
 
-function generateUniqueMaterialId(kind: 'character' | 'outfit'): string {
-    const category = kind === 'character' ? 'characters' : 'outfits';
-    const prefix = kind === 'character' ? 'char_' : 'outfit_';
-    const existingIds = new Set(settingsStore.getPresets(category).map((p) => p.id));
-    const stamp = Date.now().toString(36);
-    let candidate = `${prefix}${stamp}`;
-    let seq = 1;
-    while (existingIds.has(candidate)) {
-        candidate = `${prefix}${stamp}_${seq++}`;
-    }
-    return candidate;
-}
-
-function getControllerForKind(
+function resolveMaterialSpec(
     deps: MaterialTransferDeps,
     kind: 'character' | 'outfit'
-): PresetController<CharacterPresetData> | PresetController<OutfitPresetData> {
-    return kind === 'character' ? deps.charController : deps.outfitController;
+): {
+    readonly category: 'characters' | 'outfits';
+    readonly ctrl: PresetController<CharacterPresetData> | PresetController<OutfitPresetData>;
+    readonly idPrefix: string;
+    readonly exportPrefix: string;
+    readonly fallbackImportName: string;
+} {
+    return kind === 'character'
+        ? {
+              category: 'characters',
+              ctrl: deps.charController,
+              idPrefix: 'char_',
+              exportPrefix: 'st-draw-character-',
+              fallbackImportName: '导入角色',
+          }
+        : {
+              category: 'outfits',
+              ctrl: deps.outfitController,
+              idPrefix: 'outfit_',
+              exportPrefix: 'st-draw-outfit-',
+              fallbackImportName: '导入服装',
+          };
 }
 
 export async function exportSingleMaterialPreset(
@@ -67,18 +68,18 @@ export async function exportSingleMaterialPreset(
     kind: 'character' | 'outfit',
     onExportPayload?: (payload: Record<string, unknown>, filename: string) => void
 ): Promise<boolean> {
-    const ctrl = getControllerForKind(deps, kind);
-    const cur = ctrl.currentPreset.value;
+    const spec = resolveMaterialSpec(deps, kind);
+    const cur = spec.ctrl.currentPreset.value;
     if (!cur) return false;
     const exportItem = structuredClone(cur) as unknown as Record<string, unknown>;
-    const exportData = await attachEmbeddedAvatarToData(
-        structuredClone(ctrl.draftConfig.value) as unknown as Record<string, unknown>
+    const exportData = await presetTransferService.prepareExportDataWithEmbeddedAvatar(
+        spec.category,
+        spec.ctrl.draftConfig.value as unknown as Record<string, unknown>
     );
     if (deps.isDisposed()) return false;
     exportItem.data = exportData;
-    const prefix = kind === 'character' ? 'st-draw-character-' : 'st-draw-outfit-';
     const safeName = (cur.name || cur.id).replace(/\s+/g, '_');
-    const filename = `${prefix}${safeName}.json`;
+    const filename = `${spec.exportPrefix}${safeName}.json`;
 
     onExportPayload?.(exportItem, filename);
     downloadJsonFile(filename, exportItem);
@@ -89,27 +90,22 @@ export async function exportAllMaterialPresets(
     deps: MaterialTransferDeps,
     kind: 'character' | 'outfit'
 ): Promise<boolean> {
-    const ctrl = getControllerForKind(deps, kind);
-    const list = ctrl.fetchPresetsList();
+    const spec = resolveMaterialSpec(deps, kind);
+    const list = spec.ctrl.fetchPresetsList();
     if (list.length === 0) {
         Toast.show(`当前没有可导出的${kind === 'character' ? '角色' : '服装'}预设`, {
             level: 'warning',
         });
         return false;
     }
-    const exportedPresets = await Promise.all(
-        list.map(async (item) => ({
-            ...item,
-            data: await attachEmbeddedAvatarToData(
-                structuredClone(item.data) as unknown as Record<string, unknown>
-            ),
-        }))
+    const exportedPresets = await presetTransferService.prepareExportPresetsWithEmbeddedAvatar(
+        spec.category,
+        list as unknown as Array<import('@types').PresetItem<Record<string, unknown>>>,
+        deps.isDisposed
     );
-    if (deps.isDisposed()) return false;
-    const category = kind === 'character' ? 'characters' : 'outfits';
-    const bundle = buildPresetBundlePayload(category, exportedPresets);
-    const prefix = kind === 'character' ? 'st-draw-character-' : 'st-draw-outfit-';
-    downloadJsonFile(`${prefix}all_${list.length}.json`, bundle);
+    if (!exportedPresets || deps.isDisposed()) return false;
+    const bundle = buildPresetBundlePayload(spec.category, exportedPresets);
+    downloadJsonFile(`${spec.exportPrefix}all_${list.length}.json`, bundle);
     Toast.show(`已批量导出 ${list.length} 项预设`, { level: 'success' });
     return true;
 }
@@ -118,9 +114,9 @@ export async function saveAsMaterialPreset(
     deps: MaterialTransferDeps,
     kind: 'character' | 'outfit'
 ): Promise<boolean> {
-    const ctrl = getControllerForKind(deps, kind);
-    const cur = ctrl.currentPreset.value;
-    const list = ctrl.fetchPresetsList();
+    const spec = resolveMaterialSpec(deps, kind);
+    const cur = spec.ctrl.currentPreset.value;
+    const list = spec.ctrl.fetchPresetsList();
     const existingNames = new Set(list.map((p) => normalizePresetNameKey(p.name)));
     const targetName = await ConfirmDialog.prompt({
         title: '新建 / 另存为预设',
@@ -139,7 +135,7 @@ export async function saveAsMaterialPreset(
     if (!targetName || !targetName.trim() || deps.isDisposed()) return false;
 
     const cleanName = targetName.trim();
-    const clonedData = structuredClone(ctrl.draftConfig.value);
+    const clonedData = structuredClone(spec.ctrl.draftConfig.value);
     clonedData.name = cleanName;
 
     let duplicatedAvatarId = '';
@@ -161,7 +157,10 @@ export async function saveAsMaterialPreset(
     }
 
     try {
-        const newId = generateUniqueMaterialId(kind);
+        const newId = generateUniquePresetId(
+            list.map((p) => p.id),
+            spec.idPrefix
+        );
         if (kind === 'character') {
             const charData = clonedData as CharacterPresetData;
             settingsStore.savePreset('characters', {
@@ -208,105 +207,37 @@ export async function importSingleMaterialJson(
     fallbackFileName?: string
 ): Promise<void> {
     if (deps.isDisposed()) return;
-    let parsed: Record<string, unknown>;
-    try {
-        parsed = JSON.parse(rawJsonText) as Record<string, unknown>;
-    } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        throw new Error(`文件内容非有效 JSON 格式: ${message}`);
-    }
-    if (
-        !parsed ||
-        typeof parsed !== 'object' ||
-        Array.isArray(parsed) ||
-        !parsed.data ||
-        typeof parsed.data !== 'object' ||
-        Array.isArray(parsed.data)
-    ) {
-        throw new Error('预设文件格式错误：缺少有效的 data 对象');
-    }
+    const spec = resolveMaterialSpec(deps, kind);
 
-    const rawData = sanitizeImportedObject(parsed.data as Record<string, unknown>);
-    const validationErr = validatePresetPayloadError(
-        kind === 'character' ? 'characters' : 'outfits',
-        rawData
+    // 解析与结构校验失败保持抛出，持久化存储失败则记录报错提示并中止
+    parseSinglePresetJsonPayload(rawJsonText, spec.category, fallbackFileName, spec.fallbackImportName);
+
+    const existingNames = new Set(
+        spec.ctrl.fetchPresetsList().map((p) => normalizePresetNameKey(p.name))
     );
-    if (validationErr) {
-        throw new Error(validationErr.userMessage);
-    }
+    const unsavedDraftAvatar = spec.ctrl.draftConfig.value?.avatarId || '';
+    const baseDraftAvatar = spec.ctrl.baselineSnapshot.value?.avatarId || '';
 
-    const ctrl = getControllerForKind(deps, kind);
-    if (ctrl.isDirty.value) {
-        const confirmed = await ConfirmDialog.confirm({
-            title: '导入预设确认',
-            message:
-                '当前档案存在未保存的修改，导入并切换新档案将放弃当前未保存修改。是否确定继续导入？',
-        });
-        if (!confirmed || deps.isDisposed()) return;
-    }
-
-    const list = ctrl.fetchPresetsList();
-    const existingNames = new Set(list.map((p) => normalizePresetNameKey(p.name)));
-    const cleanFileBase = stripJsonExtension(fallbackFileName);
-    const fallbackName = kind === 'character' ? '导入角色' : '导入服装';
-    const baseName =
-        (typeof parsed.name === 'string' && parsed.name.trim()) ||
-        (typeof rawData.name === 'string' && rawData.name.trim()) ||
-        cleanFileBase ||
-        fallbackName;
-
-    const finalName = await resolveUniquePresetName(baseName, existingNames, fallbackName);
-    if (!finalName || deps.isDisposed()) return;
-
-    const avatarRes = await importEmbeddedAvatarFromData(rawData, deps.isDisposed);
-    if (avatarRes.aborted) return;
-    const resolvedAvatarId = avatarRes.avatarId;
-
-    const unsavedDraftAvatar = ctrl.draftConfig.value?.avatarId || '';
-    const baseDraftAvatar = ctrl.baselineSnapshot.value?.avatarId || '';
-    const newId = generateUniqueMaterialId(kind);
+    let commitResult;
     try {
-        if (kind === 'character') {
-            const baseCharData = normalizeCharacterData({
-                ...rawData,
-                name: finalName,
-                avatarId: resolvedAvatarId,
-            });
-            const existingOutfits = settingsStore.getPresets<OutfitPresetData>('outfits');
-            const charData: CharacterPresetData = {
-                ...baseCharData,
-                boundOutfitIds: resolveOutfitIdsFromRefs(
-                    baseCharData.boundOutfitIds,
-                    existingOutfits
-                ),
-            };
-            settingsStore.savePreset('characters', {
-                id: newId,
-                name: finalName,
-                description: charData.description,
-                data: charData,
-                updatedAt: Date.now(),
-            });
-            deps.charController.applyActivePreset(newId);
-        } else {
-            const outfitData = normalizeOutfitData({
-                ...rawData,
-                name: finalName,
-                avatarId: resolvedAvatarId,
-            });
-            settingsStore.savePreset('outfits', {
-                id: newId,
-                name: finalName,
-                description: outfitData.description,
-                data: outfitData,
-                updatedAt: Date.now(),
-            });
-            deps.outfitController.applyActivePreset(newId);
-        }
+        commitResult = await presetTransferService.importSinglePresetJson({
+            rawJsonText,
+            category: spec.category,
+            idPrefix: spec.idPrefix,
+            fallbackName: spec.fallbackImportName,
+            fallbackFileName,
+            existingNames,
+            isDisposed: deps.isDisposed,
+            isDirty: () => spec.ctrl.isDirty.value,
+            confirmOverwrite: () =>
+                ConfirmDialog.confirm({
+                    title: '导入预设确认',
+                    message:
+                        '当前档案存在未保存的修改，导入并切换新档案将放弃当前未保存修改。是否确定继续导入？',
+                }),
+            resolveSingleName: resolveUniquePresetName,
+        });
     } catch (err: unknown) {
-        if (resolvedAvatarId) {
-            void materialImageStorage.deleteAvatar(resolvedAvatarId);
-        }
         reportRuntimeError(
             '[MaterialsState] 导入预设保存失败:',
             '导入预设保存失败，请前往「日志与统计」查看详情',
@@ -315,14 +246,17 @@ export async function importSingleMaterialJson(
         return;
     }
 
+    if (commitResult.aborted || !commitResult.id) return;
+
+    spec.ctrl.applyActivePreset(commitResult.id);
     if (unsavedDraftAvatar && unsavedDraftAvatar !== baseDraftAvatar) {
         deps.releaseAvatarIfUnused(unsavedDraftAvatar);
     }
-    if (resolvedAvatarId) {
-        deps.ensureAvatarLoaded(resolvedAvatarId);
+    if (commitResult.importedAvatarId) {
+        deps.ensureAvatarLoaded(commitResult.importedAvatarId);
     }
     void promptInjector.scheduleSyncToHost();
-    Toast.show(`已成功导入预设: ${finalName}`, { level: 'success' });
+    Toast.show(`已成功导入预设: ${commitResult.name}`, { level: 'success' });
 }
 
 export async function importMaterialPresetFiles(
@@ -337,12 +271,7 @@ export async function importMaterialPresetFiles(
             const rawText = await readFileAsText(files[0]);
             if (deps.isDisposed()) return;
             const parsed: unknown = JSON.parse(rawText);
-            const isBundle =
-                Array.isArray(parsed) ||
-                (Boolean(parsed) &&
-                    typeof parsed === 'object' &&
-                    Array.isArray((parsed as Record<string, unknown>).presets));
-            if (!isBundle) {
+            if (!isPresetBundleOrArrayJson(parsed)) {
                 await importSingleMaterialJson(deps, kind, rawText, files[0].name);
                 return;
             }
@@ -357,20 +286,21 @@ export async function importMaterialPresetFiles(
         }
     }
 
-    const ctrl = getControllerForKind(deps, kind);
+    const spec = resolveMaterialSpec(deps, kind);
     const existingNames = new Set(
-        ctrl.fetchPresetsList().map((p) => normalizePresetNameKey(p.name))
+        spec.ctrl.fetchPresetsList().map((p) => normalizePresetNameKey(p.name))
     );
-    const fallbackName = kind === 'character' ? '导入角色' : '导入服装';
+    const unsavedDraftAvatar = spec.ctrl.draftConfig.value?.avatarId || '';
+    const baseDraftAvatar = spec.ctrl.baselineSnapshot.value?.avatarId || '';
     let lastAvatarId = '';
 
     const result = await presetTransferService.importFiles<Record<string, unknown>>({
         files,
         existingNames,
-        fallbackName,
+        fallbackName: spec.fallbackImportName,
         logTag: '[MaterialsState]',
         isDisposed: deps.isDisposed,
-        isDirty: () => ctrl.isDirty.value,
+        isDirty: () => spec.ctrl.isDirty.value,
         confirmOverwrite: () =>
             ConfirmDialog.confirm({
                 title: '导入预设确认',
@@ -384,71 +314,36 @@ export async function importMaterialPresetFiles(
                     name:
                         candidate.name ||
                         (typeof candidate.data.name === 'string' ? candidate.data.name : '') ||
-                        fallbackName,
+                        spec.fallbackImportName,
+                    ...(candidate.description ? { description: candidate.description } : {}),
                     data: candidate.data,
                 })),
                 skippedErrors,
             };
         },
-        validateCandidate: (candidate) =>
-            validatePresetPayloadError(
-                kind === 'character' ? 'characters' : 'outfits',
-                candidate.data
-            ),
+        validateCandidate: (candidate) => validatePresetPayloadError(spec.category, candidate.data),
         commitItem: async (candidate, finalName) => {
-            const rawData = { ...candidate.data };
-            const avatarRes = await importEmbeddedAvatarFromData(rawData, deps.isDisposed);
-            if (avatarRes.aborted) return;
-            const resolvedAvatarId = avatarRes.avatarId;
-
-            const newId = generateUniqueMaterialId(kind);
-            try {
-                if (kind === 'character') {
-                    const baseChar = normalizeCharacterData(rawData);
-                    baseChar.name = finalName;
-                    baseChar.avatarId = resolvedAvatarId;
-                    const existingOutfits = settingsStore.getPresets<OutfitPresetData>('outfits');
-                    const normalized: CharacterPresetData = {
-                        ...baseChar,
-                        boundOutfitIds: resolveOutfitIdsFromRefs(
-                            baseChar.boundOutfitIds,
-                            existingOutfits
-                        ),
-                    };
-                    settingsStore.savePreset('characters', {
-                        id: newId,
-                        name: finalName,
-                        description: normalized.description,
-                        data: normalized,
-                        updatedAt: Date.now(),
-                    });
-                } else {
-                    const normalized = normalizeOutfitData(rawData);
-                    normalized.name = finalName;
-                    normalized.avatarId = resolvedAvatarId;
-                    settingsStore.savePreset('outfits', {
-                        id: newId,
-                        name: finalName,
-                        description: normalized.description,
-                        data: normalized,
-                        updatedAt: Date.now(),
-                    });
-                }
-            } catch (err: unknown) {
-                if (resolvedAvatarId) {
-                    void materialImageStorage.deleteAvatar(resolvedAvatarId);
-                }
-                throw err;
-            }
-            lastAvatarId = resolvedAvatarId;
-            return { id: newId, name: finalName };
+            const committed = await presetTransferService.commitImportedPresetItem({
+                category: spec.category,
+                idPrefix: spec.idPrefix,
+                finalName,
+                description: candidate.description,
+                rawData: candidate.data,
+                isDisposed: deps.isDisposed,
+            });
+            if (committed.aborted) return;
+            lastAvatarId = committed.importedAvatarId;
+            return { id: committed.id, name: committed.name };
         },
     });
 
     if (result.aborted) return;
 
     if (result.lastImportedId) {
-        ctrl.applyActivePreset(result.lastImportedId);
+        spec.ctrl.applyActivePreset(result.lastImportedId);
+        if (unsavedDraftAvatar && unsavedDraftAvatar !== baseDraftAvatar) {
+            deps.releaseAvatarIfUnused(unsavedDraftAvatar);
+        }
         if (lastAvatarId) {
             deps.ensureAvatarLoaded(lastAvatarId);
         }

@@ -23,6 +23,7 @@ import type {
     PromptChannelPresetData,
 } from '@types';
 import { ALL_PROVIDERS } from '../domain';
+import { FLAT_PRESET_CATEGORIES } from '../domain/preset/preset-catalog-registry';
 import { readStaticConfigText, resolveStaticConfigUrl } from './static-config-reader';
 
 /**
@@ -84,20 +85,14 @@ function createEmptyProviderBuckets<T>(): Record<ProviderType, PresetItem<T>[]> 
  * 构建空的预设池结构。
  */
 export function createEmptyPresetSettings(): PresetSettings {
-    return {
-        themes: [],
+    const empty: Record<string, unknown> = {
         prompts: createEmptyProviderBuckets<PromptPresetData>(),
-        workflows: [],
         drawing: createEmptyProviderBuckets<DrawingPresetData>(),
-        characters: [],
-        outfits: [],
-        material_extractions: [],
-        material_formats: [],
-        prompt_story: [],
-        prompt_character: [],
-        prompt_vocab: [],
-        prompt_material: [],
     };
+    for (const cat of FLAT_PRESET_CATEGORIES) {
+        empty[cat] = [];
+    }
+    return empty as unknown as PresetSettings;
 }
 
 export function getCachedOfficialPresets(): PresetSettings | null {

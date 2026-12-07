@@ -224,7 +224,7 @@ export async function confirmAndDeletePreset<TData>(options: {
 /** 执行统一的多文件预设批量读取、解析校验、持久化提交与结果提示 */
 export async function runStandardPresetImport<
     TParsed extends Record<string, unknown>,
-    TStored extends Record<string, unknown> = TParsed,
+    TStored extends object = TParsed,
 >(options: {
     files: File[];
     category: PresetCategory;

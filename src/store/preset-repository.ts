@@ -10,11 +10,17 @@ import type {
     PresetCategory,
     PresetItem,
     PresetSettings,
-    PromptInjectionConfig,
     ProviderType,
 } from '@types';
 import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
 import { ALL_PROVIDERS } from '../domain';
+import {
+    FLAT_PRESET_CATEGORIES,
+    MATERIAL_ACTIVE_POINTER_SPECS,
+    PROMPT_CHANNEL_ENTRIES,
+    getPresetCategoryMeta,
+    isProviderMapPresetCategory,
+} from '../domain/preset/preset-catalog-registry';
 import { normalizePresetNameKey } from '../domain/preset/preset-validation';
 import { eventBus } from '../util/event-bus';
 import { EMBEDDED_AVATAR_FIELD } from './material-image-storage';
@@ -197,20 +203,7 @@ export function mergeEmptyPresetCategories(
         }
     }
 
-    const arrayCategories: Array<Exclude<PresetCategory, 'drawing' | 'prompts'>> = [
-        'workflows',
-        'themes',
-        'characters',
-        'outfits',
-        'material_extractions',
-        'material_formats',
-        'prompt_story',
-        'prompt_character',
-        'prompt_vocab',
-        'prompt_material',
-    ];
-
-    for (const cat of arrayCategories) {
+    for (const cat of FLAT_PRESET_CATEGORIES) {
         const curArr = next[cat];
         if (!Array.isArray(curArr) || curArr.length === 0) {
             (next as unknown as Record<string, unknown>)[cat] = structuredClone(official[cat]);
@@ -317,7 +310,7 @@ export class PresetRepository {
         providerType?: string
     ): PresetItem<T>[] {
         const current = this.repo.getRaw();
-        if (category === 'drawing' || category === 'prompts') {
+        if (isProviderMapPresetCategory(category)) {
             const providerKey = providerType || current.activeProvider;
             const categoryMap = (current.presets[category] || {}) as Record<string, PresetItem<T>[]>;
             return (categoryMap[providerKey] || []) as PresetItem<T>[];
@@ -365,7 +358,7 @@ export class PresetRepository {
         let emittedItem: PresetItem<T> = timestampedItem;
         const current = this.repo.getRaw();
 
-        if (category === 'drawing' || category === 'prompts') {
+        if (isProviderMapPresetCategory(category)) {
             const providerKey = providerType || current.activeProvider;
             const currentList = this.getPresets<T>(category, providerKey);
             const { nextList, savedItem } = upsertPresetItem(currentList, timestampedItem);
@@ -386,11 +379,11 @@ export class PresetRepository {
             });
         } else {
             const currentList = this.getPresets<T>(category);
-            const isMaterialArchive = category === 'characters' || category === 'outfits';
+            const { requiresUniqueName } = getPresetCategoryMeta(category);
             const { nextList, savedId, savedItem } = upsertPresetItem(
                 currentList,
                 timestampedItem,
-                isMaterialArchive
+                requiresUniqueName
             );
             emittedItem = savedItem;
 
@@ -466,7 +459,7 @@ export class PresetRepository {
 
     public deletePreset(category: PresetCategory, id: string, providerType?: string): boolean {
         const current = this.repo.getRaw();
-        if (category === 'drawing' || category === 'prompts') {
+        if (isProviderMapPresetCategory(category)) {
             const providerKey = providerType || current.activeProvider;
             const currentList = this.getPresets(category, providerKey);
             const nextList = currentList.filter((p) => p.id !== id);
@@ -608,21 +601,10 @@ export class PresetRepository {
             }
         }
 
-        const channelCategories: ReadonlyArray<
-            readonly [
-                keyof PromptInjectionConfig,
-                'prompt_story' | 'prompt_character' | 'prompt_vocab' | 'prompt_material',
-            ]
-        > = [
-            ['story', 'prompt_story'],
-            ['character', 'prompt_character'],
-            ['vocab', 'prompt_vocab'],
-            ['material', 'prompt_material'],
-        ];
         let nextPromptInjection = current.promptInjection;
         if (nextPromptInjection) {
-            for (const [channelKey, presetKey] of channelCategories) {
-                const channelCfg = nextPromptInjection[channelKey];
+            for (const { channelId, category: presetKey } of PROMPT_CHANNEL_ENTRIES) {
+                const channelCfg = nextPromptInjection[channelId];
                 if (!channelCfg) continue;
                 const list = presets[presetKey] || [];
                 const cur = channelCfg.activePresetId || '';
@@ -634,7 +616,7 @@ export class PresetRepository {
                         }
                         nextPromptInjection = {
                             ...nextPromptInjection,
-                            [channelKey]: {
+                            [channelId]: {
                                 ...channelCfg,
                                 activePresetId: nextId,
                             },
@@ -647,33 +629,21 @@ export class PresetRepository {
 
         let nextMaterialConfig = current.materialConfig;
         if (nextMaterialConfig) {
-            const alignMaterialField = (
-                field:
-                    | 'activeCharacterPresetId'
-                    | 'activeOutfitPresetId'
-                    | 'activeExtractionPresetId'
-                    | 'activeFormatPresetId',
-                list: ReadonlyArray<PresetItem<unknown>>,
-                allowEmptyWhenPopulated: boolean
-            ) => {
-                const cur = nextMaterialConfig[field] || '';
-                if (allowEmptyWhenPopulated && !cur) return;
+            for (const spec of MATERIAL_ACTIVE_POINTER_SPECS) {
+                const list = (presets[spec.category] || []) as ReadonlyArray<PresetItem<unknown>>;
+                const cur = nextMaterialConfig[spec.field] || '';
+                if (spec.allowEmptyWhenPopulated && !cur) continue;
                 if (!list.some((item) => item.id === cur)) {
                     const nextId = list[0]?.id || '';
                     if (nextId !== cur) {
                         if (nextMaterialConfig === current.materialConfig) {
                             nextMaterialConfig = { ...current.materialConfig };
                         }
-                        nextMaterialConfig[field] = nextId;
+                        nextMaterialConfig[spec.field] = nextId;
                         changed = true;
                     }
                 }
-            };
-
-            alignMaterialField('activeCharacterPresetId', presets.characters || [], true);
-            alignMaterialField('activeOutfitPresetId', presets.outfits || [], true);
-            alignMaterialField('activeExtractionPresetId', presets.material_extractions || [], false);
-            alignMaterialField('activeFormatPresetId', presets.material_formats || [], false);
+            }
         }
 
         if (changed) {
