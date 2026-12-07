@@ -130,13 +130,13 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
         });
     }, [entries]);
 
-    // 自动接入输入联想委托绑定
+    // 通道正文仅编辑发往大模型的提示词规则（含 $名称-宏-状态$ 示例文本），禁用下游宏状态诊断且失焦保留 $...$ 原文
     useEffect(() => {
         if (!containerRef.current) return;
         const handle = bindDelegatedTagAutocomplete(
             containerRef.current,
             '.da-wi-textarea',
-            { mode: 'prompt-with-macro' }
+            { mode: 'lexicon-only', stripMacrosOnBlur: false }
         );
         return () => handle.dispose();
     }, []);

@@ -21,16 +21,14 @@ import { PresetToolbar } from '../../composite';
 import type { PresetController } from '../../state';
 import {
     CHARACTER_PART_DEFS,
+    DEFAULT_FORMAT_TEMPLATES,
     OUTFIT_PART_DEFS,
     normalizeCharacterData,
     normalizeOutfitData,
-    validateMacroKey,
-} from '../../../pipeline/material-definitions';
-import {
-    DEFAULT_FORMAT_TEMPLATES,
     renderArchiveRowTemplate,
     renderMacroRowTemplate,
-} from '../../../pipeline/prompt-injector';
+    validateMacroKey,
+} from '../../../domain';
 import { Toast } from '../../feedback/toast';
 import { ICONS } from '../../components/icons';
 import { formatUiText, uiCatalog } from '../../../config/ui-catalog';

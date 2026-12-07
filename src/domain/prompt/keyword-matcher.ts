@@ -266,3 +266,36 @@ export function matchKeywordToken(
         ? rawText.includes(token)
         : lowerText.includes(token.toLowerCase());
 }
+
+/**
+ * 判断素材条目（角色或服装）的主名称或任一 `|` / 逗号分隔别名是否命中目标文本。
+ */
+export function matchArchiveKeywords(
+    name: string,
+    aliases: string | undefined,
+    rawText: string,
+    lowerText: string,
+    matchWholeWords = true
+): boolean {
+    if (!lowerText) {
+        return false;
+    }
+
+    const candidateTokens: string[] = [];
+    const primary = (name || '').trim();
+    if (primary) {
+        candidateTokens.push(primary);
+    }
+    if (aliases) {
+        for (const token of splitKeywordTokens(aliases)) {
+            candidateTokens.push(token);
+        }
+    }
+
+    for (const token of candidateTokens) {
+        if (matchKeywordToken(token, rawText, lowerText, false, matchWholeWords)) {
+            return true;
+        }
+    }
+    return false;
+}

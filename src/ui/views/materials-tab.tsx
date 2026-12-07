@@ -20,7 +20,6 @@ import {
     type MaterialsSubTab,
 } from '../state/materials-state';
 import { getResolvedSessionMaterials } from '../../store';
-import { promptInjector } from '../../pipeline/prompt-injector';
 import { CharacterPanel } from './materials/character-panel';
 import { OutfitPanel } from './materials/outfit-panel';
 import { ActivationPanel } from './materials/activation-panel';
@@ -159,7 +158,6 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                     sandboxText={state.sandboxText}
                     onArchivesApplied={() => {
                         state.syncVisibleAvatars();
-                        void promptInjector.scheduleSyncToHost();
                     }}
                 />
             )}

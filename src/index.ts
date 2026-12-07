@@ -17,7 +17,7 @@ import {
     shouldSyncHostRegexOnSettingsUpdate,
 } from './pipeline/host-regex-service';
 import { lexiconIndexService } from './pipeline/lexicon-index-service';
-import { promptInjector } from './pipeline/prompt-injector';
+import { promptInjector, shouldSyncPromptInjectorOnSettingsUpdate } from './pipeline/prompt-injector';
 import { sessionLifecycle } from './pipeline/session-lifecycle';
 import { updateService } from './pipeline/update-service';
 import {
@@ -49,6 +49,7 @@ let settingsModalInstance: SettingsModal | null = null;
 let fabInstance: FloatingActionButton | null = null;
 let drawerEntryInstance: DrawerEntry | null = null;
 let unbindSettingsSync: (() => void) | null = null;
+let unbindSessionMaterialSync: (() => void) | null = null;
 let unbindArchiveConfirmOpen: (() => void) | null = null;
 let unbindAiChangeReviewOpen: (() => void) | null = null;
 const hostEventBridge = new HostEventBridge();
@@ -423,6 +424,11 @@ export async function initOnce(): Promise<void> {
                 if (shouldSyncHostRegexOnSettingsUpdate(payload)) {
                     hostRegexService.syncToHost({ reloadChatOnDisplayChange: true });
                 }
+                if (shouldSyncPromptInjectorOnSettingsUpdate(payload)) {
+                    void promptInjector.scheduleSyncToHost();
+                }
+            });
+            unbindSessionMaterialSync = eventBus.on('session-materials:updated', () => {
                 void promptInjector.scheduleSyncToHost();
             });
 
@@ -473,6 +479,10 @@ export function disposeExtension(): void {
     if (unbindSettingsSync) {
         unbindSettingsSync();
         unbindSettingsSync = null;
+    }
+    if (unbindSessionMaterialSync) {
+        unbindSessionMaterialSync();
+        unbindSessionMaterialSync = null;
     }
     if (unbindArchiveConfirmOpen) {
         unbindArchiveConfirmOpen();

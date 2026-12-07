@@ -43,11 +43,15 @@ export function splitTopLevelTags(line: string, normalizeChinesePunctuation = tr
         }
 
         if (ch === ':' && line[i + 1] === ':') {
-            const isWeightOpener = /(?:^|[,\s}\])]|::)[-+]?\d+(?:\.\d+)?$/.test(current);
-            if (isWeightOpener) {
-                inWeightColon = true;
-            } else if (inWeightColon) {
+            if (inWeightColon) {
+                // 已处于 w::...:: 权重量块内部时，优先将下一个 `::` 视为闭合边界，避免块末数字误判为新开权重块
                 inWeightColon = false;
+            } else {
+                const isWeightOpener =
+                    /(?:^|[,\s，、(\[{}\]]|::)[-+]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(current);
+                if (isWeightOpener && line.indexOf('::', i + 2) !== -1) {
+                    inWeightColon = true;
+                }
             }
             current += '::';
             i++;
@@ -150,13 +154,21 @@ export function normalizeTagKey(rawTag: string): string {
         return '';
     }
 
-    text = text.replace(/^[-+]?\d+(?:\.\d+)?::\s*/, '');
-    text = text.replace(/\s*::$/, '');
-
     let changed = true;
     while (changed && text.length >= 2) {
         changed = false;
         text = text.trim();
+
+        const colonStripped = text
+            .replace(/^[-+]?(?:\d+(?:\.\d+)?|\.\d+)::\s*/, '')
+            .replace(/\s*::$/, '')
+            .trim();
+        if (colonStripped !== text) {
+            text = colonStripped;
+            changed = true;
+            continue;
+        }
+
         const first = text[0];
         const last = text[text.length - 1];
         const pairMatch =

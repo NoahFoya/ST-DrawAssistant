@@ -11,8 +11,9 @@
  *    - 仅作解析器回退策略，不鼓励 AI 省略状态；省略状态时仅展开选中部位的 `通用tags`。
  * 3. 无后缀调用 (`$名称$`):
  *    - 若档案配有专属触发词 (`data.trigger`)，仅展开触发词；不支持直接调用部位或叠加多段后缀。
- * 4. 防循环嵌套与匹配优先级：
- *    - 自动剥离部位文本内混入的 `$...$` 标记；匹配名优先主名称，同长时合法后缀优先。
+ * 4. 防循环嵌套、上下文复用与匹配优先级：
+ *    - 自动剥离部位文本内混入的 `$...$` 标记；单次请求或校验流程可复用 {@link MacroResolutionContext} 避免重复构建条目与规则表；
+ *    - {@link scanPromptMacros} 统一提供带精确字符下标偏移的 `MacroScanResult`，同时支撑提示词展开与编辑框诊断高亮。
  */
 
 import type {
@@ -26,6 +27,7 @@ import {
     sessionMaterialStore,
     getResolvedSessionMaterials,
     type DrawAssistantSettings,
+    type ResolvedSessionMaterialItem,
 } from '../store';
 import {
     CHARACTER_PART_DEFS,
@@ -80,14 +82,111 @@ export interface MacroResolutionResult {
     readonly unresolvedMacros: string[];
 }
 
+/** 单次文本扫描命中的 `$...$` 宏位置与可选外层包裹括号信息 */
+export interface MacroScanMatch {
+    /** 原始宏片段（含首尾 `$`，如 `"$爱丽丝-upper-covered$"`） */
+    readonly rawToken: string;
+    /** 去除首尾 `$` 并裁剪空白后的内部标识 */
+    readonly innerToken: string;
+    /** `$...$` 片段在原字符串中的起始字符下标（含首 `$`） */
+    readonly startIndex: number;
+    /** `$...$` 片段在原字符串中的结束字符下标（不含尾部字符） */
+    readonly endIndex: number;
+    /** 含外层成对 `(...)` / `（...）` 包裹（若有）的替换起始字符下标 */
+    readonly replaceStartIndex: number;
+    /** 含外层成对括号（若有）的替换结束字符下标 */
+    readonly replaceEndIndex: number;
+    /** 前导成对包裹括号（如 `"("` / `"（"`），无包裹时为空串 */
+    readonly openWrapper: string;
+    /** 尾随成对包裹括号（如 `")"` / `"）"`），无包裹时为空串 */
+    readonly closeWrapper: string;
+    /** 是否存在外层成对括号包裹 */
+    readonly hasWrapper: boolean;
+}
+
+/** 提示词文本 `$...$` 宏统一词法扫描结果 */
+export interface MacroScanResult {
+    readonly text: string;
+    readonly matches: readonly MacroScanMatch[];
+}
+
+/** 单次生成或诊断流程共享的宏解析上下文（避免多段文本重复标准化会话素材与重构规则字典） */
+export interface MacroResolutionContext {
+    readonly entries: MacroPresetEntry[];
+    readonly charRules: MaterialMacroRule[];
+    readonly outfitRules: MaterialMacroRule[];
+    readonly charRuleMap: ReadonlyMap<string, readonly string[]>;
+    readonly outfitRuleMap: ReadonlyMap<string, readonly string[]>;
+    readonly charRuleNames: ReadonlySet<string>;
+    readonly outfitRuleNames: ReadonlySet<string>;
+    readonly evalCache: Map<string, EvaluatedMacroToken>;
+}
+
 const CHAR_STATE_SET = new Set<string>(CHARACTER_PART_STATES);
 const OUTFIT_STATE_SET = new Set<string>(OUTFIT_PART_STATES);
 
-/** 单层宏起止边界正则源码：首尾紧邻 `$` 处禁止空白字符，允许词元内部存在空格 */
-const MACRO_TOKEN_REGEX_SOURCE = '\\$(?!\\s)([^\\r\\n$,，;；:：!！?？]+?)(?<!\\s)\\$';
+const MACRO_INNER_BARE_BODY = '[^\\r\\n$,，;；:：!！?？]+?';
+const MACRO_INNER_WRAPPED_BODY = '[^\\r\\n$,，;；:：!！?？()（）]+?';
+const MACRO_SCAN_REGEX_SOURCE =
+    `(\\(\\s*)\\$(?!\\s)(${MACRO_INNER_WRAPPED_BODY})(?<!\\s)\\$(\\s*\\))` +
+    `|(（\\s*)\\$(?!\\s)(${MACRO_INNER_WRAPPED_BODY})(?<!\\s)\\$(\\s*）)` +
+    `|\\$(?!\\s)(${MACRO_INNER_BARE_BODY})(?<!\\s)\\$`;
 
-function createMacroTokenRegex(): RegExp {
-    return new RegExp(MACRO_TOKEN_REGEX_SOURCE, 'g');
+/**
+ * 扫描提示词文本中的所有 `$...$` 宏片段并保留精确 UTF-16 字符下标与可选成对括号包裹边界。
+ */
+export function scanPromptMacros(text: string): MacroScanResult {
+    if (!text || typeof text !== 'string' || !text.includes('$')) {
+        return {
+            text: typeof text === 'string' ? text : '',
+            matches: [],
+        };
+    }
+
+    const regex = new RegExp(MACRO_SCAN_REGEX_SOURCE, 'g');
+    const matches: MacroScanMatch[] = [];
+    let match: RegExpExecArray | null;
+
+    while ((match = regex.exec(text)) !== null) {
+        let openWrapper = '';
+        let closeWrapper = '';
+        let innerRaw = '';
+        let hasWrapper = false;
+
+        if (match[1] !== undefined) {
+            openWrapper = match[1];
+            innerRaw = match[2] || '';
+            closeWrapper = match[3] || '';
+            hasWrapper = true;
+        } else if (match[4] !== undefined) {
+            openWrapper = match[4];
+            innerRaw = match[5] || '';
+            closeWrapper = match[6] || '';
+            hasWrapper = true;
+        } else {
+            innerRaw = match[7] || '';
+        }
+
+        const replaceStartIndex = match.index;
+        const replaceEndIndex = match.index + match[0].length;
+        const rawToken = `$${innerRaw}$`;
+        const startIndex = replaceStartIndex + openWrapper.length;
+        const endIndex = startIndex + rawToken.length;
+
+        matches.push({
+            rawToken,
+            innerToken: innerRaw.trim(),
+            startIndex,
+            endIndex,
+            replaceStartIndex,
+            replaceEndIndex,
+            openWrapper,
+            closeWrapper,
+            hasWrapper,
+        });
+    }
+
+    return { text, matches };
 }
 
 /**
@@ -97,10 +196,25 @@ export function stripNestedMacroTokens(rawTags: string): string {
     if (!rawTags || typeof rawTags !== 'string' || !rawTags.includes('$')) {
         return (rawTags || '').trim();
     }
-    return rawTags
-        .replace(createMacroTokenRegex(), (full, inner: string) =>
-            /^\d+(\.\d+)?$/.test(inner.trim()) ? full : ''
-        )
+
+    const scanned = scanPromptMacros(rawTags);
+    let stripped = '';
+    let cursor = 0;
+
+    for (const item of scanned.matches) {
+        if (/^\d+(\.\d+)?$/.test(item.innerToken)) {
+            continue;
+        }
+        if (item.startIndex > cursor) {
+            stripped += rawTags.slice(cursor, item.startIndex);
+        }
+        cursor = item.endIndex;
+    }
+    if (cursor < rawTags.length) {
+        stripped += rawTags.slice(cursor);
+    }
+
+    return stripped
         .split(/[,，]+/)
         .map((part) => part.trim())
         .filter(Boolean)
@@ -132,7 +246,7 @@ function analyzeMaterialSuffixes(
     kind: 'character' | 'outfit',
     remainder: string,
     parts: Record<string, string>,
-    customRules?: MaterialMacroRule[]
+    ruleMap: ReadonlyMap<string, readonly string[]>
 ): SuffixResolutionAnalysis {
     const rawSegments = (remainder || '')
         .split('-')
@@ -146,8 +260,6 @@ function analyzeMaterialSuffixes(
             partSegments: [],
         };
     }
-
-    const ruleMap = buildMacroRuleMap(customRules);
     const validStates = kind === 'character' ? CHAR_STATE_SET : OUTFIT_STATE_SET;
     const partDefs = kind === 'character' ? CHARACTER_PART_DEFS : OUTFIT_PART_DEFS;
 
@@ -227,17 +339,13 @@ function analyzeMaterialSuffixes(
     };
 }
 
-/**
- * 从当前会话素材池构建角色与服装的统一宏条目检索表（严格隔离，不访问全局预设库；无论会话内是否启用注入均参与构建）。
- */
-export function buildMacroPresetEntries(
-    _settings?: Partial<DrawAssistantSettings>,
-    sessionMaterials?: SessionMaterialState
-): MacroPresetEntry[] {
+interface ResolvedMaterialEntryPool {
+    readonly characters: readonly ResolvedSessionMaterialItem<CharacterPresetData>[];
+    readonly outfits: readonly ResolvedSessionMaterialItem<OutfitPresetData>[];
+}
+
+function buildMacroPresetEntriesFromPool(resolvedPool: ResolvedMaterialEntryPool): MacroPresetEntry[] {
     const entries: MacroPresetEntry[] = [];
-    const resolvedPool = getResolvedSessionMaterials(
-        sessionMaterials ?? sessionMaterialStore.getState()
-    );
 
     for (const resolvedChar of resolvedPool.characters) {
         const item = resolvedChar.item;
@@ -306,6 +414,47 @@ export function buildMacroPresetEntries(
     return entries;
 }
 
+/**
+ * 从当前会话素材池构建角色与服装的统一宏条目检索表（严格隔离，不访问全局预设库；无论会话内是否启用注入均参与构建）。
+ */
+export function buildMacroPresetEntries(
+    _settings?: Partial<DrawAssistantSettings>,
+    sessionMaterials?: SessionMaterialState
+): MacroPresetEntry[] {
+    const resolvedPool = sessionMaterials
+        ? getResolvedSessionMaterials(sessionMaterials)
+        : sessionMaterialStore.getResolvedMaterials();
+    return buildMacroPresetEntriesFromPool(resolvedPool);
+}
+
+/**
+ * 创建单次生成或诊断流程共享的宏解析上下文，预构建会话条目、规则字典与词元结果缓存。
+ */
+export function createMacroResolutionContext(
+    settings?: Partial<DrawAssistantSettings>,
+    sessionMaterials?: SessionMaterialState,
+    resolvedPool?: ResolvedMaterialEntryPool
+): MacroResolutionContext {
+    const effectiveSettings = settings ?? settingsStore.getSettings();
+    const fmtData = resolveActiveMaterialFormatConfig(effectiveSettings);
+    const charRules = fmtData.characterMacros || [];
+    const outfitRules = fmtData.outfitMacros || [];
+    const entries = resolvedPool
+        ? buildMacroPresetEntriesFromPool(resolvedPool)
+        : buildMacroPresetEntries(effectiveSettings, sessionMaterials);
+
+    return {
+        entries,
+        charRules,
+        outfitRules,
+        charRuleMap: buildMacroRuleMap(charRules),
+        outfitRuleMap: buildMacroRuleMap(outfitRules),
+        charRuleNames: collectMacroRuleNames(charRules),
+        outfitRuleNames: collectMacroRuleNames(outfitRules),
+        evalCache: new Map<string, EvaluatedMacroToken>(),
+    };
+}
+
 interface CandidateMatch {
     readonly entry: MacroPresetEntry;
     readonly alias: string;
@@ -320,15 +469,13 @@ interface CandidateMatch {
  */
 function pickBestSuffixCandidate(
     token: string,
-    entries: MacroPresetEntry[],
-    charRules?: MaterialMacroRule[],
-    outfitRules?: MaterialMacroRule[]
+    context: MacroResolutionContext
 ): CandidateMatch | undefined {
     const lowerToken = token.toLowerCase();
     const candidates: CandidateMatch[] = [];
 
-    for (const entry of entries) {
-        const rules = entry.kind === 'character' ? charRules : outfitRules;
+    for (const entry of context.entries) {
+        const ruleMap = entry.kind === 'character' ? context.charRuleMap : context.outfitRuleMap;
         const primaryLower = entry.name.toLowerCase();
         for (const alias of entry.matchNames) {
             const lowerAlias = alias.toLowerCase();
@@ -336,7 +483,7 @@ function pickBestSuffixCandidate(
                 continue;
             }
             const remainder = token.slice(alias.length + 1);
-            const analysis = analyzeMaterialSuffixes(entry.kind, remainder, entry.parts, rules);
+            const analysis = analyzeMaterialSuffixes(entry.kind, remainder, entry.parts, ruleMap);
             const valid = analysis.unknownSuffixes.length === 0 && analysis.matchedTokens.length > 0;
             candidates.push({
                 entry,
@@ -378,8 +525,8 @@ function collectMacroRuleNames(rules?: MaterialMacroRule[]): Set<string> {
  */
 function hasKnownRuleSuffix(
     innerToken: string,
-    charRules?: MaterialMacroRule[],
-    outfitRules?: MaterialMacroRule[]
+    charRuleNames: ReadonlySet<string>,
+    outfitRuleNames: ReadonlySet<string>
 ): boolean {
     const segments = innerToken
         .split('-')
@@ -389,8 +536,6 @@ function hasKnownRuleSuffix(
         return false;
     }
 
-    const charRuleNames = collectMacroRuleNames(charRules);
-    const outfitRuleNames = collectMacroRuleNames(outfitRules);
     const last = segments[segments.length - 1];
     if (charRuleNames.has(last) || outfitRuleNames.has(last)) {
         return true;
@@ -431,26 +576,30 @@ type EvaluatedMacroToken =
  */
 function evaluateMacroToken(
     rawInner: string,
-    entries: MacroPresetEntry[],
-    charRules?: MaterialMacroRule[],
-    outfitRules?: MaterialMacroRule[]
+    context: MacroResolutionContext
 ): EvaluatedMacroToken {
     const innerToken = rawInner.trim();
     if (!innerToken || /^\d+(\.\d+)?$/.test(innerToken)) {
         return { kind: 'ignore' };
     }
 
+    const cached = context.evalCache.get(innerToken);
+    if (cached) {
+        return cached;
+    }
+
     const lowerToken = innerToken.toLowerCase();
+    let evaluated: EvaluatedMacroToken;
 
     // 1. 无后缀调用 ($名称$)：主名称优先于别名
     const exactEntry =
-        entries.find((entry) => entry.name.toLowerCase() === lowerToken) ||
-        entries.find((entry) => entry.matchNames.some((n) => n.toLowerCase() === lowerToken));
+        context.entries.find((entry) => entry.name.toLowerCase() === lowerToken) ||
+        context.entries.find((entry) => entry.matchNames.some((n) => n.toLowerCase() === lowerToken));
 
     if (exactEntry) {
         const trigger = exactEntry.triggerTags.trim();
         if (!trigger) {
-            return {
+            evaluated = {
                 kind: 'diagnostic',
                 innerToken,
                 status: 'invalid',
@@ -461,27 +610,25 @@ function evaluateMacroToken(
                 unknownSuffixes: [],
                 reason: `「${exactEntry.name}」未配置专属触发词，请使用 $${exactEntry.name}-宏-状态$ 格式调用（生图时将自动清空）`,
             };
+        } else {
+            evaluated = {
+                kind: 'diagnostic',
+                innerToken,
+                status: 'active',
+                valid: true,
+                targetKind: exactEntry.kind,
+                materialName: exactEntry.name,
+                expandedTags: trigger,
+                unknownSuffixes: [],
+                reason: `已匹配${exactEntry.kind === 'character' ? '角色' : '服装'}「${exactEntry.name}」专属触发词`,
+            };
         }
-        return {
-            kind: 'diagnostic',
-            innerToken,
-            status: 'active',
-            valid: true,
-            targetKind: exactEntry.kind,
-            materialName: exactEntry.name,
-            expandedTags: trigger,
-            unknownSuffixes: [],
-            reason: `已匹配${exactEntry.kind === 'character' ? '角色' : '服装'}「${exactEntry.name}」专属触发词`,
-        };
+        context.evalCache.set(innerToken, evaluated);
+        return evaluated;
     }
 
     // 2. 前缀后缀匹配（$名称-宏-状态$，兼容缺省状态的 $名称-宏$ 回退）
-    const bestCandidate = pickBestSuffixCandidate(
-        innerToken,
-        entries,
-        charRules,
-        outfitRules
-    );
+    const bestCandidate = pickBestSuffixCandidate(innerToken, context);
     if (bestCandidate) {
         const { entry: bestEntry, analysis } = bestCandidate;
         const expandedTags = dedupeCommaTags([
@@ -507,7 +654,7 @@ function evaluateMacroToken(
             reason = `已匹配「${bestEntry.name}」[$${bestEntry.name}-${analysis.matchedTokens.join('-')}$]`;
         }
 
-        return {
+        evaluated = {
             kind: 'diagnostic',
             innerToken,
             status,
@@ -518,22 +665,30 @@ function evaluateMacroToken(
             unknownSuffixes: analysis.unknownSuffixes,
             reason,
         };
+        context.evalCache.set(innerToken, evaluated);
+        return evaluated;
     }
 
     // 3. 未命中任何档案：无空白词元或带已知宏规则后缀的含空白词元判为无效宏，其余含空白文本视为非宏放行
-    if (/\s/.test(innerToken) && !hasKnownRuleSuffix(innerToken, charRules, outfitRules)) {
-        return { kind: 'ignore' };
+    if (
+        /\s/.test(innerToken) &&
+        !hasKnownRuleSuffix(innerToken, context.charRuleNames, context.outfitRuleNames)
+    ) {
+        evaluated = { kind: 'ignore' };
+    } else {
+        evaluated = {
+            kind: 'diagnostic',
+            innerToken,
+            status: 'invalid',
+            valid: false,
+            expandedTags: '',
+            unknownSuffixes: [],
+            reason: '素材库中未找到对应的角色或服装定义（生图时将自动清空）',
+        };
     }
 
-    return {
-        kind: 'diagnostic',
-        innerToken,
-        status: 'invalid',
-        valid: false,
-        expandedTags: '',
-        unknownSuffixes: [],
-        reason: '素材库中未找到对应的角色或服装定义（生图时将自动清空）',
-    };
+    context.evalCache.set(innerToken, evaluated);
+    return evaluated;
 }
 
 /**
@@ -543,63 +698,48 @@ function evaluateMacroToken(
 export function resolvePromptMacros(
     text: string,
     settings?: Partial<DrawAssistantSettings>,
-    sessionMaterials?: SessionMaterialState
+    sessionMaterials?: SessionMaterialState,
+    sharedContext?: MacroResolutionContext
 ): MacroResolutionResult {
-    if (!text || typeof text !== 'string' || !text.includes('$')) {
+    const scanned = scanPromptMacros(text);
+    if (scanned.matches.length === 0) {
         return {
-            text: text || '',
+            text: scanned.text,
             resolvedMacros: [],
             unresolvedMacros: [],
         };
     }
 
-    const effectiveSettings = settings ?? settingsStore.getSettings();
-    const entries = buildMacroPresetEntries(effectiveSettings, sessionMaterials);
-    const fmtData = resolveActiveMaterialFormatConfig(effectiveSettings);
-    const charRules = fmtData.characterMacros || [];
-    const outfitRules = fmtData.outfitMacros || [];
-
+    const context =
+        sharedContext ?? createMacroResolutionContext(settings, sessionMaterials);
     const resolvedMacros: string[] = [];
     const unresolvedMacros: string[] = [];
+    let expandedText = '';
+    let cursor = 0;
 
-    const expandedText = text.replace(
-        /(\(\s*)\$(?!\s)([^\r\n$,，;；:：!！?？()（）]+?)(?<!\s)\$(\s*\))|(（\s*)\$(?!\s)([^\r\n$,，;；:：!！?？()（）]+?)(?<!\s)\$(\s*）)|\$(?!\s)([^\r\n$,，;；:：!！?？]+?)(?<!\s)\$/g,
-        (
-            fullMatch,
-            halfOpen: string | undefined,
-            halfInner: string | undefined,
-            halfClose: string | undefined,
-            fullOpen: string | undefined,
-            fullInner: string | undefined,
-            fullClose: string | undefined,
-            bareInner: string | undefined
-        ) => {
-            const innerToken = halfInner ?? fullInner ?? bareInner ?? '';
-            const openWrapper = halfOpen ?? fullOpen ?? '';
-            const closeWrapper = halfClose ?? fullClose ?? '';
-            const hasWrapper = Boolean(openWrapper && closeWrapper);
-
-            const evaluated = evaluateMacroToken(
-                innerToken,
-                entries,
-                charRules,
-                outfitRules
-            );
-            if (evaluated.kind === 'ignore') {
-                return fullMatch;
-            }
-            if (evaluated.valid) {
-                resolvedMacros.push(evaluated.innerToken);
-                return hasWrapper
-                    ? `${openWrapper}${evaluated.expandedTags}${closeWrapper}`
-                    : evaluated.expandedTags;
-            }
-
+    for (const item of scanned.matches) {
+        const evaluated = evaluateMacroToken(item.innerToken, context);
+        if (evaluated.kind === 'ignore') {
+            continue;
+        }
+        if (item.replaceStartIndex > cursor) {
+            expandedText += text.slice(cursor, item.replaceStartIndex);
+        }
+        if (evaluated.valid) {
+            resolvedMacros.push(evaluated.innerToken);
+            expandedText += item.hasWrapper
+                ? `${item.openWrapper}${evaluated.expandedTags}${item.closeWrapper}`
+                : evaluated.expandedTags;
+        } else {
             unresolvedMacros.push(evaluated.innerToken);
             // 行内括号写法（如 爱丽丝($不存在$)）若宏未命中，同步移除空括号以避免残留 ()
-            return '';
         }
-    );
+        cursor = item.replaceEndIndex;
+    }
+
+    if (cursor < text.length) {
+        expandedText += text.slice(cursor);
+    }
 
     if (unresolvedMacros.length > 0) {
         logger.warn(
@@ -891,40 +1031,29 @@ export function searchMaterialMacros(
 export function inspectPromptMacros(
     text: string,
     customSettings?: Partial<DrawAssistantSettings>,
-    sessionMaterials?: SessionMaterialState
+    sessionMaterials?: SessionMaterialState,
+    sharedContext?: MacroResolutionContext
 ): MacroTokenDiagnostic[] {
-    if (!text || typeof text !== 'string' || !text.includes('$')) {
+    const scanned = scanPromptMacros(text);
+    if (scanned.matches.length === 0) {
         return [];
     }
 
-    const settings = customSettings ?? settingsStore.getSettings();
-    const entries = buildMacroPresetEntries(settings, sessionMaterials);
-    const fmtData = resolveActiveMaterialFormatConfig(settings);
-    const charRules = fmtData.characterMacros;
-    const outfitRules = fmtData.outfitMacros;
-
+    const context =
+        sharedContext ?? createMacroResolutionContext(customSettings, sessionMaterials);
     const diagnostics: MacroTokenDiagnostic[] = [];
 
-    const regex = createMacroTokenRegex();
-    let match: RegExpExecArray | null;
-
-    while ((match = regex.exec(text)) !== null) {
-        const rawToken = match[0];
-        const evaluated = evaluateMacroToken(
-            match[1] || '',
-            entries,
-            charRules,
-            outfitRules
-        );
+    for (const item of scanned.matches) {
+        const evaluated = evaluateMacroToken(item.innerToken, context);
         if (evaluated.kind === 'ignore') {
             continue;
         }
 
         diagnostics.push({
-            rawToken,
+            rawToken: item.rawToken,
             innerToken: evaluated.innerToken,
-            startIndex: match.index,
-            endIndex: match.index + rawToken.length,
+            startIndex: item.startIndex,
+            endIndex: item.endIndex,
             status: evaluated.status,
             valid: evaluated.valid,
             ...(evaluated.targetKind ? { kind: evaluated.targetKind } : {}),

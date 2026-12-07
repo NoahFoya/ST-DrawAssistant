@@ -2,7 +2,7 @@
  * 近期楼层角色特征动态追踪结构化操作 (`DnaTrackingOp`) 定义与白名单校验器。
  *
  * @remarks
- * 纯领域模块（仅依赖 `@types` 与 `domain/material/part-specs`）：
+ * 纯领域模块（仅依赖 `@types` 与 `domain/material`）：
  * - 校验 LLM 输出的标签级操作，逐条清洗：单条不合法仅丢弃该条并记录 rejection 详情；
  * - 严格禁止修改 `name` / `trigger` / `avatarId` 等身份主键与索引字段；
  * - 将 `switch_outfit` 自动拆分为 `unbind_outfit`（若有旧服装） + `bind_outfit`，便于精细审阅与逐条回退。
@@ -20,6 +20,7 @@ import {
     isOutfitPartKey,
     isOutfitPartState,
 } from '../material/part-specs';
+import { splitTopLevelTags } from '../material/material-tag-parser';
 
 export type DnaTargetType = 'character' | 'outfit';
 export type DnaTrackingLayer =
@@ -161,14 +162,7 @@ function parseTagInputList(raw: unknown): string[] {
     if (typeof raw === 'string') {
         const trimmed = raw.trim();
         if (!trimmed) return [];
-        // 避免简单 split 拆坏 `(tag, foo:1.2)` 或 `1.2::a, b::`，允许显式字符串数组或逗号切分无括号标签
-        if (!/[()[\]{}]|::/.test(trimmed)) {
-            return trimmed
-                .split(/[,，、]+/)
-                .map((s) => s.trim())
-                .filter(Boolean);
-        }
-        return [trimmed];
+        return splitTopLevelTags(trimmed, true);
     }
     return [];
 }

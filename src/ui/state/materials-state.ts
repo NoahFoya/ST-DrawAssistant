@@ -34,7 +34,6 @@ import {
     validateMacroKey,
     validateMaterialPartsMap,
 } from '../../pipeline/material-definitions';
-import { promptInjector } from '../../pipeline/prompt-injector';
 import { Toast } from '../feedback/toast';
 import { MaterialAvatarService } from './material-avatar-service';
 import { SessionMaterialController } from './session-material-controller';
@@ -195,7 +194,6 @@ export class MaterialsState implements Disposable {
             evaluateDirtyFields: evaluateMaterialDirtyFields,
             onPresetApplied: () => {
                 this.syncVisibleAvatars();
-                void promptInjector.scheduleSyncToHost();
             },
         });
 
@@ -223,7 +221,6 @@ export class MaterialsState implements Disposable {
             evaluateDirtyFields: evaluateMaterialDirtyFields,
             onPresetApplied: () => {
                 this.syncVisibleAvatars();
-                void promptInjector.scheduleSyncToHost();
             },
         });
 
@@ -312,7 +309,6 @@ export class MaterialsState implements Disposable {
                 };
                 settingsStore.set('materialConfig', next);
                 this.materialConfigSignal.value = next;
-                void promptInjector.scheduleSyncToHost();
             },
             canPerformAction: (action, draft) => {
                 if (action === 'save' || action === 'saveAs') {
@@ -371,7 +367,6 @@ export class MaterialsState implements Disposable {
                     settingsStore.set('materialConfig', next);
                     this.materialConfigSignal.value = next;
                 }
-                void promptInjector.scheduleSyncToHost();
             },
         });
 
@@ -482,7 +477,6 @@ export class MaterialsState implements Disposable {
             }
         }
         this.materialConfigSignal.value = { ...settingsStore.get('materialConfig') };
-        void promptInjector.scheduleSyncToHost();
         return true;
     }
 
@@ -738,7 +732,6 @@ export class MaterialsState implements Disposable {
             if (deletedAvatar) {
                 this.avatarService.pruneAvatarPoolIfUnused(deletedAvatar);
             }
-            void promptInjector.scheduleSyncToHost();
             return true;
         }
 

@@ -34,7 +34,6 @@ import {
 import { settingsStore, type DrawAssistantSettings } from '../../store/settings-store';
 import { getCachedOfficialPresets } from '../../store/static-preset-loader';
 import { eventBus } from '../../util/event-bus';
-import { promptInjector } from '../../pipeline/prompt-injector';
 import {
     detectPromptImportFormat,
     normalizePluginPromptChannelPreset,
@@ -200,9 +199,6 @@ export class PromptsState implements Disposable {
                     }
                     return { allowed: true };
                 },
-                onPresetApplied: () => {
-                    void promptInjector.scheduleSyncToHost();
-                },
             });
 
         const channelMap = new Map(PROMPT_CHANNELS.map((m) => [m.id, m]));
@@ -291,7 +287,6 @@ export class PromptsState implements Disposable {
                 if (!ok) return false;
             }
         }
-        void promptInjector.scheduleSyncToHost();
         return true;
     }
 
@@ -328,7 +323,6 @@ export class PromptsState implements Disposable {
         };
         settingsStore.set('promptInjection', next);
         this.promptInjectionSignal.value = next;
-        void promptInjector.scheduleSyncToHost();
     }
 
     public toggleMaterialHideWhenEmpty(hideWhenEmpty: boolean): void {
@@ -342,7 +336,6 @@ export class PromptsState implements Disposable {
         };
         settingsStore.set('promptInjection', next);
         this.promptInjectionSignal.value = next;
-        void promptInjector.scheduleSyncToHost();
     }
 
     public async handleToolbarAction(
@@ -500,7 +493,6 @@ export class PromptsState implements Disposable {
         };
         settingsStore.savePreset(meta.category, newPreset);
         controller.applyActivePreset(newId);
-        void promptInjector.scheduleSyncToHost();
         Toast.show(`已成功导入预设: ${finalName}（共 ${entries.length} 条条目）`, {
             level: 'success',
         });
@@ -587,7 +579,6 @@ export class PromptsState implements Disposable {
 
         if (result.lastImportedId) {
             controller.applyActivePreset(result.lastImportedId);
-            void promptInjector.scheduleSyncToHost();
         }
         Toast.show(result.summaryMessage, { level: result.toastLevel });
     }

@@ -30,7 +30,11 @@ import {
     sanitizeDrawingText,
     supportsLoraSyntax,
 } from '../domain';
-import { resolvePromptMacros } from './macro-resolver';
+import {
+    createMacroResolutionContext,
+    resolvePromptMacros,
+    type MacroResolutionContext,
+} from './macro-resolver';
 import { resolveActiveMaterialExtractionConfig } from './material-definitions';
 import { sanitizeLoraPrompts } from './lora-utils';
 import { providerRegistry } from '../provider/registry';
@@ -458,12 +462,27 @@ export class PromptPipeline {
                 ? params.negativePrompt.trim()
                 : '';
 
+        let sharedMacroContext: MacroResolutionContext | null = null;
+        const getMacroContext = (): MacroResolutionContext => {
+            if (!sharedMacroContext) {
+                const sessionStore = this._settingsStore.sessionMaterials;
+                const resolvedMaterials = sessionStore?.getResolvedMaterials?.();
+                sharedMacroContext = createMacroResolutionContext(
+                    currentSettings,
+                    resolvedMaterials ? undefined : sessionStore?.getState?.(),
+                    resolvedMaterials
+                );
+            }
+            return sharedMacroContext;
+        };
+
         const unresolvedMacros: string[] = [];
         const prepared = this.preparePromptInputs(
             options.rawPrompt,
             paramNegative,
             supportsNegative,
             currentSettings,
+            getMacroContext,
             unresolvedMacros
         );
         const bindings = this.resolvePresetBindings(provider, params);
@@ -473,6 +492,7 @@ export class PromptPipeline {
             prepared,
             promptPreset: bindings.promptPreset,
             currentSettings,
+            getMacroContext,
             unresolvedMacros,
         });
 
@@ -515,6 +535,7 @@ export class PromptPipeline {
     private expandMaterialMacros(
         input: string,
         currentSettings: DrawAssistantSettings,
+        getMacroContext: () => MacroResolutionContext,
         unresolvedMacros: string[]
     ): string {
         if (!input || !input.includes('$')) {
@@ -523,7 +544,8 @@ export class PromptPipeline {
         const res = resolvePromptMacros(
             input,
             currentSettings,
-            this._settingsStore.sessionMaterials.getState()
+            undefined,
+            getMacroContext()
         );
         if (res.unresolvedMacros.length > 0) {
             unresolvedMacros.push(...res.unresolvedMacros);
@@ -537,6 +559,7 @@ export class PromptPipeline {
         paramNegative: string,
         supportsNegative: boolean,
         currentSettings: DrawAssistantSettings,
+        getMacroContext: () => MacroResolutionContext,
         unresolvedMacros: string[]
     ): {
         rawPositiveInput: string;
@@ -552,10 +575,16 @@ export class PromptPipeline {
         const rawNegative = supportsNegative ? parsedNegative : '';
         const combinedNegative = [rawNegative, paramNegative].filter(Boolean).join(', ');
 
-        const positive = this.expandMaterialMacros(rawPositive, currentSettings, unresolvedMacros);
+        const positive = this.expandMaterialMacros(
+            rawPositive,
+            currentSettings,
+            getMacroContext,
+            unresolvedMacros
+        );
         const negative = this.expandMaterialMacros(
             combinedNegative,
             currentSettings,
+            getMacroContext,
             unresolvedMacros
         );
 
@@ -669,6 +698,7 @@ export class PromptPipeline {
         };
         promptPreset: PromptPresetData | undefined;
         currentSettings: DrawAssistantSettings;
+        getMacroContext: () => MacroResolutionContext;
         unresolvedMacros: string[];
     }): {
         resolvedLoras: ResolvedLoraSpec[];
@@ -678,8 +708,15 @@ export class PromptPipeline {
         presetDefaultNeg: string;
         userNegative: string;
     } {
-        const { provider, supportsNegative, prepared, promptPreset, currentSettings, unresolvedMacros } =
-            args;
+        const {
+            provider,
+            supportsNegative,
+            prepared,
+            promptPreset,
+            currentSettings,
+            getMacroContext,
+            unresolvedMacros,
+        } = args;
         let resolvedLoras: ResolvedLoraSpec[] = [];
         let presetPrefix = '';
         let positiveBody = prepared.positive;
@@ -691,17 +728,20 @@ export class PromptPipeline {
             presetPrefix = this.expandMaterialMacros(
                 (promptPreset.positivePrefix || '').trim(),
                 currentSettings,
+                getMacroContext,
                 unresolvedMacros
             );
             presetSuffix = this.expandMaterialMacros(
                 (promptPreset.positiveSuffix || '').trim(),
                 currentSettings,
+                getMacroContext,
                 unresolvedMacros
             );
             presetDefaultNeg = supportsNegative
                 ? this.expandMaterialMacros(
                       (promptPreset.negativePrompt || '').trim(),
                       currentSettings,
+                      getMacroContext,
                       unresolvedMacros
                   )
                 : '';

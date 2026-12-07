@@ -9,9 +9,8 @@
 import type { CharacterPresetData, PresetItem } from '@types';
 import {
     extractJsonFromLlmOutput,
-    matchKeywordToken,
+    matchArchiveKeywords,
     sanitizeDrawingText,
-    splitKeywordTokens,
     validateDnaPatchPayload,
 } from '../../../domain';
 import {
@@ -133,16 +132,9 @@ function doesCharacterMatchFloors(
     if (triggerMode === 'always') {
         return true;
     }
-    const candidates: string[] = [];
     const mainName = (charItem.data?.name || charItem.name || '').trim();
-    if (mainName) candidates.push(mainName);
     const aliasesRaw = (charItem.data?.aliases || '').trim();
-    if (aliasesRaw) {
-        candidates.push(...splitKeywordTokens(aliasesRaw));
-    }
-    return candidates.some((kw) =>
-        matchKeywordToken(kw, floorsRawText, floorsLowerText, false, true)
-    );
+    return matchArchiveKeywords(mainName, aliasesRaw, floorsRawText, floorsLowerText, true);
 }
 
 function buildRecentChangesText(entries: readonly AiChangeLogEntry[]): string {

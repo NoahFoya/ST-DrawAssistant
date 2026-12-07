@@ -3,7 +3,7 @@
  *
  * @remarks
  * 统一托管当前会话与全局素材预设库之间的增删改、服装连带拷贝与双向同步：
- * 1. 修改当前会话的扫描深度与每条规则的启停/触发模式，并调度同步至 SillyTavern 宿主；
+ * 1. 修改当前会话的扫描深度与每条规则的启停/触发模式（通过 `'session-materials:updated'` 驱动宿主提示词同步）；
  * 2. 保存或新建当前会话角色/服装档案，保存角色时自动拷入其绑定的全局服装；
  * 3. 从全局预设交互导入（含同名覆盖确认），或将会话档案/草稿导出回写全局预设库。
  */
@@ -20,7 +20,6 @@ import {
     settingsStore,
     type ImportGlobalToSessionResult,
 } from '../../store';
-import { promptInjector } from '../../pipeline/prompt-injector';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
 import { pruneMaterialAvatarPoolIfUnused } from './material-avatar-service';
@@ -90,7 +89,6 @@ export async function importGlobalPresetToSessionWithPrompt(
     });
     if (!res) return null;
 
-    void promptInjector.scheduleSyncToHost();
     const bundledHint =
         res.bundledOutfitCount > 0 ? `（已附带拷入 ${res.bundledOutfitCount} 套绑定服装）` : '';
     Toast.show(
@@ -111,7 +109,6 @@ export class SessionMaterialController {
 
     public updateConfig(patch: { scanDepth?: number }): void {
         sessionMaterialStore.updateConfig(patch);
-        void promptInjector.scheduleSyncToHost();
     }
 
     public updateRule(
@@ -120,7 +117,6 @@ export class SessionMaterialController {
         patch: { enabled?: boolean; triggerMode?: ActivationTriggerMode }
     ): void {
         sessionMaterialStore.setRule(kind, materialId, patch);
-        void promptInjector.scheduleSyncToHost();
     }
 
     private pruneAvatarPool(avatarId: string): void {
@@ -175,7 +171,6 @@ export class SessionMaterialController {
         if (nextAvatarId) {
             this.deps.ensureAvatarLoaded(nextAvatarId);
         }
-        void promptInjector.scheduleSyncToHost();
         Toast.show(
             item.id
                 ? `已保存当前会话档案「${saved.name}」`
@@ -291,7 +286,6 @@ export class SessionMaterialController {
             if (removedAvatarId) {
                 this.pruneAvatarPool(removedAvatarId);
             }
-            void promptInjector.scheduleSyncToHost();
             Toast.show('已从当前会话移除该档案', { level: 'info' });
         }
     }

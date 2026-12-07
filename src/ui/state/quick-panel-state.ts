@@ -31,7 +31,6 @@ import {
     type DrawAssistantSettings,
 } from '../../store/settings-store';
 import { AssetSyncCoordinator } from '../../pipeline/asset-sync-coordinator';
-import { promptInjector } from '../../pipeline/prompt-injector';
 import { hostRegexService } from '../../pipeline/host-regex-service';
 import { eventBus } from '../../util/event-bus';
 import { importGlobalPresetToSessionWithPrompt } from './materials-state';
@@ -96,7 +95,6 @@ export class QuickPanelState implements Disposable {
 
     public setEnabled(enabled: boolean): void {
         settingsStore.set('enabled', enabled);
-        void promptInjector.scheduleSyncToHost();
     }
 
     public setSetting<K extends keyof DrawAssistantSettings>(
@@ -270,7 +268,6 @@ export class QuickPanelState implements Disposable {
             },
         };
         settingsStore.set('promptInjection', next);
-        void promptInjector.scheduleSyncToHost();
     }
 
     public updatePromptChannelEntry(
@@ -292,7 +289,6 @@ export class QuickPanelState implements Disposable {
             },
             updatedAt: Date.now(),
         });
-        void promptInjector.scheduleSyncToHost();
     }
 
     public updateMaterialConfig(patch: Partial<MaterialLibraryConfig>): void {
@@ -301,12 +297,10 @@ export class QuickPanelState implements Disposable {
             ...cur,
             ...patch,
         });
-        void promptInjector.scheduleSyncToHost();
     }
 
     public updateSessionMaterialConfig(patch: { scanDepth?: number }): void {
         sessionMaterialStore.updateConfig(patch);
-        void promptInjector.scheduleSyncToHost();
     }
 
     public updateSessionMaterialRule(
@@ -315,7 +309,6 @@ export class QuickPanelState implements Disposable {
         patch: { enabled?: boolean; triggerMode?: ActivationTriggerMode }
     ): void {
         sessionMaterialStore.setRule(kind, materialId, patch);
-        void promptInjector.scheduleSyncToHost();
     }
 
     public async importGlobalPresetToSession(

@@ -18,7 +18,6 @@ import {
     parseSinglePresetJsonPayload,
     presetTransferService,
 } from '../../pipeline/preset-transfer-service';
-import { promptInjector } from '../../pipeline/prompt-injector';
 import { settingsStore } from '../../store';
 import { materialImageStorage } from '../../store/material-image-storage';
 import { downloadJsonFile, readFileAsText } from '../../util/browser-io';
@@ -255,7 +254,6 @@ export async function importSingleMaterialJson(
     if (commitResult.importedAvatarId) {
         deps.ensureAvatarLoaded(commitResult.importedAvatarId);
     }
-    void promptInjector.scheduleSyncToHost();
     Toast.show(`已成功导入预设: ${commitResult.name}`, { level: 'success' });
 }
 
@@ -347,7 +345,6 @@ export async function importMaterialPresetFiles(
         if (lastAvatarId) {
             deps.ensureAvatarLoaded(lastAvatarId);
         }
-        void promptInjector.scheduleSyncToHost();
     }
     Toast.show(result.summaryMessage, { level: result.toastLevel });
 }

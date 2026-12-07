@@ -20,7 +20,6 @@ import type {
     CharacterPresetData,
     OutfitPresetData,
     MaterialFormatConfig,
-    MaterialMacroRule,
     PresetItem,
     SessionMaterialState,
 } from '@types';
@@ -32,23 +31,24 @@ import {
     type DrawAssistantSettings,
 } from '../store';
 import {
-    CHARACTER_PART_DEFS,
-    OUTFIT_PART_DEFS,
     normalizeCharacterData,
     normalizeOutfitData,
     resolveActiveMaterialExtractionConfig,
     resolveActiveMaterialFormatConfig,
 } from './material-definitions';
 import {
+    DEFAULT_FORMAT_TEMPLATES,
     DEFAULT_PROMPT_END_TAG,
     DEFAULT_PROMPT_START_TAG,
     extractPairedTagBlocks,
+    matchArchiveKeywords,
     matchKeywordToken,
+    renderArchiveRowTemplate,
+    renderMacroRowTemplate,
     resolvePromptTagPair,
     resolveStoryImageCount,
     sanitizeDrawingText,
     splitCommaKeywordTokens,
-    splitKeywordTokens,
     stripTemplateComments,
     stripThinkingAndComments,
     type StripThinkingOptions,
@@ -57,7 +57,12 @@ import { getHostActiveChatId, getHostContext } from '../host';
 import { logger } from '../util/logger';
 import { isPlainObject } from '../util/object-safety';
 
-export { matchKeywordToken };
+export {
+    DEFAULT_FORMAT_TEMPLATES,
+    matchKeywordToken,
+    renderArchiveRowTemplate,
+    renderMacroRowTemplate,
+};
 
 /** 宿主扩展提示词注入键名前缀 */
 const PROMPT_EXTENSION_KEY_PREFIX = 'st_da_inj_';
@@ -72,37 +77,63 @@ const PROMPT_CHANNEL_DEFS: ReadonlyArray<{
     { id: 'material', category: 'prompt_material' },
 ];
 
-/** 默认单层角色、服装与宏单项渲染模板 */
-export const DEFAULT_FORMAT_TEMPLATES: MaterialFormatConfig = {
-    characterTemplate:
-        '{{name}}:\n  - 别名: {{aliases}}\n  - 描述: {{description}}\n  - 专属服装:\n{{outfits}}',
-    outfitTemplate:
-        '[{{name}}]\n  - 别名: {{aliases}}\n  - 描述: {{description}}',
-    macroTemplate:
-        '- {{macro}}: {{description}}',
-};
+const PROMPT_INJECTOR_DEPENDENT_SETTINGS_KEYS = new Set<string>([
+    'enabled',
+    'promptInjection',
+    'materialConfig',
+    'promptStartTag',
+    'promptEndTag',
+    'storyImageCount',
+]);
+
+const PROMPT_INJECTOR_DEPENDENT_PRESET_KEYS = new Set<string>([
+    'presets',
+    'presets.prompt_story',
+    'presets.prompt_vocab',
+    'presets.prompt_character',
+    'presets.prompt_material',
+    'presets.material_formats',
+    'presets.material_extractions',
+]);
 
 /**
- * 渲染单条宏规则行模板。
+ * 判断 `settings:updated` 事件是否会影响提示词注入结果，避免 UI 或无关配置项触发冗余同步。
  */
-export function renderMacroRowTemplate(
-    template: string,
-    rule: MaterialMacroRule
-): string {
-    const macroName = (rule.name || '').trim();
-    const desc = (rule.description || '').trim();
-    const parts = Array.isArray(rule.targetParts) ? rule.targetParts.join(', ') : '';
-    const tokenMap: Record<string, string> = {
-        macro: macroName,
-        key: macroName,
-        description: desc,
-        parts,
+export function shouldSyncPromptInjectorOnSettingsUpdate(event?: {
+    readonly key?: string;
+    readonly keys?: readonly string[];
+    readonly isReset?: boolean;
+}): boolean {
+    if (!event || event.isReset) {
+        return true;
+    }
+
+    const matchesKey = (candidate: string): boolean => {
+        if (PROMPT_INJECTOR_DEPENDENT_PRESET_KEYS.has(candidate)) {
+            return true;
+        }
+        if (candidate.startsWith('presets.')) {
+            return false;
+        }
+        for (const depKey of PROMPT_INJECTOR_DEPENDENT_SETTINGS_KEYS) {
+            if (candidate === depKey || candidate.startsWith(`${depKey}.`)) {
+                return true;
+            }
+        }
+        return false;
     };
 
-    return template.replace(
-        /\{\{\s*(macro|key|description|parts)\s*\}\}/g,
-        (match, key: string) => (key in tokenMap ? tokenMap[key] : match)
-    );
+    if (typeof event.key === 'string' && matchesKey(event.key)) {
+        return true;
+    }
+    if (Array.isArray(event.keys)) {
+        for (const key of event.keys) {
+            if (matchesKey(key)) {
+                return true;
+            }
+        }
+    }
+    return event.key === undefined && (!event.keys || event.keys.length === 0);
 }
 
 /** 素材启用列表单层行渲染结果 */
@@ -267,174 +298,35 @@ function stripAiMarkupForKeywordScan(
 }
 
 /**
- * 提取最近 N 条聊天消息的净化拼接文本（自动剥离插件与 AI 思考标签）。
+ * 提取最近 N 条聊天消息的净化拼接文本（复用并填充按消息下标隔离的清洗缓存，避免单次组装重复正则清洗）。
  * 当 `scanDepth === 0` 时返回空字符串（禁止扫描消息记录）。
  */
-function extractRecentChatText(
+function extractRecentCleanChatText(
     chatMessages: Array<{ mes?: string }> | undefined,
     scanDepth: number,
-    settings?: DrawAssistantSettings
+    settings?: DrawAssistantSettings,
+    cleanedMessagesCache?: Map<number, string>
 ): string {
     if (!Array.isArray(chatMessages) || chatMessages.length === 0 || scanDepth <= 0) {
         return '';
     }
+    const startIdx = Math.max(0, chatMessages.length - Math.floor(scanDepth));
     const parts: string[] = [];
-    const slice = chatMessages.slice(-Math.floor(scanDepth));
-    for (const msg of slice) {
-        if (typeof msg?.mes === 'string' && msg.mes.trim()) {
-            const cleaned = stripAiMarkupForKeywordScan(msg.mes, settings);
-            if (cleaned) {
-                parts.push(cleaned);
-            }
+    for (let idx = startIdx; idx < chatMessages.length; idx++) {
+        let cleaned = cleanedMessagesCache?.get(idx);
+        if (cleaned === undefined) {
+            const mes = chatMessages[idx]?.mes;
+            cleaned =
+                typeof mes === 'string' && mes.trim()
+                    ? stripAiMarkupForKeywordScan(mes, settings)
+                    : '';
+            cleanedMessagesCache?.set(idx, cleaned);
+        }
+        if (cleaned) {
+            parts.push(cleaned);
         }
     }
     return parts.join('\n');
-}
-
-/**
- * 判断素材条目（角色或服装）的主名称或任一别名是否出现在上下文文本中。
- */
-function isArchiveNameMatchedInText(
-    name: string,
-    aliases: string,
-    rawContextText: string,
-    lowerContextText: string
-): boolean {
-    if (!lowerContextText) {
-        return false;
-    }
-
-    const candidateTokens: string[] = [];
-    const primary = (name || '').trim();
-    if (primary) {
-        candidateTokens.push(primary);
-    }
-    for (const token of splitKeywordTokens(aliases)) {
-        candidateTokens.push(token);
-    }
-
-    for (const token of candidateTokens) {
-        if (matchKeywordToken(token, rawContextText, lowerContextText, false, true)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/**
- * 将角色绑定的服装预设 ID 列表解析为服装预设数据数组（不存在或失效的 ID 自动忽略）。
- */
-function resolveBoundOutfitPresets(
-    boundOutfitIds: readonly string[],
-    allOutfitPresets: ReadonlyArray<{ id: string; name: string; data: OutfitPresetData }>
-): OutfitPresetData[] {
-    if (!Array.isArray(boundOutfitIds) || boundOutfitIds.length === 0) {
-        return [];
-    }
-
-    const resolved: OutfitPresetData[] = [];
-    const seen = new Set<string>();
-    for (const rawId of boundOutfitIds) {
-        const id = (rawId || '').trim();
-        if (!id || seen.has(id)) continue;
-        const hit = allOutfitPresets.find((o) => o.id === id);
-        if (hit) {
-            seen.add(id);
-            resolved.push(hit.data);
-        }
-    }
-    return resolved;
-}
-
-/**
- * 渲染单条角色或服装行模板，支持名称、别名、描述、专属服装与各部位变量展开。
- *
- * @remarks
- * 角色的专属服装与会话服装启用列表无互斥关系；只要角色条目包含 `boundOutfitIds`，
- * 无论服装启用列表是否开启对应服装，均通过 `{{outfits}}` 一并展开渲染。
- */
-export function renderArchiveRowTemplate(
-    template: string,
-    data: CharacterPresetData | OutfitPresetData,
-    allOutfitPresets: ReadonlyArray<{ id: string; name: string; data: OutfitPresetData }>,
-    outfitTemplate?: string
-): string {
-    const parts: Record<string, string> = data.parts || {};
-    const isChar = 'boundOutfitIds' in data;
-    const tokenMap: Record<string, string> = {
-        name: (data.name || '').trim(),
-        aliases: (data.aliases || '').trim() || '无',
-        description: (data.description || '').trim() || '无',
-        trigger: (data.trigger || '').trim(),
-    };
-
-    let renderedOutfits = '';
-    if (isChar) {
-        const charData = data as CharacterPresetData;
-        for (const def of CHARACTER_PART_DEFS) {
-            tokenMap[def.key] = (parts[def.key] || '').trim();
-        }
-
-        const boundOutfits = Array.isArray(charData.boundOutfitIds)
-            ? resolveBoundOutfitPresets(charData.boundOutfitIds, allOutfitPresets)
-            : [];
-
-        if (boundOutfits.length > 0) {
-            const rowTpl = outfitTemplate || DEFAULT_FORMAT_TEMPLATES.outfitTemplate;
-            renderedOutfits = boundOutfits
-                .map((bo) => {
-                    const single = renderArchiveRowTemplate(rowTpl, bo, allOutfitPresets);
-                    return single
-                        .split('\n')
-                        .map((line) => (line.trim() ? `    ${line}` : ''))
-                        .join('\n');
-                })
-                .join('\n');
-        }
-    } else {
-        for (const def of OUTFIT_PART_DEFS) {
-            tokenMap[def.key] = (parts[def.key] || '').trim();
-        }
-    }
-
-    // 单遍查表替换 `{{outfits}}`（含前导标题与 4 格相对缩进语义）与标量占位符，避免字段内容中的 `$` 序列或 `{{...}}` 被二次解析
-    const singlePassRe =
-        /(\r?\n)([ \t]*(?:-\s*)?[^:\r\n|]+:)\s*(?:\r?\n[ \t]*)?\{\{\s*outfits\s*\}\}|([^:\r\n|]+:)\s*\{\{\s*outfits\s*\}\}|(\r?\n)[ \t]*\{\{\s*outfits\s*\}\}|\{\{\s*outfits\s*\}\}|\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
-
-    return template.replace(
-        singlePassRe,
-        (
-            match,
-            nl1?: string,
-            headerWithNl?: string,
-            headerInline?: string,
-            nlOnly?: string,
-            scalarKey?: string
-        ) => {
-            if (scalarKey !== undefined) {
-                return Object.prototype.hasOwnProperty.call(tokenMap, scalarKey)
-                    ? tokenMap[scalarKey]
-                    : match;
-            }
-            if (!isChar) {
-                return '';
-            }
-            if (nl1 !== undefined && headerWithNl !== undefined) {
-                return renderedOutfits
-                    ? `${nl1}${headerWithNl}\n${renderedOutfits}`
-                    : `${nl1}${headerWithNl} 无`;
-            }
-            if (headerInline !== undefined) {
-                return renderedOutfits
-                    ? `${headerInline}\n${renderedOutfits}`
-                    : `${headerInline} 无`;
-            }
-            if (nlOnly !== undefined) {
-                return renderedOutfits ? `\n${renderedOutfits}` : '';
-            }
-            return renderedOutfits ? `\n${renderedOutfits}` : '无';
-        }
-    );
 }
 
 /**
@@ -445,6 +337,7 @@ export function computeMaterialRenderedLists(options: {
     readonly sessionMaterials?: SessionMaterialState;
     readonly chatMessages?: Array<{ mes?: string }>;
     readonly formatOverride?: Partial<MaterialFormatConfig>;
+    readonly cleanedMessagesCache?: Map<number, string>;
 } = {}): MaterialRenderedListsResult {
     const hostContext = getHostContext();
     const settings = options.settings ?? settingsStore.getSettings();
@@ -503,7 +396,12 @@ export function computeMaterialRenderedLists(options: {
         sessionMaterials.scanDepth >= 0
             ? Math.floor(sessionMaterials.scanDepth)
             : 2;
-    const rawRecentText = extractRecentChatText(chatMessages, scanDepth, settings);
+    const rawRecentText = extractRecentCleanChatText(
+        chatMessages,
+        scanDepth,
+        settings,
+        options.cleanedMessagesCache
+    );
     const lowerRecentText = rawRecentText.toLowerCase();
 
     const triggeredCharacters: CharacterPresetData[] = [];
@@ -519,7 +417,7 @@ export function computeMaterialRenderedLists(options: {
 
         const isTriggered =
             rule.triggerMode === 'always' ||
-            isArchiveNameMatchedInText(
+            matchArchiveKeywords(
                 charData.name,
                 charData.aliases,
                 rawRecentText,
@@ -543,7 +441,7 @@ export function computeMaterialRenderedLists(options: {
 
         const isTriggered =
             rule.triggerMode === 'always' ||
-            isArchiveNameMatchedInText(
+            matchArchiveKeywords(
                 outfitData.name,
                 outfitData.aliases,
                 rawRecentText,
@@ -779,15 +677,16 @@ export function computePromptInjections(
         };
     }
 
+    // 在单次计算内预先创建按消息索引隔离的清洗缓存，供素材列表与四通道关键词匹配共同复用
+    const cleanedMessagesCache = new Map<number, string>();
     const materialLists = computeMaterialRenderedLists({
         settings,
         sessionMaterials: options.sessionMaterials,
         chatMessages,
+        cleanedMessagesCache,
     });
 
     const allowedChannels = options.channels ? new Set(options.channels) : null;
-    // 在单次计算内按消息索引缓存清洗结果，避免不同 scanDepth 重复正则清洗
-    const cleanedMessagesCache = new Map<number, string>();
     const recentTextCache = new Map<number, { raw: string; lower: string }>();
     const getRecentText = (depth: number): { raw: string; lower: string } => {
         const normalizedDepth =
@@ -796,28 +695,13 @@ export function computePromptInjections(
                 : 2;
         let cached = recentTextCache.get(normalizedDepth);
         if (cached === undefined) {
-            if (normalizedDepth <= 0 || !Array.isArray(chatMessages) || chatMessages.length === 0) {
-                cached = { raw: '', lower: '' };
-            } else {
-                const startIdx = Math.max(0, chatMessages.length - normalizedDepth);
-                const parts: string[] = [];
-                for (let idx = startIdx; idx < chatMessages.length; idx++) {
-                    let cleaned = cleanedMessagesCache.get(idx);
-                    if (cleaned === undefined) {
-                        const mes = chatMessages[idx]?.mes;
-                        cleaned =
-                            typeof mes === 'string' && mes.trim()
-                                ? stripAiMarkupForKeywordScan(mes, settings)
-                                : '';
-                        cleanedMessagesCache.set(idx, cleaned);
-                    }
-                    if (cleaned) {
-                        parts.push(cleaned);
-                    }
-                }
-                const raw = parts.join('\n');
-                cached = { raw, lower: raw.toLowerCase() };
-            }
+            const raw = extractRecentCleanChatText(
+                chatMessages,
+                normalizedDepth,
+                settings,
+                cleanedMessagesCache
+            );
+            cached = raw ? { raw, lower: raw.toLowerCase() } : { raw: '', lower: '' };
             recentTextCache.set(normalizedDepth, cached);
         }
         return cached;

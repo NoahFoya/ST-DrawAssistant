@@ -23,7 +23,6 @@ import {
     type GeneralFormModel,
 } from '../composite/general-schemas';
 import { settingsStore } from '../../store/settings-store';
-import { promptInjector } from '../../pipeline/prompt-injector';
 import { hostRegexService } from '../../pipeline/host-regex-service';
 import { detectHostRuntime } from '../../util/http-client';
 import { resolvePromptTagPair, resolveStoryImageCount } from '../../domain';
@@ -118,7 +117,6 @@ function handleGeneralFieldChange<K extends keyof GeneralFormModel>(
     switch (key) {
         case 'enabled':
             settingsStore.set('enabled', Boolean(val));
-            void promptInjector.scheduleSyncToHost();
             break;
         case 'activeProvider':
             settingsStore.set('activeProvider', val as ProviderType);

@@ -6,11 +6,12 @@
  * 1. 采用双栏工作台布局：左侧承载画布舞台、工具条、缩放控制与快捷键指示；右侧承载重绘参数与提示词检查器；
  * 2. 离屏输出标准二值掩码（黑色底景 #000000 代表保留，白色选区 #ffffff 代表重绘）；
  * 3. 具备实时随动画笔光圈、画布缩放/平移（滚轮、空格拖拽、中/右键与双指手势）、20 步撤销/重做及空蒙版拦截；
- * 4. 支持 Ctrl+Enter 快捷提交与 Esc 退出，并在销毁时安全注销所有监听与引用。
+ * 4. 正/负向提示词框接入 `prompt-with-macro` 联想与宏诊断状态栏，支持 Ctrl+Enter 快捷提交与 Esc 分层退出，并在销毁时安全注销所有监听与引用。
  */
 
 import { h } from 'preact';
 import type { Disposable } from '../types';
+import { attachTagAutocomplete } from '../composite/tag-autocomplete';
 import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
 import { NumberInputControl, SegmentedControlView } from '../framework/controls';
 import { mountPreactControlSlot, type PreactControlSlotHandle } from '../framework/preact-adapter';
@@ -556,6 +557,18 @@ export class InpaintModal implements Disposable {
 
         // 5. 挂载至 document.body
         document.body.appendChild(backdrop);
+
+        // 5.1 为正/负向提示词输入框接入本地词库与 `$宏$` 补全（挂入 disposers 确保销毁同步卸载）
+        const posAutocomplete = attachTagAutocomplete(promptInput, {
+            mode: 'prompt-with-macro',
+        });
+        this.disposers.push(() => posAutocomplete.dispose());
+        if (supportsNegative) {
+            const negAutocomplete = attachTagAutocomplete(negPromptInput, {
+                mode: 'prompt-with-macro',
+            });
+            this.disposers.push(() => negAutocomplete.dispose());
+        }
 
         // 6. 初始化离屏掩码画布
         this.maskCanvas = document.createElement('canvas');

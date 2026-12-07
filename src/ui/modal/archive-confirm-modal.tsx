@@ -25,7 +25,6 @@ import { validateMaterialPartsMap } from '../../pipeline/material-definitions';
 import { settingsStore, type SettingsStore } from '../../store/settings-store';
 import { materialImageStorage } from '../../store/material-image-storage';
 import { createBlobObjectUrl, revokeBlobObjectUrl } from '../../util/browser-io';
-import { promptInjector } from '../../pipeline/prompt-injector';
 import {
     ButtonControl,
     CardView,
@@ -512,7 +511,6 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
             }
 
             if (savedCount > 0) {
-                void promptInjector.scheduleSyncToHost();
                 Toast.success(
                     hasSessionTarget
                         ? `已成功导入 ${savedCount} 项档案至当前会话`

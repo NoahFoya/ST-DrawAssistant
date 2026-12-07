@@ -12,7 +12,6 @@ import type { PresetCategory, ProviderType, WorkflowPresetData } from '@types';
 import { isProviderMapPresetCategory } from '../../domain';
 import { settingsStore } from '../../store/settings-store';
 import { materialImageStorage } from '../../store/material-image-storage';
-import { promptInjector } from '../../pipeline/prompt-injector';
 import { eventBus } from '../../util/event-bus';
 import { isPlainObject } from '../../util/object-safety';
 import { pruneMaterialAvatarPools } from './material-avatar-service';
@@ -288,7 +287,6 @@ export class PresetsManagerState implements Disposable {
                     activePresetId: entry.id,
                 },
             });
-            void promptInjector.scheduleSyncToHost();
             if (showToast) {
                 Toast.show(`已切换「${entry.categoryLabel}」预设: ${entry.name}`, {
                     level: 'success',
@@ -304,7 +302,6 @@ export class PresetsManagerState implements Disposable {
                 ...curMat,
                 [field]: entry.id,
             });
-            void promptInjector.scheduleSyncToHost();
             if (showToast) {
                 Toast.show(`已切换「${entry.categoryLabel}」预设: ${entry.name}`, {
                     level: 'success',
@@ -591,18 +588,6 @@ export class PresetsManagerState implements Disposable {
     private afterPresetsMutated(categories: ReadonlySet<PresetCategory>): void {
         if (categories.has('themes')) {
             themeService.applyCurrentTheme();
-        }
-        for (const cat of categories) {
-            if (
-                cat === 'characters' ||
-                cat === 'outfits' ||
-                cat === 'material_extractions' ||
-                cat === 'material_formats' ||
-                cat in PROMPT_CHANNEL_KEY_MAP
-            ) {
-                void promptInjector.scheduleSyncToHost();
-                break;
-            }
         }
         this.refreshEntries();
     }
