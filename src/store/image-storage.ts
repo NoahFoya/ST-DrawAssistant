@@ -6,9 +6,9 @@
  * 1. 分表存储：
  *    - metadata 表：存储轻量索引记录（imageId、taskId、chatId、status、byteSize、prompt 等）；
  *    - blobs 表：存储图像二进制数据（按 imageQuality 配置存储原图、无损 PNG、WebP 或 JPEG，并保留或补写绘图参数元数据）；
- *    - 列表查询与筛选仅反序列化 metadata，避免非必要二进制加载；
+ *    - 列表查询与统计通过单飞行水合的进程内内存索引 `_indexMap` 执行筛选排序，避免重复全表反序列化遍历；
  * 2. 状态写入：
- *    - 任务生图成功后调用 saveImage 分表顺序写入图像 Blob 与元数据索引（任一步失败时尝试回滚清理）；
+ *    - 任务生图成功后调用 saveImage 分表顺序写入图像 Blob 与元数据索引（任一步失败时尝试回滚清理），并同步更新 `_indexMap`；
  *    - 支持局部状态更新（updateImageRecord）与标星收藏切换（toggleFavorite）；
  * 3. 存储配额：配合 navigator.storage.estimate 查询浏览器存储使用情况。
  */
@@ -41,6 +41,9 @@ export class ImageStorage implements ImageStorageService {
     private readonly _blobStore: LocalForage;
     private readonly _recordQueues = new Map<string, Promise<unknown>>();
     private _clearingPromise: Promise<unknown> | null = null;
+    private _indexMap: Map<string, StoredImageRecord> | null = null;
+    private _hydratePromise: Promise<Map<string, StoredImageRecord>> | null = null;
+    private _indexEpoch = 0;
 
     public constructor() {
         this._metaStore = localforage.createInstance({
@@ -72,6 +75,37 @@ export class ImageStorage implements ImageStorageService {
         return run;
     }
 
+    /** 单飞行水合进程内元数据索引，并发冷启动共享同一次全表遍历 */
+    private async _ensureHydrated(): Promise<Map<string, StoredImageRecord>> {
+        if (this._indexMap !== null) {
+            return this._indexMap;
+        }
+        if (!this._hydratePromise) {
+            const startEpoch = this._indexEpoch;
+            const task = (async () => {
+                const map = new Map<string, StoredImageRecord>();
+                await this._metaStore.iterate<StoredImageRecord, void>((record, key) => {
+                    if (record && typeof record.imageId === 'string') {
+                        map.set(record.imageId, record);
+                    } else if (record && typeof key === 'string') {
+                        map.set(key, record);
+                    }
+                });
+                if (this._indexEpoch === startEpoch) {
+                    this._indexMap = map;
+                    return map;
+                }
+                return this._ensureHydrated();
+            })().finally(() => {
+                if (this._hydratePromise === task) {
+                    this._hydratePromise = null;
+                }
+            });
+            this._hydratePromise = task;
+        }
+        return this._hydratePromise;
+    }
+
     /**
      * 将图像元数据与二进制 Blob 保存至本地数据库。
      *
@@ -86,12 +120,19 @@ export class ImageStorage implements ImageStorageService {
         }
 
         return this._enqueueRecordMutation(record.imageId, async () => {
+            if (this._hydratePromise) {
+                await this._hydratePromise.catch(() => undefined);
+            }
             try {
                 await this._blobStore.setItem(record.imageId, blob);
                 await this._metaStore.setItem(record.imageId, record);
+                if (this._indexMap !== null) {
+                    this._indexMap.set(record.imageId, { ...record });
+                }
             } catch (err) {
                 await this._metaStore.removeItem(record.imageId).catch(() => {});
                 await this._blobStore.removeItem(record.imageId).catch(() => {});
+                this._indexMap?.delete(record.imageId);
                 if (isQuotaExceededError(err)) {
                     throw new Error(QUOTA_ERROR_MESSAGE);
                 }
@@ -118,6 +159,9 @@ export class ImageStorage implements ImageStorageService {
             }
             const updated: StoredImageRecord = { ...existing, ...patch };
             await this._metaStore.setItem(imageId, updated);
+            if (this._indexMap !== null) {
+                this._indexMap.set(imageId, updated);
+            }
         });
     }
 
@@ -137,6 +181,9 @@ export class ImageStorage implements ImageStorageService {
             const newFavorited = !existing.favorited;
             const updated: StoredImageRecord = { ...existing, favorited: newFavorited };
             await this._metaStore.setItem(imageId, updated);
+            if (this._indexMap !== null) {
+                this._indexMap.set(imageId, updated);
+            }
             eventBus.emit('image:favorite-changed', { imageId, favorited: newFavorited });
             return newFavorited;
         });
@@ -190,11 +237,15 @@ export class ImageStorage implements ImageStorageService {
      */
     public async deleteImage(imageId: string): Promise<void> {
         return this._enqueueRecordMutation(imageId, async () => {
+            if (this._hydratePromise) {
+                await this._hydratePromise.catch(() => undefined);
+            }
             try {
                 await Promise.all([
                     this._metaStore.removeItem(imageId),
                     this._blobStore.removeItem(imageId),
                 ]);
+                this._indexMap?.delete(imageId);
             } finally {
                 urlPool.revokeUrl(imageId);
             }
@@ -211,13 +262,21 @@ export class ImageStorage implements ImageStorageService {
         const prevClear = this._clearingPromise;
         const pendingMutations = Array.from(this._recordQueues.values());
         const clearTask = (async (): Promise<number> => {
-            await Promise.allSettled([prevClear, ...pendingMutations]);
-            const imageIds =
+            await Promise.allSettled([prevClear, this._hydratePromise, ...pendingMutations]);
+            const storeKeys =
                 typeof this._metaStore.keys === 'function'
                     ? await this._metaStore.keys().catch(() => [] as string[])
                     : ([] as string[]);
+            const imageIds =
+                storeKeys.length > 0
+                    ? storeKeys
+                    : this._indexMap
+                      ? Array.from(this._indexMap.keys())
+                      : [];
             try {
                 await Promise.all([this._metaStore.clear(), this._blobStore.clear()]);
+                this._indexEpoch += 1;
+                this._indexMap = new Map();
             } finally {
                 urlPool.revokeAll();
             }
@@ -242,37 +301,41 @@ export class ImageStorage implements ImageStorageService {
      * @param options 筛选与分页查询参数
      */
     public async listImages(options: ImageQueryOptions = {}): Promise<StoredImageRecord[]> {
+        if (this._clearingPromise) {
+            await this._clearingPromise.catch(() => undefined);
+        }
+        const indexMap = await this._ensureHydrated();
         const { limit = 50, offset = 0, status, chatId, characterName, favorited } = options;
         const allRecords: StoredImageRecord[] = [];
 
-        await this._metaStore.iterate<StoredImageRecord, void>((record) => {
+        for (const record of indexMap.values()) {
             // 状态筛选
             if (status && record.status !== status) {
-                return;
+                continue;
             }
 
             // 会话筛选
             if (chatId && record.chatId !== chatId) {
-                return;
+                continue;
             }
 
             // 角色名称筛选
             if (characterName && record.characterName !== characterName) {
-                return;
+                continue;
             }
 
             // 标星收藏筛选
             if (favorited !== undefined && Boolean(record.favorited) !== favorited) {
-                return;
+                continue;
             }
 
             allRecords.push(record);
-        });
+        }
 
-        // 按创建时间降序排列
+        // 按创建时间降序排列并返还浅拷贝，防止外部修改污染内存索引
         allRecords.sort((a, b) => b.createdAt - a.createdAt);
 
-        return allRecords.slice(offset, offset + limit);
+        return allRecords.slice(offset, offset + limit).map((record) => ({ ...record }));
     }
 
     /**
@@ -280,12 +343,19 @@ export class ImageStorage implements ImageStorageService {
      * @param status 资产状态筛选条件，缺省统计全部资产
      */
     public async countImages(status?: 'ready' | 'generating' | 'failed'): Promise<number> {
+        if (this._clearingPromise) {
+            await this._clearingPromise.catch(() => undefined);
+        }
+        const indexMap = await this._ensureHydrated();
+        if (!status) {
+            return indexMap.size;
+        }
         let count = 0;
-        await this._metaStore.iterate<StoredImageRecord, void>((record) => {
-            if (!status || record.status === status) {
-                count++;
+        for (const record of indexMap.values()) {
+            if (record.status === status) {
+                count += 1;
             }
-        });
+        }
         return count;
     }
 

@@ -500,7 +500,7 @@ export class InpaintModal implements Disposable {
         promptSection.appendChild(promptGroup);
 
         // 负向提示词（遵循实际目标引擎或当前激活引擎能力）
-        const activeProvider = settingsStore.getSettings().activeProvider;
+        const activeProvider = settingsStore.get('activeProvider');
         const supportsNegative =
             this.options.supportsNegativePrompt ??
             providerRegistry.getProvider(activeProvider)?.supportsNegativePrompt !== false;
@@ -1248,7 +1248,7 @@ export class InpaintModal implements Disposable {
             return;
         }
 
-        const activeProvider = settingsStore.getSettings().activeProvider;
+        const activeProvider = settingsStore.get('activeProvider');
         const supportsNegative =
             this.options.supportsNegativePrompt ??
             providerRegistry.getProvider(activeProvider)?.supportsNegativePrompt !== false;

@@ -49,7 +49,7 @@ export const DEFAULT_MATERIAL_FORMAT_DATA: MaterialFormatPresetData = structured
  * 解析当前生效的楼层档案解析与提取配置（从预设库按 activeExtractionPresetId 读取）。
  */
 export function resolveActiveMaterialExtractionConfig(
-    settings?: DrawAssistantSettings | null
+    settings?: Partial<DrawAssistantSettings> | null
 ): CharacterExtractionConfig {
     const list = settings?.presets?.material_extractions || [];
     const activeId = settings?.materialConfig?.activeExtractionPresetId;

@@ -9,7 +9,8 @@
  *    均只读取当前会话内的素材集合；启用开关 (`enabled`) 仅控制是否注入上下文，不阻碍 `$名称-宏-状态$` 宏调用；
  * 3. 支持从全局预设库显式导入或覆盖到当前会话 (`importGlobalToSession`)，
  *    也支持将当前会话中新增或演进的档案导出或覆盖写回至全局预设库 (`exportSessionToGlobal`)，写回时保留当前会话副本不移除；
- * 4. 宿主未打开聊天（如酒馆欢迎页 `chatId` 为空）或缺少 `chatMetadata` 时，写入不会静默持久化到无效对象，而是按会话告警并暂存页面内存。
+ * 4. 宿主未打开聊天（如酒馆欢迎页 `chatId` 为空）或缺少 `chatMetadata` 时，写入不会静默持久化到无效对象，而是按会话告警并暂存页面内存；
+ * 5. 维护按 `chatId`、`fallbackKey`、`hostMetaRef`、`rawRef` 与内部版本号校验的只读读取缓存，减少重复标准化与深拷贝开销。
  */
 
 import type {
@@ -337,6 +338,20 @@ function pruneOutfitRefFromSessionChars(
     return anyChanged ? nextChars : sessionCharacters;
 }
 
+/** 会话素材只读缓存快照 */
+interface SessionMaterialReadCache {
+    readonly chatId: string | undefined;
+    readonly fallbackKey: string;
+    readonly hostMetaRef: Record<string, unknown> | undefined;
+    readonly rawRef: unknown;
+    readonly version: number;
+    readonly state: SessionMaterialState;
+    readonly resolved: {
+        readonly characters: ResolvedSessionMaterialItem<CharacterPresetData>[];
+        readonly outfits: ResolvedSessionMaterialItem<OutfitPresetData>[];
+    };
+}
+
 /**
  * 当前聊天会话素材启用规则与档案隔离存储管理器。
  */
@@ -344,6 +359,8 @@ export class SessionMaterialStore {
     private globalPort?: GlobalMaterialStorePort;
     private readonly fallbackSessions = new Map<string, SessionMaterialState>();
     private lastWarnedMissingHostKey: string | null = null;
+    private cacheVersion = 0;
+    private readCache: SessionMaterialReadCache | null = null;
 
     public constructor(options: SessionMaterialStoreOptions = {}) {
         this.globalPort = options.globalPort;
@@ -386,22 +403,51 @@ export class SessionMaterialStore {
         }
     }
 
-    /** 读取当前会话素材状态深拷贝快照 */
-    public getState(): SessionMaterialState {
-        const hostMeta = getHostChatMetadata();
-        if (hostMeta) {
-            return normalizeSessionMaterialState(hostMeta[SESSION_MATERIAL_METADATA_KEY]);
+    private readCachedEntry(): SessionMaterialReadCache {
+        const chatId = getHostActiveChatId();
+        const fallbackKey = chatId || DEFAULT_FALLBACK_CHAT_KEY;
+        const hostMetaRef = getHostChatMetadata();
+        const rawRef = hostMetaRef
+            ? hostMetaRef[SESSION_MATERIAL_METADATA_KEY]
+            : this.fallbackSessions.get(fallbackKey);
+        const version = this.cacheVersion;
+
+        if (
+            this.readCache &&
+            this.readCache.chatId === chatId &&
+            this.readCache.fallbackKey === fallbackKey &&
+            this.readCache.hostMetaRef === hostMetaRef &&
+            this.readCache.rawRef === rawRef &&
+            this.readCache.version === version
+        ) {
+            return this.readCache;
         }
-        const fallback = this.fallbackSessions.get(this.getFallbackKey());
-        return normalizeSessionMaterialState(fallback);
+
+        const state = normalizeSessionMaterialState(rawRef);
+        const resolved = getResolvedSessionMaterials(state);
+        this.readCache = {
+            chatId,
+            fallbackKey,
+            hostMetaRef,
+            rawRef,
+            version,
+            state,
+            resolved,
+        };
+        return this.readCache;
     }
 
-    /** 读取当前会话已解析的角色与服装视图模型列表 */
+    /** 读取当前会话素材状态只读缓存快照 */
+    public getState(): SessionMaterialState {
+        return this.readCachedEntry().state;
+    }
+
+    /** 读取当前会话已解析的角色与服装视图模型只读缓存列表 */
     public getResolvedMaterials(): {
         readonly characters: ResolvedSessionMaterialItem<CharacterPresetData>[];
         readonly outfits: ResolvedSessionMaterialItem<OutfitPresetData>[];
     } {
-        return getResolvedSessionMaterials(this.getState());
+        return this.readCachedEntry().resolved;
     }
 
     private commitState(
@@ -409,18 +455,33 @@ export class SessionMaterialStore {
         reason: SessionMaterialCommitReason
     ): SessionMaterialState {
         const normalized = normalizeSessionMaterialState(nextState);
+        const stored = structuredClone(normalized);
+        const chatId = getHostActiveChatId();
+        const fallbackKey = chatId || DEFAULT_FALLBACK_CHAT_KEY;
         const hostMeta = getHostChatMetadata();
+
         if (hostMeta) {
             this.lastWarnedMissingHostKey = null;
-            hostMeta[SESSION_MATERIAL_METADATA_KEY] = structuredClone(normalized);
+            hostMeta[SESSION_MATERIAL_METADATA_KEY] = stored;
             saveHostChatMetadata();
         } else {
             this.warnMissingHostMetadataIfNeeded();
-            this.fallbackSessions.set(this.getFallbackKey(), structuredClone(normalized));
+            this.fallbackSessions.set(fallbackKey, stored);
         }
 
+        this.cacheVersion += 1;
+        this.readCache = {
+            chatId,
+            fallbackKey,
+            hostMetaRef: hostMeta,
+            rawRef: stored,
+            version: this.cacheVersion,
+            state: normalized,
+            resolved: getResolvedSessionMaterials(normalized),
+        };
+
         eventBus.emit('session-materials:updated', {
-            chatId: getHostActiveChatId(),
+            chatId,
             reason,
         });
         return normalized;
@@ -949,6 +1010,8 @@ export class SessionMaterialStore {
     /** 当宿主聊天切换或载入完成时广播通知 UI 与提示词注入刷新 */
     public notifyChatChanged(): void {
         this.lastWarnedMissingHostKey = null;
+        this.cacheVersion += 1;
+        this.readCache = null;
         eventBus.emit('session-materials:updated', {
             chatId: getHostActiveChatId(),
             reason: 'session-changed',
@@ -966,6 +1029,8 @@ export class SessionMaterialStore {
             this.warnMissingHostMetadataIfNeeded();
             this.fallbackSessions.delete(this.getFallbackKey());
         }
+        this.cacheVersion += 1;
+        this.readCache = null;
         eventBus.emit('session-materials:updated', {
             chatId: getHostActiveChatId(),
             reason: 'reset',
@@ -975,5 +1040,7 @@ export class SessionMaterialStore {
     /** 清空所有内存回退会话（供单测清理使用） */
     public clearFallbackSessions(): void {
         this.fallbackSessions.clear();
+        this.cacheVersion += 1;
+        this.readCache = null;
     }
 }

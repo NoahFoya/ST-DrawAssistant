@@ -17,6 +17,7 @@ import {
     floorCoordinator,
     type FloorDecorationPlan,
 } from '../../pipeline/floor-coordinator';
+import { generationOrchestrator } from '../../pipeline/generation-orchestrator';
 import {
     buildRegenerationSubmitSpec,
     type ReplayMode,
@@ -147,7 +148,7 @@ export class MessageDecorator implements Disposable {
     }
 
     private needsObserverRecovery(observedState: ObservedFloorState): boolean {
-        if (this.isDisposed || !settingsStore.getSettings().enabled) {
+        if (this.isDisposed || !settingsStore.get('enabled')) {
             return false;
         }
         const check = floorCoordinator.isObservedFloorStillValid(
@@ -182,7 +183,7 @@ export class MessageDecorator implements Disposable {
     }
 
     private async performObserverRecovery(observed: ObservedFloorState): Promise<void> {
-        if (this.isDisposed || !settingsStore.getSettings().enabled) {
+        if (this.isDisposed || !settingsStore.get('enabled')) {
             return;
         }
         if (this.observerController.getObservedFloor(observed.messageId) !== observed) {
@@ -220,10 +221,9 @@ export class MessageDecorator implements Disposable {
             return;
         }
 
-        const settings = settingsStore.getSettings();
         if (
-            settings.enabled &&
-            settings.autoGenerate &&
+            settingsStore.get('enabled') &&
+            settingsStore.get('autoGenerate') &&
             !this.pendingArchiveConfirmations.has(observed.messageId) &&
             !this.observerController.stabilityWaitMessages.has(observed.messageId) &&
             floorCoordinator.matchesPendingAutoGenerate(
@@ -288,7 +288,7 @@ export class MessageDecorator implements Disposable {
             );
             const button = this.slotRenderer.activeButtons.get(buttonKey);
             if (button) {
-                const hideButtonOnDone = settingsStore.getSettings().ui?.floorButton?.hideOnDone ?? false;
+                const hideButtonOnDone = settingsStore.get('ui')?.floorButton?.hideOnDone ?? false;
                 if (hideButtonOnDone) {
                     button.element.style.display = 'none';
                 }
@@ -362,30 +362,49 @@ export class MessageDecorator implements Disposable {
             this.handleImageDeleted(imageId);
         });
 
-        let lastHideOnDone = settingsStore.getSettings().ui?.floorButton?.hideOnDone ?? false;
-        const unbindSettingsUpdated = eventBus.on('settings:updated', () => {
-            const settings = settingsStore.getSettings();
-            if (!settings.enabled) {
+        let lastHideOnDone = settingsStore.get('ui')?.floorButton?.hideOnDone ?? false;
+        const isDecoratorRelevantKey = (key: string): boolean =>
+            key === 'enabled' || key === 'autoGenerate' || key === 'ui' || key.startsWith('ui.');
+
+        const unbindSettingsUpdated = eventBus.on('settings:updated', (payload) => {
+            const payloadKey = typeof payload?.key === 'string' && payload.key ? payload.key : undefined;
+            const payloadKeys = Array.isArray(payload?.keys) ? payload.keys : undefined;
+            const isFullUpdate =
+                !payload ||
+                Boolean(payload.isReset) ||
+                (!payloadKey && (!payloadKeys || payloadKeys.length === 0));
+            const touchesDecorator =
+                isFullUpdate ||
+                (payloadKey !== undefined && isDecoratorRelevantKey(payloadKey)) ||
+                Boolean(payloadKeys && payloadKeys.some(isDecoratorRelevantKey));
+            if (!touchesDecorator) {
+                return;
+            }
+
+            const enabled = settingsStore.get('enabled');
+            const uiConfig = settingsStore.get('ui');
+            const hideButtonOnDone = uiConfig?.floorButton?.hideOnDone ?? false;
+
+            if (!enabled) {
+                lastHideOnDone = hideButtonOnDone;
                 this.observerController.disconnect();
                 floorCoordinator.clearPendingAutoGenerate();
                 return;
             }
-            if (!settings.autoGenerate) {
+            if (!settingsStore.get('autoGenerate')) {
                 floorCoordinator.clearPendingAutoGenerate();
             }
-            const displayCfg = settings.ui?.imageDisplay;
+            const displayCfg = uiConfig?.imageDisplay;
             for (const container of this.slotRenderer.activeImageContainers.values()) {
                 applyDisplaySettingsToContainer(container, displayCfg);
             }
 
-            const hideButtonOnDone = settings.ui?.floorButton?.hideOnDone ?? false;
             for (const [slotKey, button] of this.slotRenderer.activeButtons.entries()) {
                 const slotState = this.slotRenderer.activeSlotStates.get(slotKey);
                 if (!slotState || !this.slotRenderer.activeImageContainers.has(slotKey)) {
                     continue;
                 }
-                const activeTask = floorCoordinator.planMessageDecoration(slotState.target.messageId)?.slotPlans
-                    .find((p) => p.slotKey === slotKey)?.activeTask;
+                const activeTask = generationOrchestrator.getActiveTaskByTarget(slotState.target);
                 if (!activeTask && button.getState?.() !== 'error') {
                     button.element.style.display = hideButtonOnDone ? 'none' : '';
                 }
@@ -1001,7 +1020,7 @@ export class MessageDecorator implements Disposable {
         if (
             this.isDisposed ||
             typeof document === 'undefined' ||
-            !settingsStore.getSettings().enabled
+            !settingsStore.get('enabled')
         ) {
             return;
         }
@@ -1042,7 +1061,7 @@ export class MessageDecorator implements Disposable {
                 this.isDisposed ||
                 this.clearEpoch !== syncEpoch ||
                 typeof document === 'undefined' ||
-                !settingsStore.getSettings().enabled
+                !settingsStore.get('enabled')
             ) {
                 return;
             }
@@ -1145,7 +1164,7 @@ export class MessageDecorator implements Disposable {
     }
 
     public async scanAllMessages(): Promise<void> {
-        if (typeof document === 'undefined' || !settingsStore.getSettings().enabled) {
+        if (typeof document === 'undefined' || !settingsStore.get('enabled')) {
             return;
         }
 
@@ -1218,7 +1237,7 @@ export class MessageDecorator implements Disposable {
             return false;
         }
         const targetProvider =
-            spec.providerType ?? (settingsStore.getSettings().activeProvider as ProviderType);
+            spec.providerType ?? (settingsStore.get('activeProvider') as ProviderType);
 
         if (options.replayMode === 'current') {
             const check = validateCurrentPresetAssets(targetProvider);

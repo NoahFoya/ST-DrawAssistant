@@ -376,8 +376,9 @@ export class FloorSlotRenderer {
 
         this.removeSkeleton(messageId, instructionIndex, effectiveChatId, effectiveSwipeId);
 
-        const settings = settingsStore.getSettings();
-        const displayCfg = settings.ui?.imageDisplay;
+        const uiSettings = settingsStore.get('ui');
+        const saveToServer = settingsStore.get('saveToServer');
+        const displayCfg = uiSettings?.imageDisplay;
         const initialRecord = imageId ? await imageStorage.getImageRecord(imageId) : undefined;
         if (!isActive()) {
             return;
@@ -503,7 +504,7 @@ export class FloorSlotRenderer {
                 existingState.displayUrl = displayUrl;
                 existingState.syncFavUI(initialFavorited);
             }
-            if (settings.saveToServer && !serverImageUrl && imageId) {
+            if (saveToServer && !serverImageUrl && imageId) {
                 const liveCoords = floorCoordinator.resolveSlotCoordinates(messageId);
                 void sessionLifecycle.ensureSlotServerImage({
                     chatId: liveCoords.chatId,
@@ -516,8 +517,8 @@ export class FloorSlotRenderer {
             return;
         }
 
-        const isLightboxEnabled = settings.ui?.lightbox?.enabled ?? true;
-        const isImageActionPanelEnabled = settings.ui?.imageActionPanel?.enabled ?? true;
+        const isLightboxEnabled = uiSettings?.lightbox?.enabled ?? true;
+        const isImageActionPanelEnabled = uiSettings?.imageActionPanel?.enabled ?? true;
 
         const favBtn = document.createElement('button');
         const slotState: FloorSlotState = {
@@ -813,7 +814,7 @@ export class FloorSlotRenderer {
             return;
         }
 
-        if (settings.saveToServer && !serverImageUrl && imageId) {
+        if (saveToServer && !serverImageUrl && imageId) {
             const liveCoords = floorCoordinator.resolveSlotCoordinates(messageId);
             void sessionLifecycle.ensureSlotServerImage({
                 chatId: liveCoords.chatId,
@@ -1005,9 +1006,8 @@ export class FloorSlotRenderer {
                     messageId,
                     instructionIndex: cmd.instructionIndex,
                     onTrigger: async () => {
-                        const currentSettings = settingsStore.getSettings();
                         const check = validateCurrentPresetAssets(
-                            currentSettings.activeProvider as ProviderType
+                            settingsStore.get('activeProvider') as ProviderType
                         );
                         if (!check.valid) {
                             const confirmed = await ConfirmDialog.confirm({

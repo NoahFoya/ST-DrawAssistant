@@ -398,16 +398,12 @@ export function createNovelAITabView() {
         className: 'da-tab-pane da-view-novelai',
         vm,
         onDispose: () => quotaController.dispose(),
-        render: () => {
-            void quotaController.quotaState.value;
-            void quotaController.quotaLoading.value;
-            return (
-                <NovelAITab
-                    vm={vm}
-                    quotaController={quotaController}
-                    modelFields={modelFields}
-                />
-            );
-        },
+        render: () => (
+            <NovelAITab
+                vm={vm}
+                quotaController={quotaController}
+                modelFields={modelFields}
+            />
+        ),
     });
 }

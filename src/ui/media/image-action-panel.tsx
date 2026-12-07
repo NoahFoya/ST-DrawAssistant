@@ -95,8 +95,10 @@ function renderHighlightedMacroHtml(text: string): string {
     if (!text) {
         return '';
     }
-    const settings = settingsStore.getSettings();
-    const diagnostics = inspectPromptMacros(text, settings);
+    const diagnostics = inspectPromptMacros(text, {
+        presets: settingsStore.get('presets'),
+        materialConfig: settingsStore.get('materialConfig'),
+    });
     if (diagnostics.length === 0) {
         return text.endsWith('\n') ? `${escapeHtml(text)}\n` : escapeHtml(text);
     }
@@ -252,8 +254,10 @@ function PromptHighlightField(props: PromptHighlightFieldProps): VNode {
             return;
         }
 
-        const settings = settingsStore.getSettings();
-        const res = resolvePromptMacros(currentVal, settings);
+        const res = resolvePromptMacros(currentVal, {
+            presets: settingsStore.get('presets'),
+            materialConfig: settingsStore.get('materialConfig'),
+        });
 
         if (res.resolvedMacros.length === 0) {
             if (res.unresolvedMacros.length > 0) {

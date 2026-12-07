@@ -198,7 +198,7 @@ export class AssetSyncCoordinator {
         const startCfg = settingsStore.getProviderConfig<ProviderStoredConfig>(providerType);
         const startServiceId = startCfg?.serviceId;
         const startServerUrl = startCfg?.serverUrl;
-        const startTransport = settingsStore.getSettings().transport;
+        const startTransport = settingsStore.get('transport');
         const isStaleSync = (): boolean => {
             if (AssetSyncCoordinator._syncGenByProvider.get(providerType) !== reqGen) {
                 return true;
@@ -207,7 +207,7 @@ export class AssetSyncCoordinator {
             return (
                 curCfg?.serviceId !== startServiceId ||
                 curCfg?.serverUrl !== startServerUrl ||
-                settingsStore.getSettings().transport !== startTransport
+                settingsStore.get('transport') !== startTransport
             );
         };
         const checkAbortedOrStale = (): boolean => {

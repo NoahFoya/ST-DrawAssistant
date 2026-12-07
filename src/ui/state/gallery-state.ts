@@ -460,7 +460,7 @@ export class GalleryState implements Disposable {
             return false;
         }
         const targetProvider =
-            spec.providerType ?? (settingsStore.getSettings().activeProvider as ProviderType);
+            spec.providerType ?? (settingsStore.get('activeProvider') as ProviderType);
 
         if (options.replayMode === 'current') {
             const check = validateCurrentPresetAssets(targetProvider);

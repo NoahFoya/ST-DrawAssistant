@@ -136,6 +136,8 @@ export class FabQuickPanel implements Disposable {
 
     private readonly options: FabQuickPanelOptions;
     private isOpenState = false;
+    private isDisposed = false;
+    private positionTaskGeneration = 0;
     private unbindViewport: (() => void) | null = null;
     private unbindEscape: (() => void) | null = null;
 
@@ -157,7 +159,7 @@ export class FabQuickPanel implements Disposable {
         this.state = new QuickPanelState({
             onSettingsUpdated: () => {
                 if (this.isOpenState) {
-                    this.positionPanel();
+                    this.schedulePositionPanel();
                 }
             },
         });
@@ -199,6 +201,7 @@ export class FabQuickPanel implements Disposable {
         this.element.classList.remove('da-hidden');
         this.mountPreact();
         this.positionPanel();
+        this.schedulePositionPanel();
 
         document.addEventListener('pointerdown', this.onDocumentPointerDownBound, true);
     }
@@ -208,6 +211,7 @@ export class FabQuickPanel implements Disposable {
             return;
         }
         this.isOpenState = false;
+        this.positionTaskGeneration += 1;
         this.element.classList?.add('da-hidden');
         if (typeof document !== 'undefined') {
             document.removeEventListener('pointerdown', this.onDocumentPointerDownBound, true);
@@ -275,6 +279,28 @@ export class FabQuickPanel implements Disposable {
         this.close();
     }
 
+    /** 在 Preact 微任务 DOM 更新完成后校验打开态并重算面板位置 */
+    private schedulePositionPanel(): void {
+        if (this.isDisposed || !this.isOpenState) {
+            return;
+        }
+        const gen = ++this.positionTaskGeneration;
+        const runIfOpen = () => {
+            if (this.isDisposed || !this.isOpenState || gen !== this.positionTaskGeneration) {
+                return;
+            }
+            this.positionPanel();
+        };
+        queueMicrotask(() => {
+            runIfOpen();
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => {
+                    runIfOpen();
+                });
+            }
+        });
+    }
+
     private mountPreact(): void {
         if (!this.element || typeof document === 'undefined') {
             return;
@@ -284,13 +310,18 @@ export class FabQuickPanel implements Disposable {
                 state={this.state}
                 onClose={() => this.close()}
                 onOpenMainSettings={this.options.onOpenMainSettings}
-                onPositionChange={() => this.positionPanel()}
+                onPositionChange={() => this.schedulePositionPanel()}
             />,
             this.element
         );
     }
 
     public dispose(): void {
+        if (this.isDisposed) {
+            return;
+        }
+        this.isDisposed = true;
+        this.positionTaskGeneration += 1;
         this.close();
         this.state.dispose();
         if (this.unbindViewport) {

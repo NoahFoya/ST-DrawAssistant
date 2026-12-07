@@ -142,7 +142,7 @@ export class ServerStorageService {
         characterName?: string,
         signal?: AbortSignal
     ): Promise<ServerStorageSyncResult> {
-        const settings = settingsStore.getSettings();
+        const saveToServer = settingsStore.get('saveToServer');
         let finalImageUrl = slot.imageUrl;
         let hasChanges = false;
 
@@ -154,7 +154,7 @@ export class ServerStorageService {
         }
 
         // 仅在启用服务端转存时复用本地记录中的 remotePath，关闭该开关时不再绑定远程路径
-        if (settings.saveToServer && slot.imageId && !finalImageUrl) {
+        if (saveToServer && slot.imageId && !finalImageUrl) {
             try {
                 const localRecord = await imageStorage.getImageRecord(slot.imageId);
                 if (localRecord?.remotePath) {
@@ -167,7 +167,7 @@ export class ServerStorageService {
         }
 
         // 服务端上传并发复用：同一 imageId 仅发起一次上传，各调用方独立监听取消信号
-        if (settings.saveToServer && !finalImageUrl && slot.imageId && !signal?.aborted) {
+        if (saveToServer && !finalImageUrl && slot.imageId && !signal?.aborted) {
             const imageId = slot.imageId;
             let entry = this._inFlightUploads.get(imageId);
             if (!entry || entry.controller.signal.aborted) {

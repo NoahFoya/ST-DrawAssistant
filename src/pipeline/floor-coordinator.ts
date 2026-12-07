@@ -247,8 +247,7 @@ export class FloorCoordinator {
         if (type === 'first_message' || type === 'quiet') {
             return;
         }
-        const settings = settingsStore.getSettings();
-        if (!settings.enabled || !settings.autoGenerate) {
+        if (!settingsStore.get('enabled') || !settingsStore.get('autoGenerate')) {
             return;
         }
         const ctx = getHostContext();
@@ -276,7 +275,6 @@ export class FloorCoordinator {
         type?: unknown;
         messageObj?: ChatMessage;
     }): boolean {
-        const settings = settingsStore.getSettings();
         const ticketMatches = Boolean(
             this.pendingAutoGenReply &&
                 this.pendingAutoGenReply.chatId === params.chatId &&
@@ -288,8 +286,8 @@ export class FloorCoordinator {
         }
         return Boolean(
             ticketMatches &&
-                settings.enabled &&
-                settings.autoGenerate &&
+                settingsStore.get('enabled') &&
+                settingsStore.get('autoGenerate') &&
                 params.type !== 'first_message' &&
                 params.type !== 'quiet' &&
                 params.messageObj &&
@@ -339,10 +337,9 @@ export class FloorCoordinator {
             return false;
         }
         const latestCtx = getHostContext();
-        const latestSettings = settingsStore.getSettings();
         return Boolean(
-            latestSettings.enabled &&
-                latestSettings.autoGenerate &&
+            settingsStore.get('enabled') &&
+                settingsStore.get('autoGenerate') &&
                 latestCtx?.chatId === params.initialChatId &&
                 latestCtx?.chat?.[params.messageId] === params.initialMessageObj &&
                 (latestCtx?.chat?.[params.messageId]?.swipe_id ?? 0) === params.initialSwipeId
@@ -430,9 +427,14 @@ export class FloorCoordinator {
         if (promptPipeline.extractCommands(rawMes).length > 0) {
             return true;
         }
-        const settings = settingsStore.getSettings();
-        const extractionCfg = resolveActiveMaterialExtractionConfig(settings);
-        const { startTag: promptStartTag } = resolvePromptTagPair(settings);
+        const extractionCfg = resolveActiveMaterialExtractionConfig({
+            presets: settingsStore.get('presets'),
+            materialConfig: settingsStore.get('materialConfig'),
+        });
+        const { startTag: promptStartTag } = resolvePromptTagPair({
+            promptStartTag: settingsStore.get('promptStartTag'),
+            promptEndTag: settingsStore.get('promptEndTag'),
+        });
         return (
             extractionCfg?.enabled !== false &&
             extractArchivesFromText(rawMes, extractionCfg, { promptStartTag }).length > 0
@@ -441,8 +443,7 @@ export class FloorCoordinator {
 
     /** 阶段 A：解析楼层装饰所需档案、指令与当前插槽持久化/运行期状态 */
     public planMessageDecoration(messageId: number): FloorDecorationPlan | null {
-        const settings = settingsStore.getSettings();
-        if (!settings.enabled) {
+        if (!settingsStore.get('enabled')) {
             return null;
         }
         const snapshot = this.getMessageSnapshot(messageId);
@@ -451,11 +452,17 @@ export class FloorCoordinator {
         }
 
         const rawMes = snapshot.message.mes;
-        const extractionCfg = resolveActiveMaterialExtractionConfig(settings);
-        const { startTag: promptStartTag } = resolvePromptTagPair(settings);
+        const extractionCfg = resolveActiveMaterialExtractionConfig({
+            presets: settingsStore.get('presets'),
+            materialConfig: settingsStore.get('materialConfig'),
+        });
+        const { startTag: promptStartTag } = resolvePromptTagPair({
+            promptStartTag: settingsStore.get('promptStartTag'),
+            promptEndTag: settingsStore.get('promptEndTag'),
+        });
         const archives = this.extractPlanArchives(rawMes, extractionCfg, promptStartTag);
         const commands = promptPipeline.extractCommands(rawMes);
-        const hideButtonOnDone = settings.ui?.floorButton?.hideOnDone ?? false;
+        const hideButtonOnDone = settingsStore.get('ui')?.floorButton?.hideOnDone ?? false;
 
         const slotPlans: FloorSlotDecorationPlan[] = commands.map((cmd) => {
             const target: SlotMountTarget = {
@@ -521,15 +528,20 @@ export class FloorCoordinator {
         if (!snapshot || snapshot.message.is_user || typeof snapshot.message.mes !== 'string') {
             return null;
         }
-        const settings = settingsStore.getSettings();
-        if (!settings.enabled) {
+        if (!settingsStore.get('enabled')) {
             return null;
         }
-        const extractionCfg = resolveActiveMaterialExtractionConfig(settings);
+        const extractionCfg = resolveActiveMaterialExtractionConfig({
+            presets: settingsStore.get('presets'),
+            materialConfig: settingsStore.get('materialConfig'),
+        });
         if (extractionCfg?.enabled === false || extractionCfg?.autoDetect === false) {
             return null;
         }
-        const { startTag: promptStartTag } = resolvePromptTagPair(settings);
+        const { startTag: promptStartTag } = resolvePromptTagPair({
+            promptStartTag: settingsStore.get('promptStartTag'),
+            promptEndTag: settingsStore.get('promptEndTag'),
+        });
         const archives = extractArchivesFromText(snapshot.message.mes, extractionCfg, {
             promptStartTag,
         });
@@ -561,7 +573,7 @@ export class FloorCoordinator {
         let cancelledCount = 0;
         if (
             !options?.skipSwipeCancel &&
-            (settingsStore.getSettings().cancelOnSwipe ?? true) &&
+            (settingsStore.get('cancelOnSwipe') ?? true) &&
             isOverswipeTarget(message, targetSwipeId)
         ) {
             const chatId = hostContext?.chatId || 'default_chat';
@@ -607,8 +619,7 @@ export class FloorCoordinator {
         readonly expectCommandSlots: boolean;
         readonly expectArchiveBadges: boolean;
     } | null {
-        const settings = settingsStore.getSettings();
-        if (!settings.enabled) {
+        if (!settingsStore.get('enabled')) {
             return null;
         }
         const chat = getHostContext()?.chat;
@@ -628,8 +639,14 @@ export class FloorCoordinator {
         }
 
         const commandsCount = promptPipeline.extractCommands(rawMes).length;
-        const extractionCfg = resolveActiveMaterialExtractionConfig(settings);
-        const { startTag: promptStartTag } = resolvePromptTagPair(settings);
+        const extractionCfg = resolveActiveMaterialExtractionConfig({
+            presets: settingsStore.get('presets'),
+            materialConfig: settingsStore.get('materialConfig'),
+        });
+        const { startTag: promptStartTag } = resolvePromptTagPair({
+            promptStartTag: settingsStore.get('promptStartTag'),
+            promptEndTag: settingsStore.get('promptEndTag'),
+        });
         const archivesCount = this.extractPlanArchives(
             rawMes,
             extractionCfg,
@@ -710,7 +727,7 @@ export class FloorCoordinator {
         extraParams?: Record<string, unknown>;
     }): Promise<{ taskId: string; status: string | undefined }> {
         const resolvedProvider =
-            options.providerType ?? (settingsStore.getSettings().activeProvider as ProviderType);
+            options.providerType ?? (settingsStore.get('activeProvider') as ProviderType);
         const {
             sourceImage: rawSourceImage,
             maskImage: rawMaskImage,

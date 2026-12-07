@@ -146,7 +146,7 @@ export class DrawerEntry implements Disposable {
         const enabledRow = this.createToggleRow(
             drawerCopy.enabledTitle,
             drawerCopy.enabledDesc,
-            () => Boolean(settingsStore.getSettings().enabled),
+            () => Boolean(settingsStore.get('enabled')),
             (checked) => {
                 settingsStore.update({ enabled: checked });
             }
@@ -156,16 +156,13 @@ export class DrawerEntry implements Disposable {
         const fabRow = this.createToggleRow(
             drawerCopy.fabVisibleTitle,
             drawerCopy.fabVisibleDesc,
-            () => settingsStore.getSettings().ui?.fab?.visible !== false,
+            () => settingsStore.get('ui')?.fab?.visible !== false,
             (checked) => {
-                const latest = settingsStore.getSettings();
-                settingsStore.update({
-                    ui: {
-                        ...latest.ui,
-                        fab: {
-                            ...latest.ui.fab,
-                            visible: checked,
-                        },
+                const latestUi = settingsStore.get('ui');
+                settingsStore.updateUi({
+                    fab: {
+                        ...latestUi?.fab,
+                        visible: checked,
                     },
                 });
             }

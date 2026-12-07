@@ -28,7 +28,10 @@ function resolveCommandTagPair(cmd: ExtractedFloorCommand): { startTag: string; 
     if (cmd.startTag && cmd.endTag) {
         return { startTag: cmd.startTag, endTag: cmd.endTag };
     }
-    return resolvePromptTagPair(settingsStore.getSettings());
+    return resolvePromptTagPair({
+        promptStartTag: settingsStore.get('promptStartTag'),
+        promptEndTag: settingsStore.get('promptEndTag'),
+    });
 }
 
 interface FloorDomSpan {

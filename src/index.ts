@@ -178,8 +178,7 @@ async function handleCharacterMessageRendered(
         });
     }
 
-    const latestSettings = settingsStore.getSettings();
-    if (!modalOpened && canAutoGenerate && latestSettings.enabled && latestSettings.autoGenerate) {
+    if (!modalOpened && canAutoGenerate && settingsStore.get('enabled') && settingsStore.get('autoGenerate')) {
         await scheduleStableAutoGenerate({
             messageId,
             initialChatId,
@@ -349,7 +348,7 @@ export async function initOnce(): Promise<void> {
                     runAiTrackerSafely('handleMessageEdited', () => {
                         floorTrackerController.handleMessageEdited({ messageId });
                     });
-                    if (!settingsStore.getSettings().enabled) {
+                    if (!settingsStore.get('enabled')) {
                         return;
                     }
                     void messageDecorator.handleMessageEdited(messageId);
@@ -400,11 +399,12 @@ export async function initOnce(): Promise<void> {
             });
 
             // 5. 监听设置更新与总开关切换
-            let lastPluginEnabled = settingsStore.getSettings().enabled;
+            let lastPluginEnabled = settingsStore.get('enabled');
             unbindSettingsSync = eventBus.on('settings:updated', (payload) => {
-                const updatedSettings = settingsStore.getSettings();
-                const nowEnabled = updatedSettings.enabled;
-                if (!nowEnabled || !updatedSettings.autoGenerate) {
+                const nowEnabled = settingsStore.get('enabled');
+                const nowAutoGenerate = settingsStore.get('autoGenerate');
+                const trackingCfg = settingsStore.get('aiAssistant')?.tracking;
+                if (!nowEnabled || !nowAutoGenerate) {
                     floorCoordinator.clearAutoGenTicket();
                     floorCoordinator.abortActiveAutoGenWaits();
                 }
@@ -417,10 +417,7 @@ export async function initOnce(): Promise<void> {
                         messageDecorator.clearCurrentButtons({ preserveFloorSlots: true });
                     }
                 }
-                if (
-                    !updatedSettings.aiAssistant?.tracking?.enabled ||
-                    updatedSettings.aiAssistant?.tracking?.mode === 'manual'
-                ) {
+                if (!trackingCfg?.enabled || trackingCfg.mode === 'manual') {
                     floorTrackerController.dispose();
                 }
                 if (shouldSyncHostRegexOnSettingsUpdate(payload)) {

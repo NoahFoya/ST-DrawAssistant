@@ -4,60 +4,12 @@
  * @remarks
  * 为基于 Preact JSX 与 @preact/signals 构建的声明式视图提供统一的宿主挂载容器：
  * 1. 实现 SettingsView 与 UIComponent 接口，对接主设置面板与外部 DOM 挂载点；
- * 2. 结合 @preact/signals 的 effect 响应式追踪与 Preact render()，在状态变更时同步完成虚拟 DOM 比对与真实 DOM 更新；
+ * 2. 使用 Preact 标准微任务批处理与组件内部 `@preact/signals` 细粒度订阅完成虚拟 DOM 比对与真实 DOM 更新；
  * 3. 在 dispose() 阶段调用 render(null, container) 自动卸载组件树并释放全部关联资源。
  */
 
-import { render, options, type ComponentChildren } from 'preact';
-import { effect, signal } from '@preact/signals';
+import { render, type ComponentChildren } from 'preact';
 import type { SettingsView } from '../types';
-
-let effectFlushDepth = 0;
-
-const prevRequestAnimationFrame = options.requestAnimationFrame;
-options.requestAnimationFrame = (callback: () => void) => {
-    const runWithDepth = () => {
-        effectFlushDepth++;
-        try {
-            callback();
-        } finally {
-            effectFlushDepth--;
-        }
-    };
-
-    if (prevRequestAnimationFrame) {
-        prevRequestAnimationFrame(runWithDepth);
-        return;
-    }
-
-    // 保留 Preact hooks 的 rAF + 35ms 后台页定时回退调度，并记录副作用执行深度
-    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-    let rafId: number | undefined;
-    const trigger = () => {
-        if (fallbackTimer !== undefined) {
-            clearTimeout(fallbackTimer);
-            fallbackTimer = undefined;
-        }
-        if (rafId !== undefined && typeof cancelAnimationFrame === 'function') {
-            cancelAnimationFrame(rafId);
-            rafId = undefined;
-        }
-        setTimeout(runWithDepth, 0);
-    };
-    fallbackTimer = setTimeout(trigger, 35);
-    if (typeof requestAnimationFrame === 'function') {
-        rafId = requestAnimationFrame(trigger);
-    }
-};
-
-// 常规交互与 Signal 更新保持同步重渲染；在 Preact 执行副作用期间退让至微任务，避免重入 hooks 队列导致重复订阅
-options.debounceRendering = (cb: () => void) => {
-    if (effectFlushDepth > 0) {
-        queueMicrotask(cb);
-        return;
-    }
-    cb();
-};
 
 export interface FunctionalSettingsViewOptions<TState = unknown> {
     id: string;
@@ -92,18 +44,10 @@ export function createPreactSettingsView<TState = undefined>(
     const element = document.createElement('div');
     element.className = cls;
 
-    const renderTrigger = signal(0);
     let isDisposed = false;
+    const Root = () => <>{options.render()}</>;
 
-    const Root = () => {
-        void renderTrigger.value;
-        return <>{options.render()}</>;
-    };
-
-    let disposeEffect: (() => void) | null = effect(() => {
-        void renderTrigger.value;
-        render(<Root />, element);
-    });
+    render(<Root />, element);
 
     const view: SettingsView & { state?: TState } = {
         id: options.id,
@@ -112,7 +56,7 @@ export function createPreactSettingsView<TState = undefined>(
         activate: () => {
             if (isDisposed) return;
             options.onActivate?.();
-            renderTrigger.value++;
+            render(<Root />, element);
         },
         deactivate: () => {
             options.onDeactivate?.();
@@ -121,10 +65,6 @@ export function createPreactSettingsView<TState = undefined>(
             if (isDisposed) return;
             isDisposed = true;
             options.onDeactivate?.();
-            if (disposeEffect) {
-                disposeEffect();
-                disposeEffect = null;
-            }
             options.onDispose?.();
             render(null, element);
             element.remove();
@@ -166,33 +106,21 @@ export function mountPreactControlSlot(
     const host = document.createElement('span');
     host.className = 'da-preact-slot';
 
-    const renderTrigger = signal(0);
     let isDisposed = false;
+    const Root = () => <>{renderFn()}</>;
 
-    const Root = () => {
-        void renderTrigger.value;
-        return <>{renderFn()}</>;
-    };
-
-    let disposeEffect: (() => void) | null = effect(() => {
-        void renderTrigger.value;
-        render(<Root />, host);
-    });
+    render(<Root />, host);
 
     return {
         host,
         update: () => {
             if (!isDisposed) {
-                renderTrigger.value++;
+                render(<Root />, host);
             }
         },
         dispose: () => {
             if (isDisposed) return;
             isDisposed = true;
-            if (disposeEffect) {
-                disposeEffect();
-                disposeEffect = null;
-            }
             render(null, host);
             host.remove();
         },

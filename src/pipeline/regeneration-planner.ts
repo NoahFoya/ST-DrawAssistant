@@ -164,14 +164,24 @@ function detectComfyLoaderKind(workflow: Record<string, unknown> | undefined): C
     return 'unknown';
 }
 
+function resolveActiveProviderType(
+    store: Pick<SettingsStore, 'getSettings'> & Partial<Pick<SettingsStore, 'get'>>
+): ProviderType {
+    const rawProvider =
+        typeof store.get === 'function'
+            ? store.get('activeProvider')
+            : store.getSettings()?.activeProvider;
+    return normalizeProviderType(rawProvider) ?? 'comfyui';
+}
+
 /** 解析在当前重绘模式下实际生效的引擎及其功能能力 */
 export function resolveRegenCapabilities(
     record: StoredImageRecord | undefined,
     replayMode: ReplayMode,
-    store: Pick<SettingsStore, 'getSettings'> = settingsStore,
+    store: Pick<SettingsStore, 'getSettings'> & Partial<Pick<SettingsStore, 'get'>> = settingsStore,
     registry: Pick<ProviderRegistry, 'getProvider'> = providerRegistry
 ): RegenActionCapabilities {
-    const activeEngine = normalizeProviderType(store.getSettings()?.activeProvider) ?? 'comfyui';
+    const activeEngine = resolveActiveProviderType(store);
     const sourceEngine = normalizeProviderType(record?.metadata?.engine);
     const targetProvider =
         replayMode === 'original' && sourceEngine ? sourceEngine : activeEngine;
@@ -351,9 +361,10 @@ export function inspectRecordForRegeneration(
     record: StoredImageRecord | undefined,
     fallbackRawPrompt = '',
     fallbackRawNegativePrompt = '',
-    store: Pick<SettingsStore, 'getSettings' | 'getPreset'> = settingsStore
+    store: Pick<SettingsStore, 'getSettings' | 'getPreset'> &
+        Partial<Pick<SettingsStore, 'get'>> = settingsStore
 ): RecordReplayInspection {
-    const activeEngine = normalizeProviderType(store.getSettings()?.activeProvider) ?? 'comfyui';
+    const activeEngine = resolveActiveProviderType(store);
     const meta = record?.metadata;
     const sourceEngine = normalizeProviderType(meta?.engine);
     const hasReplaySnapshot = Boolean(
@@ -661,7 +672,7 @@ export function buildRegenerationSubmitSpec(
     input: BuildRegenSubmitSpecInput
 ): Omit<SubmitTaskOptions, 'destination' | 'target'> {
     const store = input.store ?? settingsStore;
-    const activeEngine = normalizeProviderType(store.getSettings()?.activeProvider) ?? 'comfyui';
+    const activeEngine = resolveActiveProviderType(store);
     const meta = input.record?.metadata;
     const editedPrompt = (input.editedPrompt || '').trim();
 
