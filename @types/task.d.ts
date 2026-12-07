@@ -39,6 +39,8 @@ export interface DrawingTask {
     readonly sourceImageId?: string;
     /** 独立图库任务的原始会话 ID 溯源（仅用于图库归档与筛选，不触发楼层挂载） */
     readonly sourceChatId?: string;
+    /** 楼层任务创建时对应原始指令正文（trim 后）的 FNV-1a 指纹 */
+    readonly slotCommandHash?: string;
     /** 正向提示词文本 */
     readonly prompt: string;
     /** 负向提示词文本 */

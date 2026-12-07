@@ -219,13 +219,3 @@ export function validatePresetPayloadError(
     }
     return null;
 }
-
-/**
- * 按预设分类校验导入 `data` 对象的结构特征，返回错误提示文案或 `null`。
- */
-export function validatePresetPayloadForCategory(
-    category: PresetCategory,
-    data: Record<string, unknown>
-): string | null {
-    return validatePresetPayloadError(category, data)?.userMessage ?? null;
-}

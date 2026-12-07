@@ -2,8 +2,7 @@
  * 预设池数据仓库与引用完整性维护器 (PresetRepository)。
  *
  * @remarks
- * 负责各类预设的检索、解析、增删改查、跨分类引用剪枝、激活指针一致性校对，
- * 以及关联角色/服装本地头像资产的无用回收。
+ * 负责各类预设的检索、解析、增删改查、跨分类引用剪枝与激活指针一致性校对。
  */
 
 import type {
@@ -18,7 +17,7 @@ import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
 import { ALL_PROVIDERS } from '../domain';
 import { normalizePresetNameKey } from '../domain/preset/preset-validation';
 import { eventBus } from '../util/event-bus';
-import { EMBEDDED_AVATAR_FIELD, materialImageStorage } from './material-image-storage';
+import { EMBEDDED_AVATAR_FIELD } from './material-image-storage';
 import { isPlainObject } from '../util/object-safety';
 import { type SettingsRepository } from './settings-repository';
 import type {
@@ -130,11 +129,11 @@ function upsertPresetItem<P>(
           })
         : -1;
 
-    if (idIndex >= 0 && nameIndex >= 0) {
+    if (nameIndex >= 0) {
         throw new Error(`预设名称 "${rawIncomingName}" 已被现有条目占用，请更换名称`);
     }
 
-    const index = idIndex >= 0 ? idIndex : nameIndex;
+    const index = idIndex;
     const stableId = index >= 0 ? nextList[index].id : item.id;
     let safeData = item.data;
     if (isPlainObject(safeData)) {
@@ -310,15 +309,8 @@ export function pruneCharacterOutfitRefs<TChar extends PresetItem<{ boundOutfitI
     return { list: changed ? list : characters, changed };
 }
 
-export interface PresetRepositoryCallbacks {
-    readonly collectExtraUsedAvatars?: () => Set<string>;
-}
-
 export class PresetRepository {
-    public constructor(
-        private readonly repo: SettingsRepository,
-        private readonly callbacks?: PresetRepositoryCallbacks
-    ) {}
+    public constructor(private readonly repo: SettingsRepository) {}
 
     public getPresets<T = Record<string, unknown>>(
         category: PresetCategory,
@@ -401,20 +393,6 @@ export class PresetRepository {
                 isMaterialArchive
             );
             emittedItem = savedItem;
-            const previousAvatarId = isMaterialArchive
-                ? String(
-                      (
-                          currentList.find((p) => p.id === savedId)?.data as
-                              | Record<string, unknown>
-                              | undefined
-                      )?.avatarId || ''
-                  ).trim()
-                : '';
-            const nextAvatarId = isMaterialArchive
-                ? String(
-                      (savedItem.data as Record<string, unknown> | undefined)?.avatarId || ''
-                  ).trim()
-                : '';
 
             this.repo.replaceRaw({
                 ...current,
@@ -426,10 +404,6 @@ export class PresetRepository {
 
             if (category === 'outfits') {
                 this.reconcileCharacterBoundOutfitRef(savedItem.name, savedId);
-            }
-
-            if (isMaterialArchive && previousAvatarId && previousAvatarId !== nextAvatarId) {
-                this.cleanupUnusedMaterialAvatars([previousAvatarId]);
             }
         }
 
@@ -552,12 +526,6 @@ export class PresetRepository {
             return false;
         }
         const nextList = currentList.filter((p) => p.id !== id);
-        const removedAvatarId =
-            (category === 'characters' || category === 'outfits') &&
-            isPlainObject(targetItem.data) &&
-            typeof (targetItem.data as Record<string, unknown>).avatarId === 'string'
-                ? ((targetItem.data as Record<string, unknown>).avatarId as string)
-                : '';
 
         const nextDrawingPresets =
             category === 'workflows'
@@ -584,10 +552,6 @@ export class PresetRepository {
         });
         const pointerReconciled = this.reconcileActivePresetPointers();
 
-        if (removedAvatarId) {
-            this.cleanupUnusedMaterialAvatars([removedAvatarId]);
-        }
-
         eventBus.emit('settings:updated', {
             key: `presets.${category}`,
             value: { deletedId: id },
@@ -600,39 +564,6 @@ export class PresetRepository {
         });
         this.repo.saveToHost();
         return true;
-    }
-
-    public cleanupUnusedMaterialAvatars(candidateAvatarIds: Iterable<string>): void {
-        const candidates = new Set<string>();
-        for (const id of candidateAvatarIds) {
-            const clean = (id || '').trim();
-            if (clean) candidates.add(clean);
-        }
-        if (candidates.size === 0) return;
-
-        const current = this.repo.getRaw();
-        const inUse = new Set<string>();
-        for (const item of current.presets.characters || []) {
-            const avatarId = item?.data?.avatarId?.trim();
-            if (avatarId) inUse.add(avatarId);
-        }
-        for (const item of current.presets.outfits || []) {
-            const avatarId = item?.data?.avatarId?.trim();
-            if (avatarId) inUse.add(avatarId);
-        }
-        const extraUsed = this.callbacks?.collectExtraUsedAvatars?.();
-        if (extraUsed) {
-            for (const avatarId of extraUsed) {
-                const clean = avatarId.trim();
-                if (clean) inUse.add(clean);
-            }
-        }
-
-        for (const id of candidates) {
-            if (!inUse.has(id)) {
-                void materialImageStorage.deleteAvatar(id);
-            }
-        }
     }
 
     /**

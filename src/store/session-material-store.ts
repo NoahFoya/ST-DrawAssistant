@@ -7,7 +7,7 @@
  *    全部持久化在 SillyTavern 当前聊天的 `chatMetadata[SESSION_MATERIAL_METADATA_KEY]` 中，随聊天切换或删除自动隔离；
  * 2. 全局 `presets.characters` / `presets.outfits` 仅作为持久化模板/基线库，运行时（提示词注入、`$...$` 宏解析与词库联想）
  *    均只读取当前会话内的素材集合；启用开关 (`enabled`) 仅控制是否注入上下文，不阻碍 `$名称-宏-状态$` 宏调用；
- * 3. 支持从全局预设库显式导入或覆盖到当前会话 (`importGlobalToSession` / `pullGlobalBaselineToSession`)，
+ * 3. 支持从全局预设库显式导入或覆盖到当前会话 (`importGlobalToSession`)，
  *    也支持将当前会话中新增或演进的档案导出或覆盖写回至全局预设库 (`exportSessionToGlobal`)，写回时保留当前会话副本不移除；
  * 4. 宿主未打开聊天（如酒馆欢迎页 `chatId` 为空）或缺少 `chatMetadata` 时，写入不会静默持久化到无效对象，而是按会话告警并暂存页面内存。
  */
@@ -787,30 +787,6 @@ export class SessionMaterialStore {
             mode: isOverwrite ? 'overwritten' : 'created',
             bundledOutfitCount,
         };
-    }
-
-    /**
-     * 使用关联全局预设（或指定全局预设 ID）覆盖刷新当前会话内的指定档案，同时保留会话 ID 与当前启用规则。
-     */
-    public pullGlobalBaselineToSession(
-        kind: 'character' | 'outfit',
-        sessionId: string,
-        globalIdOverride?: string
-    ): ImportGlobalToSessionResult | null {
-        const cleanSessionId = (sessionId || '').trim();
-        if (!cleanSessionId) return null;
-        const cur = this.getState();
-        const storeKey = kind === 'character' ? 'sessionCharacters' : 'sessionOutfits';
-        if (!(cleanSessionId in cur[storeKey])) {
-            return null;
-        }
-        const metaKey = buildSyncMetaKey(kind, cleanSessionId);
-        const targetGlobalId =
-            (globalIdOverride || '').trim() || cur.syncMeta?.[metaKey]?.globalId || cleanSessionId;
-        return this.importGlobalToSession(kind, targetGlobalId, {
-            targetSessionId: cleanSessionId,
-            mode: 'overwrite',
-        });
     }
 
     /**

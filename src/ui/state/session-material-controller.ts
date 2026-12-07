@@ -23,10 +23,12 @@ import {
 import { promptInjector } from '../../pipeline/prompt-injector';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
+import { pruneMaterialAvatarPoolIfUnused } from './material-avatar-service';
 
 export interface SessionMaterialControllerDeps {
     readonly isDisposed: () => boolean;
     readonly ensureAvatarLoaded: (avatarId: string) => void;
+    readonly pruneAvatarPoolIfUnused?: (avatarId: string) => void;
     readonly releaseAvatarIfUnused: (avatarId: string) => void;
     readonly syncVisibleAvatars: () => void;
     readonly reloadGlobalControllers: () => void;
@@ -121,6 +123,14 @@ export class SessionMaterialController {
         void promptInjector.scheduleSyncToHost();
     }
 
+    private pruneAvatarPool(avatarId: string): void {
+        if (this.deps.pruneAvatarPoolIfUnused) {
+            this.deps.pruneAvatarPoolIfUnused(avatarId);
+        } else {
+            pruneMaterialAvatarPoolIfUnused(avatarId);
+        }
+    }
+
     public async importGlobalPreset(kind: 'character' | 'outfit', globalId: string): Promise<void> {
         const res = await importGlobalPresetToSessionWithPrompt(kind, globalId);
         if (res && !this.deps.isDisposed()) {
@@ -165,7 +175,7 @@ export class SessionMaterialController {
         const saved = sessionMaterialStore.upsertSessionMaterial(kind, preparedItem);
         const nextAvatarId = saved.data?.avatarId || '';
         if (prevAvatarId && prevAvatarId !== nextAvatarId) {
-            this.deps.releaseAvatarIfUnused(prevAvatarId);
+            this.pruneAvatarPool(prevAvatarId);
         }
         if (nextAvatarId) {
             this.deps.ensureAvatarLoaded(nextAvatarId);
@@ -319,7 +329,7 @@ export class SessionMaterialController {
         const removedAvatarId = entry.data?.avatarId || '';
         if (sessionMaterialStore.deleteSessionMaterial(kind, sessionId)) {
             if (removedAvatarId) {
-                this.deps.releaseAvatarIfUnused(removedAvatarId);
+                this.pruneAvatarPool(removedAvatarId);
             }
             void promptInjector.scheduleSyncToHost();
             Toast.show('已从当前会话移除该档案', { level: 'info' });

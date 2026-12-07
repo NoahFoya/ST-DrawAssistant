@@ -1184,37 +1184,6 @@ export function validateMaterialPartsMap(
     return errors;
 }
 
-/** 统计整份部位字典在各分层模式下包含非空内容的部位数量 */
-export function countPartLayersByState(
-    kind: MaterialLayerKind,
-    parts: Record<string, string>
-): Record<string, number> {
-    const validStates = getValidStatesForKind(kind);
-    const counts: Record<string, number> = {
-        all: 0,
-        common: 0,
-    };
-    for (const st of validStates) {
-        counts[st] = 0;
-    }
-
-    for (const val of Object.values(parts || {})) {
-        const raw = val || '';
-        if (!raw.trim()) continue;
-        counts.all += 1;
-        const parsed = parseLayeredPartTags(raw);
-        if (parsed.commonTags.trim()) {
-            counts.common += 1;
-        }
-        for (const st of validStates) {
-            if ((parsed.stateTags[st] || '').trim()) {
-                counts[st] += 1;
-            }
-        }
-    }
-    return counts;
-}
-
 /**
  * 估算提示词标签文本的 Token 用量（兼容英文 Danbooru 标签、权重括号与中文字符）。
  */

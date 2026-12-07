@@ -5,17 +5,32 @@
  * 保持完全无 DOM 依赖（遵循 `src/ui/state/**` 架构边界）：
  * 1. 全域引用判定与草稿持有登记：联合扫描全局预设、当前会话及活跃弹窗草稿引用计数；
  * 2. 提供无控制器依赖的 `StandaloneAvatarPool` 供会话编辑弹窗、提取确认弹窗与主控制器复用；
- * 3. 上传新图、替换草稿头像或删除预设后统一回收孤立 ObjectURL 与底层 IndexedDB 存储；
+ * 3. 替换或放弃未保存草稿头像时回收孤立 ObjectURL 与底层 IndexedDB 记录；修改或删除已持久化档案时仅清理内存 ObjectURL 缓存池；
  * 4. 在宿主 `dispose()` 时批量销毁全部已分配 ObjectURL 防止内存泄漏。
  */
 
 import { signal } from '@preact/signals';
 import type { CharacterPresetData, OutfitPresetData } from '@types';
 import { sessionMaterialStore, settingsStore, type SettingsStore } from '../../store';
-import { materialImageStorage } from '../../store/material-image-storage';
+import {
+    acquireAvatarDraftHold,
+    acquireAvatarDraftHolds,
+    addAvatarDraftHold,
+    isAvatarHeldByDraft,
+    materialImageStorage,
+    releaseAvatarDraftHold,
+} from '../../store/material-image-storage';
 import { createBlobObjectUrl, revokeBlobObjectUrl } from '../../util/browser-io';
 import type { PresetController } from './preset-controller';
 import type { Disposable } from '../types';
+
+export {
+    acquireAvatarDraftHold,
+    acquireAvatarDraftHolds,
+    addAvatarDraftHold,
+    isAvatarHeldByDraft,
+    releaseAvatarDraftHold,
+};
 
 export interface MaterialAvatarReferenceOptions {
     readonly store?: SettingsStore;
@@ -23,39 +38,7 @@ export interface MaterialAvatarReferenceOptions {
     readonly ignoredHoldToken?: symbol;
 }
 
-const activeAvatarDraftHolds = new Map<symbol, Set<string>>();
 const activeAvatarPools = new Set<{ pruneUnused(cleanId: string): void }>();
-
-/** 为当前正在编辑的弹窗或临时草稿登记参考图持有集合，避免并发操作误删未保存头像 */
-export function acquireAvatarDraftHolds(holdToken: symbol, avatarIds: Iterable<string>): void {
-    const cleanSet = new Set<string>();
-    for (const rawId of avatarIds) {
-        const cleanId = (rawId || '').trim();
-        if (cleanId) {
-            cleanSet.add(cleanId);
-        }
-    }
-    if (cleanSet.size === 0) {
-        activeAvatarDraftHolds.delete(holdToken);
-    } else {
-        activeAvatarDraftHolds.set(holdToken, cleanSet);
-    }
-}
-
-/** 为单条编辑草稿登记单个参考图持有 */
-export function acquireAvatarDraftHold(holdToken: symbol, avatarId: string): void {
-    const cleanId = (avatarId || '').trim();
-    if (!cleanId) {
-        activeAvatarDraftHolds.delete(holdToken);
-        return;
-    }
-    acquireAvatarDraftHolds(holdToken, [cleanId]);
-}
-
-/** 释放指定弹窗/草稿登记的全部参考图持有 */
-export function releaseAvatarDraftHold(holdToken: symbol): void {
-    activeAvatarDraftHolds.delete(holdToken);
-}
 
 /** 判断指定 avatarId 是否仍被全局库、当前会话或任意活跃草稿引用 */
 export function isMaterialAvatarReferenced(
@@ -82,13 +65,8 @@ export function isMaterialAvatarReferenced(
         return true;
     }
 
-    for (const [token, heldIds] of activeAvatarDraftHolds.entries()) {
-        if (options.ignoredHoldToken && token === options.ignoredHoldToken) {
-            continue;
-        }
-        if (heldIds.has(cleanId)) {
-            return true;
-        }
+    if (isAvatarHeldByDraft(cleanId, options.ignoredHoldToken)) {
+        return true;
     }
 
     if (options.extraIds) {
@@ -102,8 +80,8 @@ export function isMaterialAvatarReferenced(
     return false;
 }
 
-/** 若指定 avatarId 已无任何引用，同步从全部内存缓存池卸载并删除 IndexedDB 记录 */
-export function releaseMaterialAvatarIfUnused(
+/** 若指定 avatarId 已无当前活跃引用，仅从全部内存 ObjectURL 缓存池卸载（不删除已持久化 IndexedDB 资产） */
+export function pruneMaterialAvatarPoolIfUnused(
     avatarId: string,
     options: MaterialAvatarReferenceOptions = {}
 ): boolean {
@@ -115,11 +93,37 @@ export function releaseMaterialAvatarIfUnused(
     for (const pool of activeAvatarPools) {
         pool.pruneUnused(cleanId);
     }
+    return true;
+}
+
+/** 批量将当前无活跃引用的 avatarId 从全部内存 ObjectURL 缓存池卸载（保留 IndexedDB 记录） */
+export function pruneMaterialAvatarPools(
+    avatarIds: Iterable<string>,
+    options: MaterialAvatarReferenceOptions = {}
+): void {
+    const seen = new Set<string>();
+    for (const rawId of avatarIds) {
+        const cleanId = (rawId || '').trim();
+        if (!cleanId || seen.has(cleanId)) continue;
+        seen.add(cleanId);
+        pruneMaterialAvatarPoolIfUnused(cleanId, options);
+    }
+}
+
+/** 若未持久化临时草稿 `avatarId` 无活跃引用，卸载 ObjectURL 缓存并删除对应的 IndexedDB 记录 */
+export function releaseMaterialAvatarIfUnused(
+    avatarId: string,
+    options: MaterialAvatarReferenceOptions = {}
+): boolean {
+    const cleanId = (avatarId || '').trim();
+    if (!pruneMaterialAvatarPoolIfUnused(cleanId, options)) {
+        return false;
+    }
     void materialImageStorage.deleteAvatar(cleanId);
     return true;
 }
 
-/** 批量回收一组待检查的孤立参考图资产 */
+/** 批量回收一组未持久化临时上传产生的孤立 `avatarId` 缓存与 IndexedDB 记录 */
 export function cleanupUnusedMaterialAvatars(
     avatarIds: Iterable<string>,
     options: MaterialAvatarReferenceOptions = {}
@@ -208,21 +212,23 @@ export class StandaloneAvatarPool implements Disposable {
     }
 
     public async uploadStandaloneAvatar(file: File, holdToken?: symbol): Promise<string> {
-        const newAvatarId = await materialImageStorage.saveAvatar(file);
+        const uploadedAvatarId = await materialImageStorage.saveAvatar(file);
         if (this.disposed) {
-            releaseMaterialAvatarIfUnused(newAvatarId, { store: this.options.store });
-            return newAvatarId;
+            releaseMaterialAvatarIfUnused(uploadedAvatarId, { store: this.options.store });
+            return uploadedAvatarId;
         }
         if (holdToken) {
-            const existing = activeAvatarDraftHolds.get(holdToken);
-            if (existing) {
-                existing.add(newAvatarId);
-            } else {
-                acquireAvatarDraftHold(holdToken, newAvatarId);
-            }
+            addAvatarDraftHold(holdToken, uploadedAvatarId);
         }
-        this.ensureAvatarLoaded(newAvatarId);
-        return newAvatarId;
+        this.ensureAvatarLoaded(uploadedAvatarId);
+        return uploadedAvatarId;
+    }
+
+    public pruneAvatarPoolIfUnused(avatarId: string): void {
+        pruneMaterialAvatarPoolIfUnused(avatarId, {
+            store: this.options.store,
+            extraIds: this.options.getExtraReferencedIds?.(),
+        });
     }
 
     public releaseAvatarIfUnused(avatarId: string): void {
@@ -264,6 +270,7 @@ export interface MaterialAvatarServiceOptions {
 export class MaterialAvatarService implements Disposable {
     public readonly avatarUrlsSignal;
 
+    private disposed = false;
     private readonly pool: StandaloneAvatarPool;
 
     public constructor(private readonly options: MaterialAvatarServiceOptions) {
@@ -308,6 +315,10 @@ export class MaterialAvatarService implements Disposable {
         this.pool.ensureAvatarLoaded(avatarId);
     }
 
+    public pruneAvatarPoolIfUnused(avatarId: string): void {
+        this.pool.pruneAvatarPoolIfUnused(avatarId);
+    }
+
     public releaseAvatarIfUnused(avatarId: string): void {
         this.pool.releaseAvatarIfUnused(avatarId);
     }
@@ -322,14 +333,18 @@ export class MaterialAvatarService implements Disposable {
         const previousDraftAvatar = ctrl.draftConfig.value?.avatarId || '';
         const baselineAvatar = ctrl.baselineSnapshot.value?.avatarId || '';
 
-        const newAvatarId = await materialImageStorage.saveAvatar(file);
-        ctrl.updateDraft('avatarId', newAvatarId);
-        this.ensureAvatarLoaded(newAvatarId);
+        const uploadedAvatarId = await materialImageStorage.saveAvatar(file);
+        if (this.disposed) {
+            this.releaseAvatarIfUnused(uploadedAvatarId);
+            return uploadedAvatarId;
+        }
+        ctrl.updateDraft('avatarId', uploadedAvatarId);
+        this.ensureAvatarLoaded(uploadedAvatarId);
 
         if (previousDraftAvatar && previousDraftAvatar !== baselineAvatar) {
             this.releaseAvatarIfUnused(previousDraftAvatar);
         }
-        return newAvatarId;
+        return uploadedAvatarId;
     }
 
     public removeDraftAvatar(kind: 'character' | 'outfit'): void {
@@ -345,6 +360,8 @@ export class MaterialAvatarService implements Disposable {
     }
 
     public dispose(): void {
+        if (this.disposed) return;
+        this.disposed = true;
         this.pool.dispose();
     }
 }

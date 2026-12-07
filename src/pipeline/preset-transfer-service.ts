@@ -223,8 +223,23 @@ export class PresetTransferService {
             }
 
             const committed = await options.commitItem(candidate, finalName);
-            lastImportedId = committed?.id ?? lastImportedId;
-            lastImportedName = committed?.name ?? finalName;
+            if (isDisposed()) {
+                return {
+                    aborted: true,
+                    importedCount,
+                    failedCount,
+                    firstError,
+                    lastImportedId,
+                    lastImportedName,
+                    summaryMessage: '',
+                    toastLevel: 'warning',
+                };
+            }
+            if (!committed) {
+                continue;
+            }
+            lastImportedId = committed.id ?? lastImportedId;
+            lastImportedName = committed.name ?? finalName;
             importedCount += 1;
         }
 

@@ -823,5 +823,206 @@ export class PromptPipeline {
     }
 }
 
+/** 计算楼层生图指令正文（trim 后）的 FNV-1a 指纹，用于正文局部编辑后的按内容哈希对齐 */
+export function computeDrawingCommandHash(promptText: string): string {
+    const normalized = (promptText || '').trim();
+    let hash = 2166136261;
+    for (let i = 0; i < normalized.length; i++) {
+        hash ^= normalized.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return `${normalized.length}:${(hash >>> 0).toString(16)}`;
+}
+
+export interface AlignedSlotItem<T> {
+    readonly newIndex: number;
+    readonly oldIndex: number;
+    readonly item: T;
+}
+
+export interface SlotHashAlignmentResult<T> {
+    readonly keptOrRelocated: ReadonlyArray<AlignedSlotItem<T>>;
+    readonly discarded: ReadonlyArray<{ readonly oldIndex: number; readonly item: T }>;
+    readonly relocatedCount: number;
+}
+
+interface AlignmentScore {
+    readonly matchedCount: number;
+    readonly exactAnchorCount: number;
+    readonly totalDisplacement: number;
+}
+
+function isBetterAlignmentScore(candidate: AlignmentScore, baseline: AlignmentScore): boolean {
+    if (candidate.matchedCount !== baseline.matchedCount) {
+        return candidate.matchedCount > baseline.matchedCount;
+    }
+    if (candidate.exactAnchorCount !== baseline.exactAnchorCount) {
+        return candidate.exactAnchorCount > baseline.exactAnchorCount;
+    }
+    return candidate.totalDisplacement < baseline.totalDisplacement;
+}
+
+/**
+ * 对同一 `commandHash` 的升序旧下标列表与目标下标列表求解保序最优对齐：
+ * 按 `(matchedCount 降序, exactAnchorCount 降序, totalDisplacement 升序)` 三级比较，保持相同哈希条目原有先后顺序。
+ */
+function matchMonotonicIndices(
+    oldIndices: ReadonlyArray<number>,
+    targetIndices: ReadonlyArray<number>
+): Map<number, number> {
+    const m = oldIndices.length;
+    const k = targetIndices.length;
+    const matched = new Map<number, number>();
+    if (m === 0 || k === 0) {
+        return matched;
+    }
+
+    const dp: AlignmentScore[][] = Array.from({ length: m + 1 }, () =>
+        Array.from({ length: k + 1 }, () => ({
+            matchedCount: 0,
+            exactAnchorCount: 0,
+            totalDisplacement: 0,
+        }))
+    );
+    const choice: Array<Array<'pair' | 'skipOld' | 'skipNew'>> = Array.from(
+        { length: m + 1 },
+        () => Array<'pair' | 'skipOld' | 'skipNew'>(k + 1).fill('skipOld')
+    );
+
+    for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= k; j++) {
+            const skipOldScore = dp[i - 1][j];
+            const skipNewScore = dp[i][j - 1];
+            let bestScore = skipOldScore;
+            let bestChoice: 'pair' | 'skipOld' | 'skipNew' = 'skipOld';
+
+            if (isBetterAlignmentScore(skipNewScore, bestScore)) {
+                bestScore = skipNewScore;
+                bestChoice = 'skipNew';
+            }
+
+            const oldIdx = oldIndices[i - 1];
+            const targetIdx = targetIndices[j - 1];
+            const prevScore = dp[i - 1][j - 1];
+            const pairScore: AlignmentScore = {
+                matchedCount: prevScore.matchedCount + 1,
+                exactAnchorCount: prevScore.exactAnchorCount + (oldIdx === targetIdx ? 1 : 0),
+                totalDisplacement: prevScore.totalDisplacement + Math.abs(oldIdx - targetIdx),
+            };
+            if (isBetterAlignmentScore(pairScore, bestScore)) {
+                bestScore = pairScore;
+                bestChoice = 'pair';
+            }
+
+            dp[i][j] = bestScore;
+            choice[i][j] = bestChoice;
+        }
+    }
+
+    let i = m;
+    let j = k;
+    while (i > 0 && j > 0) {
+        const step = choice[i][j];
+        if (step === 'pair') {
+            matched.set(oldIndices[i - 1], targetIndices[j - 1]);
+            i -= 1;
+            j -= 1;
+        } else if (step === 'skipNew') {
+            j -= 1;
+        } else {
+            i -= 1;
+        }
+    }
+    return matched;
+}
+
+/**
+ * 按指令哈希与列表顺序重映射插槽列表：
+ * 1. 带 `commandHash` 的条目按哈希分组求解保序匹配，优先占用目标下标；
+ * 2. 无 `commandHash` 的存量条目在其原下标未被占用且未越界时保留，其余归入 `discarded`。
+ */
+export function alignEntriesByCommandHash<T>(
+    items: ReadonlyArray<{
+        readonly oldIndex: number;
+        readonly commandHash?: string;
+        readonly item: T;
+    }>,
+    targetCommandHashes: ReadonlyArray<string>
+): SlotHashAlignmentResult<T> {
+    const sorted = [...items].sort((a, b) => a.oldIndex - b.oldIndex);
+    const claimedTarget = new Set<number>();
+    const keptOrRelocated: AlignedSlotItem<T>[] = [];
+    const discarded: Array<{ readonly oldIndex: number; readonly item: T }> = [];
+    const hashedGroups = new Map<string, Array<{ readonly oldIndex: number; readonly item: T }>>();
+    const unhashedItems: Array<{ readonly oldIndex: number; readonly item: T }> = [];
+
+    for (const entry of sorted) {
+        if (!Number.isInteger(entry.oldIndex) || entry.oldIndex < 0) {
+            discarded.push({ oldIndex: entry.oldIndex, item: entry.item });
+            continue;
+        }
+        const cleanHash =
+            typeof entry.commandHash === 'string' && entry.commandHash.trim()
+                ? entry.commandHash.trim()
+                : undefined;
+        if (cleanHash) {
+            const list = hashedGroups.get(cleanHash) ?? [];
+            list.push({ oldIndex: entry.oldIndex, item: entry.item });
+            hashedGroups.set(cleanHash, list);
+        } else {
+            unhashedItems.push({ oldIndex: entry.oldIndex, item: entry.item });
+        }
+    }
+
+    const targetIndicesByHash = new Map<string, number[]>();
+    for (let i = 0; i < targetCommandHashes.length; i++) {
+        const hash = targetCommandHashes[i];
+        if (!hash) continue;
+        const bucket = targetIndicesByHash.get(hash) ?? [];
+        bucket.push(i);
+        targetIndicesByHash.set(hash, bucket);
+    }
+
+    let relocatedCount = 0;
+    for (const [hash, groupEntries] of hashedGroups.entries()) {
+        const matchedMap = matchMonotonicIndices(
+            groupEntries.map((e) => e.oldIndex),
+            targetIndicesByHash.get(hash) ?? []
+        );
+        for (const entry of groupEntries) {
+            const matchedTarget = matchedMap.get(entry.oldIndex);
+            if (matchedTarget !== undefined) {
+                claimedTarget.add(matchedTarget);
+                keptOrRelocated.push({
+                    newIndex: matchedTarget,
+                    oldIndex: entry.oldIndex,
+                    item: entry.item,
+                });
+                if (matchedTarget !== entry.oldIndex) {
+                    relocatedCount += 1;
+                }
+            } else {
+                discarded.push({ oldIndex: entry.oldIndex, item: entry.item });
+            }
+        }
+    }
+
+    for (const entry of unhashedItems) {
+        if (entry.oldIndex < targetCommandHashes.length && !claimedTarget.has(entry.oldIndex)) {
+            claimedTarget.add(entry.oldIndex);
+            keptOrRelocated.push({
+                newIndex: entry.oldIndex,
+                oldIndex: entry.oldIndex,
+                item: entry.item,
+            });
+        } else {
+            discarded.push({ oldIndex: entry.oldIndex, item: entry.item });
+        }
+    }
+
+    keptOrRelocated.sort((a, b) => a.newIndex - b.newIndex);
+    return { keptOrRelocated, discarded, relocatedCount };
+}
+
 /** 全局默认提示词预处理器实例 */
 export const promptPipeline = new PromptPipeline();

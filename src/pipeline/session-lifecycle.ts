@@ -7,13 +7,17 @@
  * 3. 会话切换：默认取消旧会话未决任务（`cancelOnChatChange = true`）；关闭该选项后允许后台平稳生成并仅存入本地图库，不向已离开的会话楼层回写。
  */
 
-import type { SlotMountTarget, DrawingSlotEntry, ChatMessage, Disposable } from '@types';
+import type { SlotMountTarget, DrawingSlotEntry, ChatMessage, MessageDrawingMap, Disposable } from '@types';
 import { urlPool, type UrlPool } from '../store/url-pool';
 import { settingsStore, type SettingsStore } from '../store/settings-store';
 import { logger } from '../util/logger';
 import { getHostContext } from '../host';
 import { serverStorageService } from './server-storage-service';
-import { promptPipeline } from './prompt-pipeline';
+import {
+    alignEntriesByCommandHash,
+    computeDrawingCommandHash,
+    promptPipeline,
+} from './prompt-pipeline';
 
 /** 宿主上下文轻量抽象 */
 export interface HostContextLike {
@@ -430,11 +434,25 @@ export class SessionLifecycleManager implements Disposable {
         }
 
         const latestText = resolveMessageText(latestMessage);
+        let matchedLatestCommand:
+            | ReturnType<typeof promptPipeline.extractCommands>[number]
+            | undefined;
         if (typeof latestText === 'string') {
             const latestCommands = promptPipeline.extractCommands(latestText);
+            matchedLatestCommand = latestCommands[target.instructionIndex];
             if (latestCommands.length === 0 || target.instructionIndex >= latestCommands.length) {
                 logger.warn(
                     `写入消息楼层跳过：转存等待期间目标消息指令结构已变更 (#${target.messageId})，图像仍保留于图库`
+                );
+                return false;
+            }
+            if (
+                baseEntry.commandHash &&
+                matchedLatestCommand &&
+                computeDrawingCommandHash(matchedLatestCommand.promptText) !== baseEntry.commandHash
+            ) {
+                logger.warn(
+                    `写入消息楼层跳过：转存等待期间目标插槽指令正文已变更 (#${target.messageId}, 序号 ${target.instructionIndex})，图像仍保留于图库`
                 );
                 return false;
             }
@@ -455,10 +473,16 @@ export class SessionLifecycleManager implements Disposable {
         }
 
         const finalImageUrl = syncResult.imageUrl || candidateEntry.imageUrl;
+        const resolvedCommandHash =
+            baseEntry.commandHash ??
+            (matchedLatestCommand
+                ? computeDrawingCommandHash(matchedLatestCommand.promptText)
+                : existingSlot?.commandHash);
 
         const entry: DrawingSlotEntry = {
             ...candidateEntry,
             ...(finalImageUrl ? { imageUrl: finalImageUrl } : {}),
+            ...(resolvedCommandHash ? { commandHash: resolvedCommandHash } : {}),
         };
 
         // 1. 回写图片数据至消息对象及其分支快照
@@ -550,6 +574,7 @@ export class SessionLifecycleManager implements Disposable {
             imageId: historyImageId,
             ...(options?.imageUrl ? { imageUrl: options.imageUrl } : {}),
             ...(normalizedHistory && normalizedHistory.length > 0 ? { history: normalizedHistory } : {}),
+            ...(existingSlot.commandHash ? { commandHash: existingSlot.commandHash } : {}),
         };
 
         this.writeSlotToMessage(message, swipeId, target.instructionIndex, nextEntry);
@@ -599,6 +624,7 @@ export class SessionLifecycleManager implements Disposable {
             imageId: existingSlot.imageId,
             ...(existingSlot.imageUrl ? { imageUrl: existingSlot.imageUrl } : {}),
             ...(filtered.length > 0 ? { history: filtered } : {}),
+            ...(existingSlot.commandHash ? { commandHash: existingSlot.commandHash } : {}),
         };
         this.writeSlotToMessage(message, swipeId, target.instructionIndex, nextEntry);
 
@@ -637,6 +663,7 @@ export class SessionLifecycleManager implements Disposable {
                     imageId: entry.imageId,
                     ...(entry.imageUrl ? { imageUrl: entry.imageUrl } : {}),
                     ...(nextHistory.length > 0 ? { history: nextHistory } : {}),
+                    ...(entry.commandHash ? { commandHash: entry.commandHash } : {}),
                 };
                 drawings[Number(idxKey)] = nextEntry;
                 changed = true;
@@ -657,6 +684,100 @@ export class SessionLifecycleManager implements Disposable {
             void context.saveChat();
         }
         return changed;
+    }
+
+    private persistReconciledDrawings(
+        message: ChatMessage,
+        swipeId: number,
+        nextDrawings: Readonly<MessageDrawingMap>,
+        entriesCount: number
+    ): void {
+        const applyTarget = (extraHolder: { extra?: ChatMessage['extra'] } | undefined) => {
+            if (!extraHolder) return;
+            if (entriesCount === 0) {
+                if (extraHolder.extra?.drawings) {
+                    delete extraHolder.extra.drawings;
+                }
+                return;
+            }
+            extraHolder.extra = extraHolder.extra ?? {};
+            extraHolder.extra.drawings = { ...nextDrawings };
+        };
+
+        const hasSwipeInfo = Array.isArray(message.swipe_info);
+        const activeSwipeId = message.swipe_id ?? 0;
+        if (!hasSwipeInfo || message.swipe_id === undefined || activeSwipeId === swipeId) {
+            applyTarget(message);
+        }
+        if (hasSwipeInfo && message.swipe_info[swipeId]) {
+            applyTarget(message.swipe_info[swipeId]);
+        }
+    }
+
+    /**
+     * 按指令哈希序列重映射指定楼层分支的已持久化插槽，并在映射变更时写回并持久化会话。
+     */
+    public reconcileSwipeSlotDrawings(
+        messageId: number,
+        swipeId: number,
+        targetCommandHashes: ReadonlyArray<string>
+    ): { readonly changed: boolean; readonly removedCount: number; readonly relocatedCount: number } {
+        const context = this._getContext();
+        if (!context || !Array.isArray(context.chat)) {
+            return { changed: false, removedCount: 0, relocatedCount: 0 };
+        }
+        const message = context.chat[messageId];
+        if (!message) {
+            return { changed: false, removedCount: 0, relocatedCount: 0 };
+        }
+
+        const existingDrawings = this.getSwipeDrawings(messageId, swipeId);
+        if (!existingDrawings || Object.keys(existingDrawings).length === 0) {
+            return { changed: false, removedCount: 0, relocatedCount: 0 };
+        }
+
+        const indexedItems: Array<{
+            readonly oldIndex: number;
+            readonly commandHash?: string;
+            readonly item: DrawingSlotEntry;
+        }> = [];
+        for (const [idxKey, entry] of Object.entries(existingDrawings)) {
+            const parsedIdx = Number(idxKey);
+            if (!Number.isInteger(parsedIdx) || parsedIdx < 0 || !entry || !entry.imageId) {
+                continue;
+            }
+            indexedItems.push({
+                oldIndex: parsedIdx,
+                commandHash: entry.commandHash,
+                item: entry,
+            });
+        }
+
+        const alignment = alignEntriesByCommandHash(indexedItems, targetCommandHashes);
+        const nextDrawings: MessageDrawingMap = {};
+        for (const mapped of alignment.keptOrRelocated) {
+            nextDrawings[mapped.newIndex] = mapped.item;
+        }
+
+        const oldKeys = Object.keys(existingDrawings);
+        const reconciledKeys = Object.keys(nextDrawings);
+        const hasDiff =
+            oldKeys.length !== reconciledKeys.length ||
+            reconciledKeys.some((k) => existingDrawings[Number(k)] !== nextDrawings[Number(k)]);
+        if (!hasDiff) {
+            return { changed: false, removedCount: 0, relocatedCount: 0 };
+        }
+
+        this.persistReconciledDrawings(message, swipeId, nextDrawings, reconciledKeys.length);
+
+        if (typeof context.saveChat === 'function') {
+            void context.saveChat();
+        }
+        return {
+            changed: true,
+            removedCount: alignment.discarded.length,
+            relocatedCount: alignment.relocatedCount,
+        };
     }
 
     /**

@@ -14,7 +14,7 @@ import { materialImageStorage } from '../../store/material-image-storage';
 import { promptInjector } from '../../pipeline/prompt-injector';
 import { eventBus } from '../../util/event-bus';
 import { isPlainObject } from '../../util/object-safety';
-import { cleanupUnusedMaterialAvatars } from './material-avatar-service';
+import { pruneMaterialAvatarPools } from './material-avatar-service';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { Toast } from '../feedback/toast';
@@ -514,7 +514,7 @@ export class PresetsManagerState implements Disposable {
         const ok = settingsStore.deletePreset(entry.category, entry.id, entry.provider);
         if (ok) {
             if (candidateAvatarIds.length > 0) {
-                cleanupUnusedMaterialAvatars(candidateAvatarIds);
+                pruneMaterialAvatarPools(candidateAvatarIds);
             }
             this.afterPresetsMutated(new Set([entry.category]));
             Toast.show(`已删除预设: ${entry.name}`, { level: 'info' });
@@ -566,7 +566,7 @@ export class PresetsManagerState implements Disposable {
         }
         this.selectedKeys.value = new Set();
         if (candidateAvatarIds.length > 0) {
-            cleanupUnusedMaterialAvatars(candidateAvatarIds);
+            pruneMaterialAvatarPools(candidateAvatarIds);
         }
         this.afterPresetsMutated(touchedCategories);
         if (deletedCount > 0) {

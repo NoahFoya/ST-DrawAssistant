@@ -5,7 +5,7 @@
  * 不包含任何 DOM 操作与 UI 导入，负责协调楼层装饰的阶段 A 逻辑：
  * 1. 自动生图一次性票据管理、宿主生成状态纪元与稳定性等待信号；
  * 2. 楼层指令与档案提取规划（汇总目标坐标、本地存储记录与在途任务状态）；
- * 3. 分支滑动重 roll 取消、消息编辑结构变动清理与删除后任务对齐；
+ * 3. 分支滑动重 roll 取消、消息编辑后插槽级指令指纹重对齐与删除后任务坐标迁移；
  * 4. 当前激活预设资产预校验与生图任务入队/取消调度。
  */
 
@@ -25,7 +25,7 @@ import { logger } from '../util/logger';
 import { extractArchivesFromText, type ExtractedArchiveItem } from './archive-extractor';
 import { generationOrchestrator, type SubmitTaskOptions } from './generation-orchestrator';
 import { resolveActiveMaterialExtractionConfig } from './material-definitions';
-import { promptPipeline } from './prompt-pipeline';
+import { computeDrawingCommandHash, promptPipeline } from './prompt-pipeline';
 import { sessionLifecycle } from './session-lifecycle';
 
 export type ExtractedFloorCommand = ReturnType<typeof promptPipeline.extractCommands>[number];
@@ -132,9 +132,19 @@ export interface FloorDecorationPlan {
     readonly hideButtonOnDone: boolean;
 }
 
-/** 构造按会话、楼层与分支唯一标识的键 */
-function buildFloorSwipeScopeKey(chatId: string, messageId: number, swipeId: number): string {
-    return `${chatId}:${messageId}:${swipeId}`;
+function resolveHostMessageTextForSwipe(
+    message: Readonly<ChatMessage> | undefined,
+    swipeId?: number
+): string | undefined {
+    if (!message) return undefined;
+    const effectiveSwipeId = swipeId ?? message.swipe_id ?? 0;
+    if (
+        Array.isArray(message.swipes) &&
+        typeof message.swipes[effectiveSwipeId] === 'string'
+    ) {
+        return message.swipes[effectiveSwipeId];
+    }
+    return typeof message.mes === 'string' ? message.mes : undefined;
 }
 
 export class FloorCoordinator {
@@ -143,17 +153,15 @@ export class FloorCoordinator {
     private activeGenerationEpoch = 0;
     private readonly generationEndCallbacks = new Set<() => void>();
     private readonly activeAutoGenControllers = new Set<AbortController>();
-    private readonly recordedCommandCounts = new Map<string, number>();
     private pendingAutoGenReply: FloorAutoGenTarget | null = null;
     private pendingAutoGenTarget: FloorAutoGenTarget | null = null;
 
-    /** 重置生命周期纪元并清理全部待处理自动生图票据、指令计数记录与等待队列 */
+    /** 重置生命周期纪元并清理全部待处理自动生图票据与等待队列 */
     public resetLifecycle(): void {
         this.lifecycleGeneration += 1;
         this.isHostGeneratingFlag = false;
         this.pendingAutoGenReply = null;
         this.pendingAutoGenTarget = null;
-        this.recordedCommandCounts.clear();
         this.abortActiveAutoGenWaits();
         this.generationEndCallbacks.clear();
     }
@@ -447,10 +455,6 @@ export class FloorCoordinator {
         const { startTag: promptStartTag } = resolvePromptTagPair(settings);
         const archives = this.extractPlanArchives(rawMes, extractionCfg, promptStartTag);
         const commands = promptPipeline.extractCommands(rawMes);
-        this.recordedCommandCounts.set(
-            buildFloorSwipeScopeKey(snapshot.chatId, messageId, snapshot.swipeId),
-            commands.length
-        );
         const hideButtonOnDone = settings.ui?.floorButton?.hideOnDone ?? false;
 
         const slotPlans: FloorSlotDecorationPlan[] = commands.map((cmd) => {
@@ -490,8 +494,13 @@ export class FloorCoordinator {
     }
 
     /** 提取指定楼层特定指令的原始生图提示词 */
-    public extractSlotRawPrompt(messageId: number, instructionIndex: number): string {
-        const mes = getHostContext()?.chat?.[messageId]?.mes;
+    public extractSlotRawPrompt(
+        messageId: number,
+        instructionIndex: number,
+        swipeId?: number
+    ): string {
+        const msg = getHostContext()?.chat?.[messageId];
+        const mes = resolveHostMessageTextForSwipe(msg, swipeId);
         if (typeof mes !== 'string') {
             return '';
         }
@@ -569,27 +578,12 @@ export class FloorCoordinator {
         return { cancelledCount };
     }
 
-    /** 处理宿主删除特定候选分支时的在途队列与指令计数记录清理 */
+    /** 处理宿主删除特定候选分支时的在途队列清理 */
     public handleSwipeDeleted(messageId: number, deletedSwipeId?: number): void {
         if (deletedSwipeId === undefined) {
             return;
         }
         const chatId = getHostContext()?.chatId || 'default_chat';
-        const prefix = `${chatId}:${messageId}:`;
-        const updates: Array<[string, number]> = [];
-        for (const [key, count] of this.recordedCommandCounts.entries()) {
-            if (!key.startsWith(prefix)) continue;
-            const sw = Number(key.slice(prefix.length));
-            if (sw >= deletedSwipeId) {
-                this.recordedCommandCounts.delete(key);
-                if (sw > deletedSwipeId) {
-                    updates.push([buildFloorSwipeScopeKey(chatId, messageId, sw - 1), count]);
-                }
-            }
-        }
-        for (const [newKey, count] of updates) {
-            this.recordedCommandCounts.set(newKey, count);
-        }
         generationOrchestrator.handleSwipeDeleted(chatId, messageId, deletedSwipeId);
     }
 
@@ -653,7 +647,9 @@ export class FloorCoordinator {
         };
     }
 
-    /** 评估消息正文编辑是否改变了指令结构，若变更则自动取消在途任务并清理旧记录 */
+    /**
+     * 消息编辑后执行插槽级指令指纹重对齐：保留未改动与仅发生移位的插槽图片与任务，仅裁剪/取消已删除或指令已变的插槽。
+     */
     public evaluateAndHandleMessageEdit(messageId: number): { isStructureChanged: boolean } {
         const hostContext = getHostContext();
         const message = hostContext?.chat?.[messageId];
@@ -661,22 +657,27 @@ export class FloorCoordinator {
         if (message && typeof message.mes === 'string') {
             const chatId = hostContext?.chatId || 'default_chat';
             const swipeId = message.swipe_id ?? 0;
-            const scopeKey = buildFloorSwipeScopeKey(chatId, messageId, swipeId);
             const newCommands = promptPipeline.extractCommands(message.mes);
-            const oldCount = this.recordedCommandCounts.get(scopeKey) ?? 0;
-            const existingDrawings = sessionLifecycle.getSwipeDrawings(messageId, swipeId) || {};
-            const existingCount = Object.keys(existingDrawings).length;
+            const newCommandHashes = newCommands.map((cmd) =>
+                computeDrawingCommandHash(cmd.promptText)
+            );
+
+            const taskResult = generationOrchestrator.reconcileTasksAfterCommandEdit(
+                chatId,
+                messageId,
+                swipeId,
+                newCommandHashes
+            );
+            const drawingsResult = sessionLifecycle.reconcileSwipeSlotDrawings(
+                messageId,
+                swipeId,
+                newCommandHashes
+            );
 
             isStructureChanged =
-                (oldCount > 0 && oldCount !== newCommands.length) ||
-                (existingCount > 0 && existingCount !== newCommands.length);
-
-            this.recordedCommandCounts.set(scopeKey, newCommands.length);
-
-            if (isStructureChanged) {
-                generationOrchestrator.cancelTasksBySwipe(chatId, messageId, swipeId);
-                sessionLifecycle.clearMessageSlotDrawings(messageId);
-            }
+                drawingsResult.changed ||
+                taskResult.cancelledCount > 0 ||
+                taskResult.relocatedCount > 0;
         }
         return { isStructureChanged };
     }
@@ -688,11 +689,6 @@ export class FloorCoordinator {
     }): void {
         const liveCtx = getHostContext();
         const chatId = liveCtx?.chatId || 'default_chat';
-        for (const key of this.recordedCommandCounts.keys()) {
-            if (key.startsWith(`${chatId}:`)) {
-                this.recordedCommandCounts.delete(key);
-            }
-        }
         if (Array.isArray(liveCtx?.chat)) {
             generationOrchestrator.reconcileTasksAfterMessageDelete(
                 chatId,
@@ -725,9 +721,19 @@ export class FloorCoordinator {
             mergedParams.negativePrompt = options.negativePrompt;
         }
 
+        const slotRawCommandPrompt = this.extractSlotRawPrompt(
+            options.target.messageId,
+            options.target.instructionIndex,
+            options.target.swipeId
+        );
+        const slotCommandHash = slotRawCommandPrompt
+            ? computeDrawingCommandHash(slotRawCommandPrompt)
+            : undefined;
+
         const submitOptions: SubmitTaskOptions = {
             destination: 'floor',
             rawPrompt: options.rawPrompt,
+            ...(slotCommandHash ? { slotCommandHash } : {}),
             sourceImageId: options.sourceImageId,
             sourceImage: rawSourceImage as Blob | string | undefined,
             maskImage: rawMaskImage as Blob | string | undefined,

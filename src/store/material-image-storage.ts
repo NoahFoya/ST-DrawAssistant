@@ -152,6 +152,70 @@ export class MaterialImageStorage {
 /** 全局素材图片存储单例 */
 export const materialImageStorage = new MaterialImageStorage();
 
+const activeAvatarDraftHolds = new Map<symbol, Set<string>>();
+
+/** 为当前正在编辑的弹窗或临时草稿登记参考图持有集合，避免并发操作误删未保存头像 */
+export function acquireAvatarDraftHolds(holdToken: symbol, avatarIds: Iterable<string>): void {
+    const cleanSet = new Set<string>();
+    for (const rawId of avatarIds) {
+        const cleanId = (rawId || '').trim();
+        if (cleanId) {
+            cleanSet.add(cleanId);
+        }
+    }
+    if (cleanSet.size === 0) {
+        activeAvatarDraftHolds.delete(holdToken);
+    } else {
+        activeAvatarDraftHolds.set(holdToken, cleanSet);
+    }
+}
+
+/** 为单条编辑草稿登记单个参考图持有 */
+export function acquireAvatarDraftHold(holdToken: symbol, avatarId: string): void {
+    const cleanId = (avatarId || '').trim();
+    if (!cleanId) {
+        activeAvatarDraftHolds.delete(holdToken);
+        return;
+    }
+    acquireAvatarDraftHolds(holdToken, [cleanId]);
+}
+
+/** 向已有草稿持有集合增量追加参考图持有 */
+export function addAvatarDraftHold(holdToken: symbol, avatarId: string): void {
+    const cleanId = (avatarId || '').trim();
+    if (!cleanId) {
+        return;
+    }
+    const existing = activeAvatarDraftHolds.get(holdToken);
+    if (existing) {
+        existing.add(cleanId);
+    } else {
+        acquireAvatarDraftHolds(holdToken, [cleanId]);
+    }
+}
+
+/** 释放指定弹窗/草稿登记的全部参考图持有 */
+export function releaseAvatarDraftHold(holdToken: symbol): void {
+    activeAvatarDraftHolds.delete(holdToken);
+}
+
+/** 检查指定 avatarId 是否仍被除 ignoredHoldToken 外的草稿持有 */
+export function isAvatarHeldByDraft(avatarId: string, ignoredHoldToken?: symbol): boolean {
+    const cleanId = (avatarId || '').trim();
+    if (!cleanId) {
+        return false;
+    }
+    for (const [token, heldIds] of activeAvatarDraftHolds.entries()) {
+        if (ignoredHoldToken && token === ignoredHoldToken) {
+            continue;
+        }
+        if (heldIds.has(cleanId)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** 若档案数据中包含有效 `avatarId`，读取并内嵌 `_embeddedAvatarDataUrl` 供单文件或合集导出携带 */
 export async function attachEmbeddedAvatarToData<T extends Record<string, unknown>>(
     data: T

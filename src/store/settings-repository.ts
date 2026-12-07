@@ -27,6 +27,8 @@ import { eventBus } from '../util/event-bus';
 import { logger } from '../util/logger';
 import { createEmptyPresetSettings } from './static-preset-loader';
 import {
+    LOCAL_AI_SECRETS_KEY,
+    LOCAL_SECRETS_KEY,
     persistAiAssistantSecretsToStorage,
     persistProviderSecretsToStorage,
     restoreAiAssistantSecretsFromStorage,
@@ -91,6 +93,33 @@ const SERVICE_PROFILE_ALLOWED_FIELDS: ReadonlySet<string> = new Set([
     'assetCache',
 ]);
 
+const UI_EXTRA_ALLOWED_FIELDS: ReadonlySet<string> = new Set(['friendLinks']);
+
+const AI_PROMPT_PRESET_ALLOWED_FIELDS: ReadonlySet<string> = new Set([
+    'id',
+    'name',
+    'taskId',
+    'builtin',
+    'description',
+    'sampling',
+    'entries',
+]);
+
+const AI_PROMPT_SAMPLING_ALLOWED_FIELDS: ReadonlySet<string> = new Set([
+    'temperature',
+    'maxTokens',
+    'reasoningEffort',
+]);
+
+const AI_PROMPT_ENTRY_ALLOWED_FIELDS: ReadonlySet<string> = new Set([
+    'id',
+    'name',
+    'role',
+    'enabled',
+    'marker',
+    'content',
+]);
+
 function pruneDisallowedObjectKeys(
     target: Record<string, unknown>,
     allowedKeys: ReadonlySet<string>
@@ -105,8 +134,89 @@ function pruneDisallowedObjectKeys(
     return pruned;
 }
 
+function pruneAiAssistantFields(
+    aiObj: Record<string, unknown>,
+    baseAi: Readonly<Record<string, unknown>>
+): boolean {
+    let pruned = pruneDisallowedObjectKeys(aiObj, new Set(Object.keys(baseAi)));
+
+    if (isPlainObject(aiObj.channels)) {
+        const baseChannels = isPlainObject(baseAi.channels) ? baseAi.channels : {};
+        if (pruneDisallowedObjectKeys(aiObj.channels, new Set(Object.keys(baseChannels)))) {
+            pruned = true;
+        }
+        for (const [chKey, baseChVal] of Object.entries(baseChannels)) {
+            const chObj = aiObj.channels[chKey];
+            if (
+                isPlainObject(baseChVal) &&
+                isPlainObject(chObj) &&
+                pruneDisallowedObjectKeys(chObj, new Set(Object.keys(baseChVal)))
+            ) {
+                pruned = true;
+            }
+        }
+    }
+
+    if (isPlainObject(aiObj.tracking) && isPlainObject(baseAi.tracking)) {
+        if (
+            pruneDisallowedObjectKeys(
+                aiObj.tracking,
+                new Set(Object.keys(baseAi.tracking))
+            )
+        ) {
+            pruned = true;
+        }
+    }
+
+    if (isPlainObject(aiObj.activePromptPresetIds)) {
+        const activeMap = aiObj.activePromptPresetIds;
+        for (const taskKey of Object.keys(activeMap)) {
+            if (FORBIDDEN_MERGE_KEYS.has(taskKey) || typeof activeMap[taskKey] !== 'string') {
+                delete activeMap[taskKey];
+                pruned = true;
+            }
+        }
+    }
+
+    if (isPlainObject(aiObj.promptPresets)) {
+        const presetsMap = aiObj.promptPresets;
+        for (const presetId of Object.keys(presetsMap)) {
+            const presetObj = presetsMap[presetId];
+            if (FORBIDDEN_MERGE_KEYS.has(presetId) || !isPlainObject(presetObj)) {
+                delete presetsMap[presetId];
+                pruned = true;
+                continue;
+            }
+            if (pruneDisallowedObjectKeys(presetObj, AI_PROMPT_PRESET_ALLOWED_FIELDS)) {
+                pruned = true;
+            }
+            if (
+                isPlainObject(presetObj.sampling) &&
+                pruneDisallowedObjectKeys(
+                    presetObj.sampling,
+                    AI_PROMPT_SAMPLING_ALLOWED_FIELDS
+                )
+            ) {
+                pruned = true;
+            }
+            if (Array.isArray(presetObj.entries)) {
+                for (const entry of presetObj.entries) {
+                    if (
+                        isPlainObject(entry) &&
+                        pruneDisallowedObjectKeys(entry, AI_PROMPT_ENTRY_ALLOWED_FIELDS)
+                    ) {
+                        pruned = true;
+                    }
+                }
+            }
+        }
+    }
+
+    return pruned;
+}
+
 /**
- * 基于当前活跃 Schema 清理历史遗留或已废弃字段（顶层、`presets`、`materialConfig`、`promptInjection`、`providers` 与 `ui`）。
+ * 基于当前活跃 Schema 清理历史遗留或已废弃字段（顶层、`presets`、`materialConfig`、`promptInjection`、`providers`、`ui` 与 `aiAssistant`）。
  * 返回是否存在被清理的字段，用于判断是否需要回写宿主清理持久化残留。
  */
 export function pruneObsoleteSettingsFields(
@@ -175,7 +285,7 @@ export function pruneObsoleteSettingsFields(
 
     if (isPlainObject(record.ui)) {
         const baseUi = baseDefaults.ui as unknown as Record<string, unknown>;
-        const allowedUiKeys = new Set([...Object.keys(baseUi), 'friendLinks']);
+        const allowedUiKeys = new Set([...Object.keys(baseUi), ...UI_EXTRA_ALLOWED_FIELDS]);
         if (pruneDisallowedObjectKeys(record.ui, allowedUiKeys)) {
             pruned = true;
         }
@@ -196,6 +306,16 @@ export function pruneObsoleteSettingsFields(
         ) {
             pruned = true;
         }
+    }
+
+    if (
+        isPlainObject(record.aiAssistant) &&
+        pruneAiAssistantFields(
+            record.aiAssistant,
+            baseDefaults.aiAssistant as unknown as Record<string, unknown>
+        )
+    ) {
+        pruned = true;
     }
 
     return pruned;
@@ -269,17 +389,36 @@ export interface SettingsSignals {
     readonly aiAssistant: ReadonlySignal<AiAssistantSettings>;
 }
 
+/** 控制同步写回本地 SecretVault 的作用域（`false` 不同步、`true` 全量同步，或按提供方/通道细粒度同步） */
+export type SecretSyncScope =
+    | boolean
+    | {
+          readonly providers?: boolean | readonly ProviderType[];
+          readonly aiAssistant?: boolean | readonly ('text' | 'vision')[];
+      };
+
+function hasSecretSyncTarget(scope: SecretSyncScope): boolean {
+    if (typeof scope === 'boolean') {
+        return scope;
+    }
+    const hasProviderTarget =
+        scope.providers === true || (Array.isArray(scope.providers) && scope.providers.length > 0);
+    const hasAiTarget =
+        scope.aiAssistant === true ||
+        (Array.isArray(scope.aiAssistant) && scope.aiAssistant.length > 0);
+    return hasProviderTarget || hasAiTarget;
+}
+
 export interface SettingsRepositoryOptions {
     readonly initialData?: Partial<DrawAssistantSettings>;
-    readonly onSaveToHost?: (syncSecrets: boolean) => void;
+    readonly onSaveToHost?: (syncSecrets: SecretSyncScope) => void;
 }
 
 export class SettingsRepository {
     public static readonly EXTENSION_NAME = 'ST-DrawAssistant';
 
     private _settings: DrawAssistantSettings;
-    private _hasInitializedFromHost = false;
-    private readonly onSaveToHost?: (syncSecrets: boolean) => void;
+    private readonly onSaveToHost?: (syncSecrets: SecretSyncScope) => void;
 
     private readonly _settingsSig: Signal<DrawAssistantSettings>;
     private readonly _enabledSig: Signal<boolean>;
@@ -335,14 +474,6 @@ export class SettingsRepository {
             materialConfig: this._materialConfigSig,
             aiAssistant: this._aiAssistantSig,
         };
-    }
-
-    public get hasInitializedFromHost(): boolean {
-        return this._hasInitializedFromHost;
-    }
-
-    public setHasInitializedFromHost(flag: boolean): void {
-        this._hasInitializedFromHost = flag;
     }
 
     /** 读取内部只读引用（仅供仓库家族协作，禁止外部直接修改） */
@@ -431,7 +562,13 @@ export class SettingsRepository {
         this.replaceRaw(next);
 
         eventBus.emit('settings:updated', { key: String(key), value, keys: [String(key)] });
-        this.saveToHost(key === 'providers' || key === 'aiAssistant');
+        const secretScope: SecretSyncScope =
+            key === 'providers'
+                ? { providers: true }
+                : key === 'aiAssistant'
+                  ? { aiAssistant: true }
+                  : false;
+        this.saveToHost(secretScope);
     }
 
     /** 批量合并更新配置 */
@@ -441,7 +578,20 @@ export class SettingsRepository {
         const allKeys = Object.keys(patch);
 
         eventBus.emit('settings:updated', { keys: allKeys, patch });
-        this.saveToHost(patch.providers !== undefined || patch.aiAssistant !== undefined);
+        const touchedProviders = isPlainObject(patch.providers)
+            ? (Object.keys(patch.providers).filter((k) => !FORBIDDEN_MERGE_KEYS.has(k)) as ProviderType[])
+            : undefined;
+        const secretScope: SecretSyncScope =
+            patch.providers !== undefined || patch.aiAssistant !== undefined
+                ? {
+                      providers:
+                          touchedProviders && touchedProviders.length > 0
+                              ? touchedProviders
+                              : patch.providers !== undefined,
+                      aiAssistant: patch.aiAssistant !== undefined,
+                  }
+                : false;
+        this.saveToHost(secretScope);
     }
 
     /** 深度合并更新 UI 交互子配置项 */
@@ -502,7 +652,7 @@ export class SettingsRepository {
         this.replaceRaw(next);
 
         eventBus.emit('settings:updated', { key: `providers.${type}`, value: updated });
-        this.saveToHost(true);
+        this.saveToHost({ providers: [type] });
     }
 
     /**
@@ -531,9 +681,29 @@ export class SettingsRepository {
         restoreAiAssistantSecretsFromStorage(this._settings.aiAssistant);
     }
 
-    public persistLocalSecrets(): void {
-        persistProviderSecretsToStorage(this._settings.providers);
-        persistAiAssistantSecretsToStorage(this._settings.aiAssistant);
+    public persistLocalSecrets(scope: SecretSyncScope = true): void {
+        if (scope === false) {
+            return;
+        }
+        if (scope === true) {
+            persistProviderSecretsToStorage(this._settings.providers);
+            persistAiAssistantSecretsToStorage(this._settings.aiAssistant);
+            return;
+        }
+        if (scope.providers === true) {
+            persistProviderSecretsToStorage(this._settings.providers);
+        } else if (Array.isArray(scope.providers) && scope.providers.length > 0) {
+            persistProviderSecretsToStorage(this._settings.providers, LOCAL_SECRETS_KEY, {
+                scopeKeys: scope.providers,
+            });
+        }
+        if (scope.aiAssistant === true) {
+            persistAiAssistantSecretsToStorage(this._settings.aiAssistant);
+        } else if (Array.isArray(scope.aiAssistant) && scope.aiAssistant.length > 0) {
+            persistAiAssistantSecretsToStorage(this._settings.aiAssistant, LOCAL_AI_SECRETS_KEY, {
+                scopeKeys: scope.aiAssistant,
+            });
+        }
     }
 
     public stripSecretsFromSettings(settings: DrawAssistantSettings): DrawAssistantSettings {
@@ -555,7 +725,7 @@ export class SettingsRepository {
     }
 
     /** 将当前内存配置持久化同步至 SillyTavern 宿主 */
-    public saveToHost(syncSecrets = false): void {
+    public saveToHost(syncSecrets: SecretSyncScope = false): void {
         if (this.onSaveToHost) {
             this.onSaveToHost(syncSecrets);
             return;
@@ -563,10 +733,10 @@ export class SettingsRepository {
         this.persistToHost(syncSecrets);
     }
 
-    /** 实际执行宿主持久化与本地密钥写入 */
-    public persistToHost(syncSecrets = false): void {
-        if (syncSecrets || this._hasInitializedFromHost) {
-            this.persistLocalSecrets();
+    /** 实际执行宿主持久化与按需本地密钥写入 */
+    public persistToHost(syncSecrets: SecretSyncScope = false): void {
+        if (hasSecretSyncTarget(syncSecrets)) {
+            this.persistLocalSecrets(syncSecrets);
         }
 
         const hostContext = getHostContext();

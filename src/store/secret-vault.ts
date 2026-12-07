@@ -64,7 +64,7 @@ export function collectSecretsDeep(
     return Object.keys(result).length > 0 ? result : undefined;
 }
 
-/** 将 collectSecretsDeep 产出的敏感字段按路径递归写回目标对象，目标缺少中间节点时跳过 */
+/** 将 collectSecretsDeep 产出的敏感字段按路径递归写回目标对象，缺失纯对象中间节点时自动补建 */
 export function restoreSecretsDeep(
     target: Record<string, unknown>,
     secrets: Record<string, unknown>
@@ -72,7 +72,11 @@ export function restoreSecretsDeep(
     for (const [key, val] of Object.entries(secrets)) {
         if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
         if (isPlainObject(val)) {
-            const node = target[key];
+            let node = target[key];
+            if (node === undefined || node === null) {
+                node = {};
+                target[key] = node;
+            }
             if (isPlainObject(node)) {
                 restoreSecretsDeep(node, val);
             }
@@ -114,7 +118,11 @@ export function restoreProviderSecretsFromStorage(
             for (const [pKey, secObj] of Object.entries(secrets)) {
                 if (FORBIDDEN_MERGE_KEYS.has(pKey)) continue;
                 if (isPlainObject(secObj)) {
-                    const provider = providers[pKey];
+                    let provider = providers[pKey];
+                    if (provider === undefined || provider === null) {
+                        provider = {};
+                        providers[pKey] = provider;
+                    }
                     if (isPlainObject(provider)) {
                         restoreSecretsDeep(provider, secObj);
                     }
@@ -126,13 +134,50 @@ export function restoreProviderSecretsFromStorage(
     }
 }
 
-/** 将 providers 配置中的非空敏感凭据提取并持久化至浏览器本地隔离存储 */
+function readSecretsMapFromStorage(storageKey: string): Record<string, Record<string, unknown>> {
+    const secrets: Record<string, Record<string, unknown>> = {};
+    const raw = browserStorage.getItem(storageKey);
+    if (!raw) {
+        return secrets;
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isPlainObject(parsed)) {
+        return secrets;
+    }
+    for (const [key, val] of Object.entries(parsed)) {
+        if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
+        if (isPlainObject(val)) {
+            secrets[key] = val;
+        }
+    }
+    return secrets;
+}
+
+/** 将 providers 配置中的非空敏感凭据提取并按范围持久化至浏览器本地隔离存储 */
 export function persistProviderSecretsToStorage(
     providers: unknown,
-    storageKey = LOCAL_SECRETS_KEY
+    storageKey = LOCAL_SECRETS_KEY,
+    options?: { readonly scopeKeys?: ReadonlyArray<string> | 'all' }
 ): void {
     if (!isPlainObject(providers)) return;
     try {
+        const scopeKeys = options?.scopeKeys;
+        if (Array.isArray(scopeKeys)) {
+            if (scopeKeys.length === 0) return;
+            const secrets = readSecretsMapFromStorage(storageKey);
+            for (const pKey of scopeKeys) {
+                if (FORBIDDEN_MERGE_KEYS.has(pKey)) continue;
+                const collected = collectSecretsDeep(providers[pKey], SECRET_FIELD_PATTERN);
+                if (collected) {
+                    secrets[pKey] = collected;
+                } else {
+                    delete secrets[pKey];
+                }
+            }
+            browserStorage.setItem(storageKey, JSON.stringify(secrets));
+            return;
+        }
+
         const secrets: Record<string, Record<string, unknown>> = {};
         for (const [pKey, pCfg] of Object.entries(providers)) {
             if (FORBIDDEN_MERGE_KEYS.has(pKey)) continue;
@@ -159,12 +204,13 @@ export function restoreAiAssistantSecretsFromStorage(
 /** 将 AI 助手通道中的非空 API Key 持久化至浏览器本地隔离存储 */
 export function persistAiAssistantSecretsToStorage(
     aiAssistant: unknown,
-    storageKey = LOCAL_AI_SECRETS_KEY
+    storageKey = LOCAL_AI_SECRETS_KEY,
+    options?: { readonly scopeKeys?: ReadonlyArray<string> | 'all' }
 ): void {
     if (!isPlainObject(aiAssistant) || !isPlainObject(aiAssistant.channels)) {
         return;
     }
-    persistProviderSecretsToStorage(aiAssistant.channels, storageKey);
+    persistProviderSecretsToStorage(aiAssistant.channels, storageKey, options);
 }
 
 /** 剥离 AI 助手配置对象副本中的敏感凭据字段，保留提示词与追踪配置 */

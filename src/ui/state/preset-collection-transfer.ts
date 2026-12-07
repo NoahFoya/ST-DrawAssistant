@@ -385,7 +385,6 @@ export async function importUnifiedPresetCollectionFiles(
     callbacks.setBusy(true);
     let importedCount = 0;
     let failedCount = 0;
-    let skippedLegacyBuckets = 0;
     let firstError: string | undefined;
     const touchedCategories = new Set<PresetCategory>();
     const existingNamesCache = new Map<string, Set<string>>();
@@ -430,10 +429,6 @@ export async function importUnifiedPresetCollectionFiles(
                         if (!isPlainObject(subBundle)) {
                             failedCount += 1;
                             firstError ??= `${file.name} 包含无效合集分组`;
-                            continue;
-                        }
-                        if (subBundle.category === 'material_activations') {
-                            skippedLegacyBuckets += 1;
                             continue;
                         }
                         try {
@@ -557,19 +552,10 @@ export async function importUnifiedPresetCollectionFiles(
             callbacks.onPresetsMutated(touchedCategories);
         }
 
-        const legacyNote =
-            skippedLegacyBuckets > 0
-                ? `已跳过 ${skippedLegacyBuckets} 组已废弃的「启用设置」合集分类（现已由聊天元数据自动隔离管理）`
-                : '';
-        if (importedCount === 0 && failedCount === 0 && skippedLegacyBuckets > 0) {
-            Toast.show(legacyNote, { level: 'info' });
-            return;
-        }
         const summary = formatBatchImportSummary(importedCount, failedCount, firstError);
-        const finalMessage = legacyNote ? `${summary}；${legacyNote}` : summary;
         const toastLevel =
             importedCount === 0 ? 'error' : failedCount > 0 ? 'warning' : 'success';
-        Toast.show(finalMessage, { level: toastLevel });
+        Toast.show(summary, { level: toastLevel });
     } finally {
         callbacks.setBusy(false);
     }

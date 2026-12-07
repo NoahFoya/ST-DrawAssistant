@@ -236,6 +236,8 @@ export class MaterialsState implements Disposable {
         this.sessionController = new SessionMaterialController({
             isDisposed: () => this.disposed,
             ensureAvatarLoaded: (avatarId) => this.avatarService.ensureAvatarLoaded(avatarId),
+            pruneAvatarPoolIfUnused: (avatarId) =>
+                this.avatarService.pruneAvatarPoolIfUnused(avatarId),
             releaseAvatarIfUnused: (avatarId) =>
                 this.avatarService.releaseAvatarIfUnused(avatarId),
             syncVisibleAvatars: () => this.avatarService.syncVisibleAvatars(),
@@ -507,6 +509,7 @@ export class MaterialsState implements Disposable {
 
     public dispose(): void {
         if (this.disposed) return;
+        this.discardUnsavedChanges();
         this.disposed = true;
         this.charController.dispose();
         this.outfitController.dispose();
@@ -530,6 +533,10 @@ export class MaterialsState implements Disposable {
 
     public ensureAvatarLoaded(avatarId: string): void {
         this.avatarService.ensureAvatarLoaded(avatarId);
+    }
+
+    public pruneAvatarPool(avatarId: string): void {
+        this.avatarService.pruneAvatarPoolIfUnused(avatarId);
     }
 
     public releaseUnusedAvatar(avatarId: string): void {
@@ -693,7 +700,7 @@ export class MaterialsState implements Disposable {
             }
             const currentAvatar = ctrl.baselineSnapshot.value?.avatarId || '';
             if (oldBaselineAvatar && oldBaselineAvatar !== currentAvatar) {
-                this.avatarService.releaseAvatarIfUnused(oldBaselineAvatar);
+                this.avatarService.pruneAvatarPoolIfUnused(oldBaselineAvatar);
             }
             return true;
         }
@@ -755,7 +762,7 @@ export class MaterialsState implements Disposable {
             const ok = await ctrl.handleAction('delete', targetId);
             if (!ok) return false;
             if (deletedAvatar) {
-                this.avatarService.releaseAvatarIfUnused(deletedAvatar);
+                this.avatarService.pruneAvatarPoolIfUnused(deletedAvatar);
             }
             void promptInjector.scheduleSyncToHost();
             return true;

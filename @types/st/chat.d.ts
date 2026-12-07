@@ -22,6 +22,8 @@ export interface DrawingSlotEntry {
     readonly imageUrl?: string;
     /** 同一插槽历史生成的图像资产 ID 列表（按时间升序排列，旧版本缺省视为空） */
     readonly history?: string[];
+    /** 写入该插槽时对应原始指令正文（trim 后）的 FNV-1a 指纹，用于正文局部编辑后的插槽对齐 */
+    readonly commandHash?: string;
 }
 
 /**

@@ -13,7 +13,6 @@ import {
     sanitizeImportedObject,
     stripJsonExtension,
     validatePresetPayloadError,
-    validatePresetPayloadForCategory,
 } from '../../domain';
 import {
     normalizeCharacterData,
@@ -228,12 +227,12 @@ export async function importSingleMaterialJson(
     }
 
     const rawData = sanitizeImportedObject(parsed.data as Record<string, unknown>);
-    const validationError = validatePresetPayloadForCategory(
+    const validationErr = validatePresetPayloadError(
         kind === 'character' ? 'characters' : 'outfits',
         rawData
     );
-    if (validationError) {
-        throw new Error(validationError);
+    if (validationErr) {
+        throw new Error(validationErr.userMessage);
     }
 
     const ctrl = getControllerForKind(deps, kind);

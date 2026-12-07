@@ -414,6 +414,9 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                     committedDeferredAvatarId = await materialImageStorage.saveAvatar(
                         deferredAvatarBlob
                     );
+                    if (committedDeferredAvatarId) {
+                        candidateCleanupIdsRef.current.add(committedDeferredAvatarId);
+                    }
                 }
             }
 
@@ -444,10 +447,6 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                         : {}),
                 };
                 const category = cleanItem.kind === 'character' ? 'characters' : 'outfits';
-                const prevExistingAvatarId = (existingPreset?.data?.avatarId || '').trim();
-                if (prevExistingAvatarId) {
-                    candidateCleanupIdsRef.current.add(prevExistingAvatarId);
-                }
 
                 if (hasSessionTarget) {
                     const sessionState = store.sessionMaterials.getState();
@@ -489,6 +488,9 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                         });
                     }
                     savedCount++;
+                    if (saved.data?.avatarId) {
+                        candidateCleanupIdsRef.current.delete(saved.data.avatarId);
+                    }
                     continue;
                 }
 
@@ -503,6 +505,9 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                     existingOutfits
                 );
                 store.savePreset(category, merged);
+                if (merged.data?.avatarId) {
+                    candidateCleanupIdsRef.current.delete(merged.data.avatarId);
+                }
                 savedCount++;
             }
 

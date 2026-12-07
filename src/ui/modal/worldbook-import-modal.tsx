@@ -14,7 +14,12 @@
 import type { VNode } from 'preact';
 import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
 import type { Disposable, SelectOption } from '../types';
-import type { PromptInjectionEntry, PromptChannelPresetData, PresetItem } from '@types';
+import type {
+    PresetCategory,
+    PresetItem,
+    PromptChannelPresetData,
+    PromptInjectionEntry,
+} from '@types';
 import type { ParsedStWorldbookResult } from '../../pipeline/worldbook-converter';
 import { exportToStWorldbookJson } from '../../pipeline/worldbook-converter';
 import { splitCommaKeywordTokens } from '../../domain';
@@ -68,6 +73,8 @@ export type PromptExportFormat = 'st-worldbook' | 'plugin-preset';
 export interface PromptExportFormatModalOptions {
     /** 当前预设对象 */
     readonly preset: PresetItem<PromptChannelPresetData>;
+    /** 所属提示词注入通道分类（用于导出的单文件保留完整 category 标记） */
+    readonly category?: PresetCategory;
     /** 当前正在编辑的条目列表（优先导出最新编辑态） */
     readonly entries?: PromptInjectionEntry[];
     /** 文件名前缀 */
@@ -300,6 +307,17 @@ function WorldbookImportModalView(props: {
     );
 }
 
+const PROMPT_EXPORT_PREFIX_CATEGORY_RULES: ReadonlyArray<readonly [string, PresetCategory]> = [
+    ['story', 'prompt_story'],
+    ['character', 'prompt_character'],
+    ['vocab', 'prompt_vocab'],
+    ['material', 'prompt_material'],
+];
+
+function inferPromptExportCategory(prefix: string): PresetCategory | undefined {
+    return PROMPT_EXPORT_PREFIX_CATEGORY_RULES.find(([token]) => prefix.includes(token))?.[1];
+}
+
 function PromptExportFormatModalView(props: {
     options: PromptExportFormatModalOptions;
     onDisposeModal: () => void;
@@ -323,8 +341,10 @@ function PromptExportFormatModalView(props: {
     }, [presetName, entries, safeName, options]);
 
     const handleExportPluginPreset = useCallback(() => {
+        const exportCategory = options.category ?? inferPromptExportCategory(prefix);
         const payload: Record<string, unknown> = {
             ...options.preset,
+            ...(exportCategory ? { category: exportCategory } : {}),
             data: { entries: structuredClone(entries) },
             updatedAt: Date.now(),
         };

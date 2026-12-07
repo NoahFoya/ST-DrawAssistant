@@ -375,9 +375,11 @@ export class PromptsState implements Disposable {
         if (action === 'export') {
             const cur = controller.currentPreset.value;
             if (!cur) return false;
+            const meta = PROMPT_CHANNELS.find((c) => c.id === channelId);
             const entries = controller.draftConfig.value?.entries || cur.data?.entries || [];
             openPromptExportFormatModal({
                 preset: cur,
+                ...(meta ? { category: meta.category } : {}),
                 entries,
                 filenamePrefix: `st-draw-${channelId}-`,
                 onExported: onExportedCallback,

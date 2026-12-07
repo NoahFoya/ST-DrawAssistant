@@ -132,6 +132,7 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                             avatarUrlsSignal: state.avatarUrlsSignal,
                             onEnsureAvatarLoaded: (avatarId) => state.ensureAvatarLoaded(avatarId),
                             onUploadAvatar: (file) => state.uploadStandaloneAvatar(file),
+                            onPruneAvatarPool: (avatarId) => state.pruneAvatarPool(avatarId),
                             onReleaseUnusedAvatar: (avatarId) => state.releaseUnusedAvatar(avatarId),
                             onSave: (draftItem) => state.saveSessionMaterialItem(kind, draftItem),
                             onExportToGlobal: (draftItem, targetGlobalId) =>

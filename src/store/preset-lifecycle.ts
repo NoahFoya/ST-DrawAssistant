@@ -2,12 +2,13 @@
  * 预设生命周期与同步重置服务 (PresetLifecycle)。
  *
  * @remarks
- * 负责宿主异步初始化、官方静态预设预览与增量同步、按需目录载入/卸载、
+ * 负责宿主异步初始化、官方静态预设增量同步、按需目录载入/卸载、
  * 全局配置导入导出以及细分分类恢复出厂设置。
  */
 
 import type {
     DrawingPresetData,
+    PresetCategory,
     PresetItem,
     PresetSettings,
     PromptPresetData,
@@ -16,11 +17,16 @@ import type {
 } from '@types';
 import { PROMPT_POLLING_PRESET_ID } from '../config/constants';
 import { getTabDisplayTitle } from '../config/tab-descriptors';
-import { normalizePresetNameKey } from '../domain/preset/preset-validation';
+import {
+    normalizePresetNameKey,
+    sanitizeImportedObject,
+    validatePresetPayloadError,
+} from '../domain/preset/preset-validation';
 import { getHostContext } from '../host';
 import { eventBus } from '../util/event-bus';
 import { logger } from '../util/logger';
 import { imageStorage } from './image-storage';
+import { EMBEDDED_AVATAR_FIELD } from './material-image-storage';
 import { preserveBlankSecretsDeep, SECRET_FIELD_PATTERN } from './secret-vault';
 import {
     ALL_PROVIDERS,
@@ -608,6 +614,161 @@ function planOfficialPresetSync(
     };
 }
 
+type ImportedPresetValidationOutcome =
+    | { readonly ok: true; readonly list: unknown[] }
+    | { readonly ok: false; readonly error: string };
+
+type ImportedPresetsSectionOutcome =
+    | { readonly ok: true; readonly presets: Record<string, unknown> }
+    | { readonly ok: false; readonly error: string };
+
+const ROOT_OBJECT_SECTION_KEYS: ReadonlyArray<string> = [
+    'presets',
+    'providers',
+    'aiAssistant',
+    'ui',
+    'promptInjection',
+    'materialConfig',
+];
+
+function validateImportedPresetBucket(
+    cat: PresetCategory,
+    rawList: ReadonlyArray<unknown>,
+    bucketLabel: string
+): ImportedPresetValidationOutcome {
+    const validatedList: unknown[] = [];
+    const seenIds = new Set<string>();
+    const seenMaterialNames = new Set<string>();
+    const enforceUniqueName = cat === 'characters' || cat === 'outfits';
+
+    for (const rawItem of rawList) {
+        if (!isPlainObject(rawItem)) {
+            return {
+                ok: false,
+                error: `配置备份格式无效：presets.${bucketLabel} 包含非对象预设条目`,
+            };
+        }
+        const cleanItem = sanitizeImportedObject(rawItem);
+        const cleanId = typeof cleanItem.id === 'string' ? cleanItem.id.trim() : '';
+        if (!cleanId) {
+            return {
+                ok: false,
+                error: `配置备份格式无效：presets.${bucketLabel} 存在缺少有效 id 的预设条目`,
+            };
+        }
+        if (seenIds.has(cleanId)) {
+            return {
+                ok: false,
+                error: `配置备份格式无效：presets.${bucketLabel} 存在重复预设 ID ("${cleanId}")`,
+            };
+        }
+        seenIds.add(cleanId);
+
+        if (!isPlainObject(cleanItem.data)) {
+            return {
+                ok: false,
+                error: `配置备份格式无效：presets.${bucketLabel} 条目 "${cleanId}" 缺少有效的 data 对象`,
+            };
+        }
+        const dataObj = cleanItem.data;
+        if (EMBEDDED_AVATAR_FIELD in dataObj) {
+            delete dataObj[EMBEDDED_AVATAR_FIELD];
+        }
+
+        const rawName = typeof cleanItem.name === 'string' ? cleanItem.name.trim() : '';
+        const dataName = typeof dataObj.name === 'string' ? dataObj.name.trim() : '';
+        const effectiveName = rawName || (enforceUniqueName ? dataName : '');
+        if (!effectiveName) {
+            return {
+                ok: false,
+                error: `配置备份格式无效：presets.${bucketLabel} 条目 "${cleanId}" 缺少有效 name 名称`,
+            };
+        }
+
+        if (enforceUniqueName) {
+            const nameKey = normalizePresetNameKey(dataName || rawName);
+            if (seenMaterialNames.has(nameKey)) {
+                return {
+                    ok: false,
+                    error: `配置备份格式无效：presets.${bucketLabel} 存在重名档案 ("${dataName || rawName}")`,
+                };
+            }
+            seenMaterialNames.add(nameKey);
+            if (!dataName) {
+                dataObj.name = effectiveName;
+            }
+        }
+
+        const payloadErr = validatePresetPayloadError(cat, dataObj);
+        if (payloadErr) {
+            return {
+                ok: false,
+                error: `配置备份格式无效（presets.${bucketLabel} / ${effectiveName}）：${payloadErr.userMessage}`,
+            };
+        }
+
+        validatedList.push({
+            ...cleanItem,
+            id: cleanId,
+            name: rawName || effectiveName,
+            data: dataObj,
+        });
+    }
+
+    return { ok: true, list: validatedList };
+}
+
+function validateImportedPresetsSection(
+    rawPresets: Readonly<Record<string, unknown>>
+): ImportedPresetsSectionOutcome {
+    const cleanedPresets: Record<string, unknown> = {};
+    for (const [catKey, catVal] of Object.entries(rawPresets)) {
+        if (FORBIDDEN_MERGE_KEYS.has(catKey)) continue;
+        const cat = catKey as PresetCategory;
+        if (cat === 'drawing' || cat === 'prompts') {
+            if (!isPlainObject(catVal)) {
+                return {
+                    ok: false,
+                    error: `配置备份格式无效：presets.${catKey} 必须为按服务商分组的对象`,
+                };
+            }
+            const subMap: Record<string, unknown> = {};
+            for (const [subKey, subArr] of Object.entries(catVal)) {
+                if (FORBIDDEN_MERGE_KEYS.has(subKey)) continue;
+                if (!Array.isArray(subArr)) {
+                    return {
+                        ok: false,
+                        error: `配置备份格式无效：presets.${catKey}.${subKey} 必须为数组`,
+                    };
+                }
+                const checked = validateImportedPresetBucket(
+                    cat,
+                    subArr,
+                    `${catKey}.${subKey}`
+                );
+                if (!checked.ok) {
+                    return checked;
+                }
+                subMap[subKey] = checked.list;
+            }
+            cleanedPresets[catKey] = subMap;
+        } else {
+            if (!Array.isArray(catVal)) {
+                return {
+                    ok: false,
+                    error: `配置备份格式无效：presets.${catKey} 必须为数组`,
+                };
+            }
+            const checked = validateImportedPresetBucket(cat, catVal, catKey);
+            if (!checked.ok) {
+                return checked;
+            }
+            cleanedPresets[catKey] = checked.list;
+        }
+    }
+    return { ok: true, presets: cleanedPresets };
+}
+
 export class PresetLifecycle {
     private inflightInitializePromise: Promise<void> | null = null;
 
@@ -660,7 +821,6 @@ export class PresetLifecycle {
                         presets: mergedPresets,
                     };
                     this.presets.reconcileActivePresetPointers(next);
-                    this.repo.setHasInitializedFromHost(true);
                     this.repo.replaceRaw(next, { forceAllSlices: true });
                     this.repo.saveToHost();
                     eventBus.emit('settings:updated', {
@@ -678,7 +838,6 @@ export class PresetLifecycle {
                     throw err;
                 }
             } else {
-                this.repo.setHasInitializedFromHost(true);
                 const pointersReconciled = this.presets.reconcileActivePresetPointers();
                 if (pointersReconciled || hadMigratedHostSettings) {
                     this.repo.saveToHost();
@@ -725,7 +884,8 @@ export class PresetLifecycle {
                 return { success: false, error: '配置格式必须为 JSON 对象' };
             }
 
-            const parsedRecord = parsed as Record<string, unknown>;
+            // 入口统一做原型键过滤与结构校验，防止嵌套字段携带 __proto__/constructor 等属性
+            const parsedRecord = sanitizeImportedObject(parsed as Record<string, unknown>);
             const baseDefaults = buildDefaultSettings();
             const knownSettingsKeys = Object.keys(baseDefaults);
             const hasKnownKey = knownSettingsKeys.some((k) => k in parsedRecord);
@@ -750,44 +910,33 @@ export class PresetLifecycle {
                 };
             }
 
-            // 统一按当前活跃 Schema 迁移版本号并剔除顶层、presets、materialConfig、promptInjection、providers 与 ui 中的历史废弃字段
-            migrateSettingsSchema(parsedRecord, baseDefaults);
-
-            if ('presets' in parsedRecord) {
-                if (!isPlainObject(parsedRecord.presets)) {
-                    return { success: false, error: '配置备份格式无效：presets 字段必须为对象' };
+            for (const sectionKey of ROOT_OBJECT_SECTION_KEYS) {
+                if (sectionKey in parsedRecord && !isPlainObject(parsedRecord[sectionKey])) {
+                    return {
+                        success: false,
+                        error: `配置备份格式无效：${sectionKey} 字段必须为对象`,
+                    };
                 }
-                const cleanedPresets: Record<string, unknown> = {};
-                for (const [catKey, catVal] of Object.entries(parsedRecord.presets)) {
-                    if (FORBIDDEN_MERGE_KEYS.has(catKey)) continue;
-                    if (Array.isArray(catVal)) {
-                        cleanedPresets[catKey] = catVal.filter(
-                            (item) =>
-                                isPlainObject(item) &&
-                                typeof item.id === 'string' &&
-                                isPlainObject(item.data)
-                        );
-                    } else if (isPlainObject(catVal)) {
-                        const subMap: Record<string, unknown> = {};
-                        for (const [subKey, subArr] of Object.entries(catVal)) {
-                            if (FORBIDDEN_MERGE_KEYS.has(subKey)) continue;
-                            if (Array.isArray(subArr)) {
-                                subMap[subKey] = subArr.filter(
-                                    (item) =>
-                                        isPlainObject(item) &&
-                                        typeof item.id === 'string' &&
-                                        isPlainObject(item.data)
-                                );
-                            }
-                        }
-                        cleanedPresets[catKey] = subMap;
-                    }
-                }
-                parsedRecord.presets = cleanedPresets;
             }
 
-            if (isPlainObject(parsed.providers)) {
-                for (const [pKey, pCfg] of Object.entries(parsed.providers)) {
+            // 记录导入报文是否显式包含 aiAssistant，避免 migrateSettingsSchema 补齐默认对象后覆盖当前配置
+            const hasIncomingAiAssistant = 'aiAssistant' in parsedRecord;
+
+            migrateSettingsSchema(parsedRecord, baseDefaults);
+            if (!hasIncomingAiAssistant) {
+                delete parsedRecord.aiAssistant;
+            }
+
+            if (isPlainObject(parsedRecord.presets)) {
+                const validatedPresets = validateImportedPresetsSection(parsedRecord.presets);
+                if (!validatedPresets.ok) {
+                    return { success: false, error: validatedPresets.error };
+                }
+                parsedRecord.presets = validatedPresets.presets;
+            }
+
+            if (isPlainObject(parsedRecord.providers)) {
+                for (const [pKey, pCfg] of Object.entries(parsedRecord.providers)) {
                     if (FORBIDDEN_MERGE_KEYS.has(pKey)) continue;
                     if (pCfg && typeof pCfg === 'object') {
                         const localCfg = this.repo.getProviderConfig<Record<string, unknown>>(
@@ -805,13 +954,13 @@ export class PresetLifecycle {
             }
 
             if (
-                isPlainObject(parsed.aiAssistant) &&
-                isPlainObject(parsed.aiAssistant.channels)
+                isPlainObject(parsedRecord.aiAssistant) &&
+                isPlainObject(parsedRecord.aiAssistant.channels)
             ) {
                 const localChannels = this.repo.get('aiAssistant')?.channels;
                 if (isPlainObject(localChannels)) {
                     preserveBlankSecretsDeep(
-                        parsed.aiAssistant.channels as Record<string, unknown>,
+                        parsedRecord.aiAssistant.channels as Record<string, unknown>,
                         localChannels as unknown as Record<string, unknown>,
                         SECRET_FIELD_PATTERN
                     );
@@ -819,18 +968,11 @@ export class PresetLifecycle {
             }
 
             const current = this.repo.getRaw();
-            const oldAvatarIds: string[] = [];
-            for (const c of current.presets.characters || []) {
-                if (c?.data?.avatarId) oldAvatarIds.push(c.data.avatarId);
-            }
-            for (const o of current.presets.outfits || []) {
-                if (o?.data?.avatarId) oldAvatarIds.push(o.data.avatarId);
-            }
-
-            const patchKeys = new Set<string>(Object.keys(parsed));
-            const next = deepMerge(current, parsed);
+            const importedPatch = parsedRecord as Partial<DrawAssistantSettings>;
+            const patchKeys = new Set<string>(Object.keys(importedPatch));
+            const next = deepMerge(current, importedPatch);
             if (
-                (next.isInitialized || 'presets' in parsed) &&
+                (next.isInitialized || 'presets' in parsedRecord) &&
                 this.presets.reconcileActivePresetPointers(next)
             ) {
                 patchKeys.add('activeThemePresetId');
@@ -839,13 +981,17 @@ export class PresetLifecycle {
                 patchKeys.add('providers');
             }
             this.repo.replaceRaw(next, { forceAllSlices: true });
-            eventBus.emit('settings:updated', { keys: Array.from(patchKeys), patch: parsed });
-            this.repo.saveToHost(
-                parsed.providers !== undefined || parsed.aiAssistant !== undefined
-            );
-            if (oldAvatarIds.length > 0) {
-                this.presets.cleanupUnusedMaterialAvatars(oldAvatarIds);
-            }
+            eventBus.emit('settings:updated', { keys: Array.from(patchKeys), patch: importedPatch });
+            const touchedProviders = isPlainObject(parsedRecord.providers)
+                ? (Object.keys(parsedRecord.providers).filter(
+                      (k) => !FORBIDDEN_MERGE_KEYS.has(k)
+                  ) as ProviderType[])
+                : undefined;
+            this.repo.saveToHost({
+                providers:
+                    touchedProviders && touchedProviders.length > 0 ? touchedProviders : false,
+                aiAssistant: hasIncomingAiAssistant,
+            });
             return { success: true };
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : String(err);
@@ -937,21 +1083,13 @@ export class PresetLifecycle {
             next.presets.workflows = structuredClone(officialPresets.workflows);
         }
 
-        const candidateRecycleAvatars: string[] = [];
-
         if (options.characterPresets && officialPresets) {
-            for (const oldChar of next.presets.characters || []) {
-                if (oldChar?.data?.avatarId) candidateRecycleAvatars.push(oldChar.data.avatarId);
-            }
             next.presets.characters = structuredClone(officialPresets.characters);
             next.materialConfig.activeCharacterPresetId =
                 officialPresets.characters[0]?.id || '';
         }
 
         if (options.outfitPresets && officialPresets) {
-            for (const oldOutfit of next.presets.outfits || []) {
-                if (oldOutfit?.data?.avatarId) candidateRecycleAvatars.push(oldOutfit.data.avatarId);
-            }
             next.presets.outfits = structuredClone(officialPresets.outfits);
             next.materialConfig.activeOutfitPresetId = officialPresets.outfits[0]?.id || '';
         }
@@ -1051,27 +1189,15 @@ export class PresetLifecycle {
         this.presets.reconcileActivePresetPointers(next);
         this.repo.replaceRaw(next, { forceAllSlices: true });
 
-        if (candidateRecycleAvatars.length > 0) {
-            this.presets.cleanupUnusedMaterialAvatars(candidateRecycleAvatars);
-        }
-
-        this.repo.saveToHost(Boolean(options.providers || options.aiAssistant));
+        this.repo.saveToHost({
+            providers: Boolean(options.providers),
+            aiAssistant: Boolean(options.aiAssistant),
+        });
 
         eventBus.emit('settings:updated', {
             isReset: true,
             keys: Object.keys(next),
         });
-    }
-
-    public async previewOfficialPresetSync(
-        options?: SyncOfficialPresetsOptions
-    ): Promise<OfficialPresetSyncResult> {
-        const official = await loadOfficialStaticPresets(options?.loaderOptions);
-        const categories =
-            options?.categories && options.categories.length > 0
-                ? options.categories
-                : ALL_OFFICIAL_SYNC_CATEGORIES;
-        return planOfficialPresetSync(this.repo.getRaw().presets, official, categories).result;
     }
 
     public async syncOfficialPresets(
@@ -1335,24 +1461,7 @@ export class PresetLifecycle {
 
         if (removedCount > 0) {
             const removedWorkflowIds = removeIdsByBucket.get('workflows');
-            const removedCharIds = removeIdsByBucket.get('characters');
             const removedOutfitIds = removeIdsByBucket.get('outfits');
-            const candidateAvatarIds: string[] = [];
-
-            if (removedCharIds?.size) {
-                for (const c of current.presets.characters || []) {
-                    if (removedCharIds.has(c.id) && c?.data?.avatarId) {
-                        candidateAvatarIds.push(c.data.avatarId);
-                    }
-                }
-            }
-            if (removedOutfitIds?.size) {
-                for (const o of current.presets.outfits || []) {
-                    if (removedOutfitIds.has(o.id) && o?.data?.avatarId) {
-                        candidateAvatarIds.push(o.data.avatarId);
-                    }
-                }
-            }
 
             for (const prov of ALL_PROVIDERS) {
                 const removedPromptIds = removeIdsByBucket.get(`prompts:${prov}`);
@@ -1394,9 +1503,6 @@ export class PresetLifecycle {
             };
             this.presets.reconcileActivePresetPointers(next);
             this.repo.replaceRaw(next);
-            if (candidateAvatarIds.length > 0) {
-                this.presets.cleanupUnusedMaterialAvatars(candidateAvatarIds);
-            }
             this.repo.saveToHost(false);
             eventBus.emit('settings:updated', {
                 isReset: true,

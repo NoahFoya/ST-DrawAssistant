@@ -41,6 +41,7 @@ import { settingsStore } from '../../store';
 import { eventBus } from '../../util/event-bus';
 import {
     acquireAvatarDraftHold,
+    pruneMaterialAvatarPoolIfUnused,
     releaseAvatarDraftHold,
 } from '../state/material-avatar-service';
 import { evaluateMaterialDirtyFields } from '../state/materials-state';
@@ -63,6 +64,7 @@ export interface SessionMaterialEditorModalOptions {
     readonly avatarUrlsSignal: Signal<Record<string, string>>;
     readonly onEnsureAvatarLoaded: (avatarId: string) => void;
     readonly onUploadAvatar: (file: File) => Promise<string>;
+    readonly onPruneAvatarPool?: (avatarId: string) => void;
     readonly onReleaseUnusedAvatar: (avatarId: string) => void;
     readonly onSave: (
         item: PresetItem<CharacterPresetData | OutfitPresetData>
@@ -111,6 +113,7 @@ function SessionMaterialEditorView(props: {
         avatarUrlsSignal,
         onEnsureAvatarLoaded,
         onUploadAvatar,
+        onPruneAvatarPool,
         onReleaseUnusedAvatar,
         onSave,
         onExportToGlobal,
@@ -185,6 +188,31 @@ function SessionMaterialEditorView(props: {
     draftAvatarRef.current = draft.avatarId || '';
     const initialAvatarId = initialSnapshot.avatarId || '';
     const savedSuccessRef = useRef(false);
+    const uploadedAvatarIdsRef = useRef<Set<string>>(new Set());
+
+    const pruneAvatarPool = useCallback(
+        (cleanId: string) => {
+            if (onPruneAvatarPool) {
+                onPruneAvatarPool(cleanId);
+            } else {
+                pruneMaterialAvatarPoolIfUnused(cleanId);
+            }
+        },
+        [onPruneAvatarPool]
+    );
+
+    const releaseOrPruneAvatar = useCallback(
+        (avatarId: string) => {
+            const cleanId = (avatarId || '').trim();
+            if (!cleanId) return;
+            if (uploadedAvatarIdsRef.current.has(cleanId)) {
+                onReleaseUnusedAvatar(cleanId);
+            } else {
+                pruneAvatarPool(cleanId);
+            }
+        },
+        [onReleaseUnusedAvatar, pruneAvatarPool]
+    );
 
     useEffect(() => {
         acquireAvatarDraftHold(avatarHoldTokenRef.current, draft.avatarId || '');
@@ -199,10 +227,10 @@ function SessionMaterialEditorView(props: {
                 draftAvatarRef.current &&
                 draftAvatarRef.current !== initialAvatarId
             ) {
-                onReleaseUnusedAvatar(draftAvatarRef.current);
+                releaseOrPruneAvatar(draftAvatarRef.current);
             }
         };
-    }, [initialAvatarId, onReleaseUnusedAvatar]);
+    }, [initialAvatarId, releaseOrPruneAvatar]);
 
     useEffect(() => {
         if (draft.avatarId) {
@@ -215,13 +243,16 @@ function SessionMaterialEditorView(props: {
 
     const handleUploadDraftAvatar = async (file: File): Promise<string> => {
         const prevAvatar = draftAvatarRef.current;
-        const newId = await onUploadAvatar(file);
-        acquireAvatarDraftHold(avatarHoldTokenRef.current, newId);
-        setDraft((prev) => ({ ...prev, avatarId: newId }));
-        if (prevAvatar && prevAvatar !== initialAvatarId && prevAvatar !== newId) {
-            onReleaseUnusedAvatar(prevAvatar);
+        const uploadedAvatarId = await onUploadAvatar(file);
+        if (uploadedAvatarId) {
+            uploadedAvatarIdsRef.current.add(uploadedAvatarId);
         }
-        return newId;
+        acquireAvatarDraftHold(avatarHoldTokenRef.current, uploadedAvatarId);
+        setDraft((prev) => ({ ...prev, avatarId: uploadedAvatarId }));
+        if (prevAvatar && prevAvatar !== initialAvatarId && prevAvatar !== uploadedAvatarId) {
+            releaseOrPruneAvatar(prevAvatar);
+        }
+        return uploadedAvatarId;
     };
 
     const handleRemoveDraftAvatar = () => {
@@ -229,7 +260,7 @@ function SessionMaterialEditorView(props: {
         releaseAvatarDraftHold(avatarHoldTokenRef.current);
         setDraft((prev) => ({ ...prev, avatarId: '' }));
         if (prevAvatar && prevAvatar !== initialAvatarId) {
-            onReleaseUnusedAvatar(prevAvatar);
+            releaseOrPruneAvatar(prevAvatar);
         }
     };
 
@@ -254,7 +285,7 @@ function SessionMaterialEditorView(props: {
             prevUnsavedAvatar !== initialAvatarId &&
             prevUnsavedAvatar !== importedData.avatarId
         ) {
-            onReleaseUnusedAvatar(prevUnsavedAvatar);
+            releaseOrPruneAvatar(prevUnsavedAvatar);
         }
         Toast.show(`已载入预设「${preset.name}」数据，点击下方保存生效`, { level: 'info' });
     };
@@ -344,8 +375,9 @@ function SessionMaterialEditorView(props: {
             const ok = await onSave(buildSubmitItem());
             if (ok) {
                 savedSuccessRef.current = true;
+                uploadedAvatarIdsRef.current.delete(draftAvatarRef.current);
                 if (initialAvatarId && initialAvatarId !== draftAvatarRef.current) {
-                    onReleaseUnusedAvatar(initialAvatarId);
+                    pruneAvatarPool(initialAvatarId);
                 }
                 if (closeAfterSave) {
                     modalCtrlRef.current?.forceClose();

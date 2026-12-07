@@ -36,7 +36,11 @@ import type {
     ProviderServiceSwitchOverrides,
     ProviderServiceSwitchResult,
 } from '../domain';
-import { SettingsRepository, type SettingsSignals } from './settings-repository';
+import {
+    SettingsRepository,
+    type SecretSyncScope,
+    type SettingsSignals,
+} from './settings-repository';
 import { PresetRepository } from './preset-repository';
 import { PresetLifecycle, ALL_OFFICIAL_SYNC_CATEGORIES } from './preset-lifecycle';
 import { SessionMaterialStore } from './session-material-store';
@@ -258,9 +262,7 @@ export class SettingsStore {
             onSaveToHost: (syncSecrets) => this.saveToHost(syncSecrets),
         });
         this.sessionMaterials = new SessionMaterialStore();
-        this.presetRepo = new PresetRepository(this.repository, {
-            collectExtraUsedAvatars: () => this.sessionMaterials.collectReferencedAvatarIds(),
-        });
+        this.presetRepo = new PresetRepository(this.repository);
         this.sessionMaterials.setGlobalPort({
             getCharacters: () => this.presetRepo.getPresets<CharacterPresetData>('characters'),
             getOutfits: () => this.presetRepo.getPresets<OutfitPresetData>('outfits'),
@@ -351,7 +353,7 @@ export class SettingsStore {
         return this.presetRepo.deletePreset(category, id, providerType);
     }
 
-    public saveToHost(syncSecrets = false): void {
+    public saveToHost(syncSecrets: SecretSyncScope = false): void {
         this.repository.persistToHost(syncSecrets);
     }
 
@@ -369,12 +371,6 @@ export class SettingsStore {
 
     public resetPartialToDefaults(options: ResetPartialOptions): Promise<void> {
         return this.lifecycle.resetPartialToDefaults(options);
-    }
-
-    public previewOfficialPresetSync(
-        options?: SyncOfficialPresetsOptions
-    ): Promise<OfficialPresetSyncResult> {
-        return this.lifecycle.previewOfficialPresetSync(options);
     }
 
     public syncOfficialPresets(

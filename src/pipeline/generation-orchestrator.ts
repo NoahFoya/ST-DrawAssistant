@@ -23,7 +23,12 @@ import type {
 } from '@types';
 import { providerRegistry } from '../provider/registry';
 import { imageStorage, type ImageStorage } from '../store/image-storage';
-import { PromptPipeline, promptPipeline } from './prompt-pipeline';
+import {
+    PromptPipeline,
+    alignEntriesByCommandHash,
+    computeDrawingCommandHash,
+    promptPipeline,
+} from './prompt-pipeline';
 import { settingsStore, type SettingsStore } from '../store/settings-store';
 import { DEFAULT_TASK_TIMEOUT_MS } from '../config/constants';
 import { eventBus, type EventBus } from '../util/event-bus';
@@ -44,6 +49,8 @@ export interface SubmitTaskOptions {
     destination?: TaskDestination;
     /** 目标楼层挂载定位坐标（destination === 'floor' 时必填） */
     target?: SlotMountTarget;
+    /** 楼层原始生图指令正文（trim 后）的 FNV-1a 指纹 */
+    slotCommandHash?: string;
     /** 独立图库任务可选关联的来源图像 ID */
     sourceImageId?: string;
     /** 独立图库任务可选保留的关联会话标识（仅用于资产归档元数据，不触碰聊天消息） */
@@ -276,7 +283,11 @@ export class GenerationOrchestrator {
             if (!rawText) return false;
             const cmds = this._promptPipeline.extractCommands(rawText);
             const cmd = cmds[task.target.instructionIndex];
-            return Boolean(cmd && cmd.promptText === task.rawPrompt);
+            if (!cmd) return false;
+            if (task.slotCommandHash) {
+                return computeDrawingCommandHash(cmd.promptText) === task.slotCommandHash;
+            }
+            return cmd.promptText === task.rawPrompt;
         };
 
         for (const task of this._tasks.values()) {
@@ -344,6 +355,59 @@ export class GenerationOrchestrator {
                 }
             }
         }
+    }
+
+    /**
+     * 按指令哈希序列重映射同分支在途任务的插槽下标，并取消已删除或指令内容已变更的任务。
+     */
+    public reconcileTasksAfterCommandEdit(
+        chatId: string,
+        messageId: number,
+        swipeId: number,
+        targetCommandHashes: ReadonlyArray<string>,
+        reason = '对应生图指令已删除或修改，已自动取消任务'
+    ): { readonly cancelledCount: number; readonly relocatedCount: number } {
+        const swipeTasks: Array<{
+            readonly oldIndex: number;
+            readonly commandHash?: string;
+            readonly item: DrawingTask;
+        }> = [];
+        for (const task of this._tasks.values()) {
+            if (
+                task.destination !== 'gallery' &&
+                task.target &&
+                task.target.chatId === chatId &&
+                task.target.messageId === messageId &&
+                (task.target.swipeId ?? 0) === swipeId &&
+                (task.status === 'pending' || task.status === 'generating')
+            ) {
+                swipeTasks.push({
+                    oldIndex: task.target.instructionIndex,
+                    commandHash: task.slotCommandHash,
+                    item: task,
+                });
+            }
+        }
+        if (swipeTasks.length === 0) {
+            return { cancelledCount: 0, relocatedCount: 0 };
+        }
+
+        const alignment = alignEntriesByCommandHash(swipeTasks, targetCommandHashes);
+        for (const moved of alignment.keptOrRelocated) {
+            if (moved.newIndex !== moved.oldIndex && moved.item.target) {
+                moved.item.target = {
+                    ...moved.item.target,
+                    instructionIndex: moved.newIndex,
+                };
+            }
+        }
+        for (const removed of alignment.discarded) {
+            this.cancelTask(removed.item.taskId, reason, { silentToast: true });
+        }
+        return {
+            cancelledCount: alignment.discarded.length,
+            relocatedCount: alignment.relocatedCount,
+        };
     }
 
     /**
@@ -503,6 +567,10 @@ export class GenerationOrchestrator {
         });
 
         // 2. 创建任务对象并分配 imageId
+        const hostCmdHash =
+            options.slotCommandHash ??
+            (destination === 'floor' ? this.resolveHostSlotCommandHash(options.target) : undefined);
+
         const task: DrawingTask = {
             taskId,
             imageId,
@@ -510,6 +578,7 @@ export class GenerationOrchestrator {
             target: options.target,
             sourceImageId: options.sourceImageId,
             sourceChatId: options.sourceChatId,
+            ...(hostCmdHash ? { slotCommandHash: hostCmdHash } : {}),
             prompt: request.prompt,
             negativePrompt: request.negativePrompt,
             rawPrompt: request.rawPrompt,
@@ -914,7 +983,10 @@ export class GenerationOrchestrator {
                 try {
                     wroteSlot = await this._sessionLifecycle.updateMessageSlot(
                         task.target,
-                        { imageId },
+                        {
+                            imageId,
+                            ...(task.slotCommandHash ? { commandHash: task.slotCommandHash } : {}),
+                        },
                         { signal }
                     );
                 } catch (writeErr) {
@@ -1015,6 +1087,24 @@ export class GenerationOrchestrator {
                 logger.error(`生图任务失败 [${taskId}] (${task.providerType}): ${errorMsg}`);
             }
         }
+    }
+
+    private resolveHostSlotCommandHash(target?: Readonly<SlotMountTarget>): string | undefined {
+        if (!target) return undefined;
+        const hostMessage = getHostChatMessage(target.messageId);
+        if (!hostMessage) return undefined;
+        const swipeId = target.swipeId ?? 0;
+        const rawMes =
+            Array.isArray(hostMessage.swipes) && typeof hostMessage.swipes[swipeId] === 'string'
+                ? hostMessage.swipes[swipeId]
+                : typeof hostMessage.mes === 'string'
+                  ? hostMessage.mes
+                  : '';
+        if (!rawMes) return undefined;
+        const cmd = this._promptPipeline
+            .extractCommands(rawMes)
+            .find((c) => c.instructionIndex === target.instructionIndex);
+        return cmd ? computeDrawingCommandHash(cmd.promptText) : undefined;
     }
 
     /**
