@@ -4,7 +4,7 @@
  * @remarks
  * 基于 Preact JSX、ProviderTabLayout 与 ProviderTabState 构建：
  * 1. 顶部服务连接与状态检测卡片 (ConnectionCard，支持服务商模板与 Bearer Token)；
- * 2. 生图参数预设主控卡片 (CardView + PresetToolbar)：包含模型选择、画幅比例 (DimensionPicker) 及 DALL-E 3 / GPT Image 专属参数；
+ * 2. 生图参数预设主控卡片 (CardView + PresetToolbar)：包含模型选择、画幅比例 (DimensionPicker) 及 GPT Image 专属参数；
  * 3. 自定义请求参数 JSON 扩展卡片（支持实时语法校验，非法时标红 .is-invalid 并拦截保存）；
  * 4. 底部提示词预设卡片 (PromptPresetCard，showLoraInPromptManager: false, showNegativeInPromptManager: false)。
  */
@@ -22,7 +22,6 @@ import {
     DimensionPicker,
     PresetToolbar,
     PromptPollingPanelView,
-    OPENAI_DALLE3_FIELDS,
     OPENAI_GPT_IMAGE_FIELDS,
     createCloudModelFields,
     resolveDrawingDraftPatch,
@@ -41,6 +40,7 @@ import {
     isSiliconFlowService,
     reconcileOpenAIDimensionsForModel,
     resolveOpenAIAspectRatiosForFamily,
+    resolveOpenAIDefaultModelOptions,
     resolveOpenAIModelCapabilities,
 } from '../../domain';
 
@@ -62,7 +62,6 @@ export function OpenAITab(props: {
     const effectiveModel =
         (draft.customModel && draft.customModel.trim()) || draft.baseModel || 'gpt-image-1';
     const capabilities = resolveOpenAIModelCapabilities(effectiveModel);
-    const isDallE3 = capabilities.family === 'dall-e-3';
     const isGptImage = capabilities.family === 'gpt-image';
     const supportsAutoSize = capabilities.supportsAutoSize && !isSiliconFlow;
 
@@ -160,24 +159,6 @@ export function OpenAITab(props: {
                     }
                 />
 
-                {isDallE3 && (
-                    <>
-                        <div className="da-section-banner">
-                            <span className="da-section-banner__title">
-                                {tabCopy.sections.dalle3}
-                            </span>
-                        </div>
-
-                        <SchemaFieldsView
-                            fields={OPENAI_DALLE3_FIELDS}
-                            model={draft}
-                            dirtyFields={dirtyFields}
-                            invalidFields={invalidFields}
-                            onFieldChange={(key, val) => presetController.updateDraft(key, val)}
-                        />
-                    </>
-                )}
-
                 {isGptImage && (
                     <>
                         <div className="da-section-banner">
@@ -222,6 +203,8 @@ export function createOpenAITabView() {
         promptMessageForNew: '请输入新生图参数预设名称:',
         defaultNewName: '新建预设',
         defaultModels: OPENAI_MODEL_OPTIONS,
+        getDefaultModels: (conn) =>
+            resolveOpenAIDefaultModelOptions(conn.activePresetId, conn.serverUrl),
         defaultDraftTemplate: () => ({
             baseModel: 'gpt-image-1',
             aspectRatio: 'auto',

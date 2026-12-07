@@ -740,7 +740,7 @@
       "openai": {
         "kicker": "ST-DrawAssistant 使用引导 · 服务端设置引导",
         "title": "OpenAI 兼容上手清单：支持官方与标准中转站",
-        "subtitle": "适配 GPT Image、DALL-E 3、硅基流动及 OneAPI 等常见兼容接口",
+        "subtitle": "适配 GPT Image、硅基流动及 OneAPI 等常见兼容接口",
         "targetTabId": "openai",
         "targetLabel": "前往 OpenAI 兼容设置",
         "flowNodes": [
@@ -779,12 +779,12 @@
         ],
         "details": [
           {
-            "summary": "展开细节：GPT Image 与 DALL-E 3 参数区别及扩展 JSON",
+            "summary": "展开细节：GPT Image 专有参数与扩展请求 JSON",
             "badge": "扩展参数",
             "items": [
               {
-                "lead": "GPT Image vs DALL-E 3 专有参数",
-                "body": "`GPT Image` 支持画质档位、透明背景（需搭配 png/webp）及输出格式；`DALL-E 3` 支持 `standard/hd` 画质与 `vivid/natural` 风格切换。"
+                "lead": "GPT Image 专有参数",
+                "body": "`GPT Image` 支持画质档位（`auto / low / medium / high`）、透明背景（需搭配 `png / webp`）及输出格式控制。"
               },
               {
                 "lead": "自定义请求参数 JSON",
@@ -854,7 +854,7 @@
       "grok": {
         "kicker": "ST-DrawAssistant 使用引导 · 服务端设置引导",
         "title": "xAI Grok Imagine 上手清单：支持原生比例与 1K / 2K",
-        "subtitle": "内置 grok-imagine-image 系列及经典 grok-2-image 模型",
+        "subtitle": "内置 grok-imagine-image 与 grok-imagine-image-2.0 原生图像模型",
         "targetTabId": "grok",
         "targetLabel": "前往 xAI Grok 设置",
         "flowNodes": [
@@ -882,7 +882,7 @@
             "bullets": [
               {
                 "lead": "参数随模型自动适配",
-                "body": "`grok-imagine-image` 系列开放原生比例（支持「自动 (由模型决定)」）与 `1K / 2K` 分辨率档位；切回旧版 `grok-2-image` 时不支持的选项会自动隐藏。"
+                "body": "`grok-imagine-image` 系列开放原生比例（支持「自动 (由模型决定)」）与 `1K / 2K` 分辨率档位；选用 `grok-imagine-image-2.0` 时额外开放 `quality` 画质档位。"
               },
               {
                 "lead": "直接描述自然长句",

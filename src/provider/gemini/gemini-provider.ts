@@ -23,9 +23,11 @@ import {
     type BaseProviderOptions,
 } from '../base-provider';
 import {
+    buildGeminiHeaders,
     CloudModelListCache,
     fetchCloudModelsWithCache,
     hashKeyFingerprint,
+    mergeSafeCustomBodyJson,
     normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
     resolveCloudModelId,
@@ -112,16 +114,6 @@ export class GeminiProvider extends BaseGenerationProvider {
         );
     }
 
-    private _buildHeaders(apiKey?: string): Record<string, string> {
-        const headers: Record<string, string> = {
-            'Content-Type': 'application/json',
-        };
-        if (apiKey) {
-            headers['x-goog-api-key'] = apiKey;
-        }
-        return headers;
-    }
-
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
         const apiBase = this.getApiBaseUrl();
         const config = this._getConfig();
@@ -182,7 +174,7 @@ export class GeminiProvider extends BaseGenerationProvider {
                         pageUrl,
                         {
                             method: 'GET',
-                            headers: this._buildHeaders(config?.apiKey),
+                            headers: buildGeminiHeaders(config?.apiKey, false),
                             timeoutMs: 10000,
                             signal: internalSignal,
                         },
@@ -304,35 +296,37 @@ export class GeminiProvider extends BaseGenerationProvider {
             generationConfig,
         };
 
-        // 2. 可选自定义 JSON 扩展合并（保护核心 contents、IMAGE 响应模态以及 generationConfig / imageConfig 嵌套结构）
+        // 2. 可选自定义 JSON 扩展安全合并（保护核心 contents、IMAGE 响应模态以及 generationConfig / imageConfig 嵌套结构）
         const customObj = parseCustomBodyObject(
             params.customBodyJson ?? drawingPreset?.customBodyJson,
             '[GeminiProvider]'
         );
         if (customObj) {
-            const {
-                generationConfig: customGenCfg,
-                contents: _ignoredContents,
-                ...restCustom
-            } = customObj;
-            Object.assign(requestBody, restCustom);
+            mergeSafeCustomBodyJson(
+                requestBody,
+                customObj,
+                new Set(['contents', 'generationConfig'])
+            );
+            const customGenCfg = customObj['generationConfig'];
             if (
                 customGenCfg &&
                 typeof customGenCfg === 'object' &&
                 !Array.isArray(customGenCfg)
             ) {
+                const genCfgObj = customGenCfg as Record<string, unknown>;
                 const baseGenCfg = requestBody['generationConfig'] as Record<string, unknown>;
-                const { imageConfig: customImgCfg, ...restGenCfg } = customGenCfg as Record<
-                    string,
-                    unknown
-                >;
-                Object.assign(baseGenCfg, restGenCfg);
-                if (
-                    !Array.isArray(baseGenCfg['responseModalities']) ||
-                    !baseGenCfg['responseModalities'].includes('IMAGE')
-                ) {
+                mergeSafeCustomBodyJson(
+                    baseGenCfg,
+                    genCfgObj,
+                    new Set(['imageConfig', 'responseModalities'])
+                );
+                const customModalities = genCfgObj['responseModalities'];
+                if (Array.isArray(customModalities) && customModalities.includes('IMAGE')) {
+                    baseGenCfg['responseModalities'] = customModalities;
+                } else {
                     baseGenCfg['responseModalities'] = ['IMAGE'];
                 }
+                const customImgCfg = genCfgObj['imageConfig'];
                 if (
                     customImgCfg &&
                     typeof customImgCfg === 'object' &&
@@ -341,7 +335,7 @@ export class GeminiProvider extends BaseGenerationProvider {
                     const baseImgCfg =
                         (baseGenCfg['imageConfig'] as Record<string, unknown> | undefined) ?? {};
                     baseGenCfg['imageConfig'] = baseImgCfg;
-                    Object.assign(baseImgCfg, customImgCfg);
+                    mergeSafeCustomBodyJson(baseImgCfg, customImgCfg as Record<string, unknown>);
                 }
             }
         }
@@ -354,7 +348,7 @@ export class GeminiProvider extends BaseGenerationProvider {
                 generateUrl,
                 {
                     method: 'POST',
-                    headers: this._buildHeaders(config?.apiKey),
+                    headers: buildGeminiHeaders(config?.apiKey, true),
                     body: JSON.stringify(requestBody),
                     timeoutMs: maxTimeoutMs,
                     signal,
@@ -447,7 +441,7 @@ export class GeminiProvider extends BaseGenerationProvider {
             prompt: request.prompt,
             negativePrompt: undefined,
             engine: 'gemini',
-            mode: request.sourceImage ? 'inpaint' : 'txt2img',
+            mode: request.sourceImage ? 'img2img' : 'txt2img',
             durationMs,
             baseModel: resolvedModel,
             aspectRatio: finalAspectRatio,

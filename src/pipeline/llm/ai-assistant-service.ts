@@ -29,6 +29,11 @@ import {
     type StPresetImportResult,
 } from '../../domain';
 import { createLlmClient, type LlmClient, type LlmClientContext } from '../../provider/llm';
+import {
+    CloudModelListCache,
+    hashKeyFingerprint,
+    shareInFlightSlot,
+} from '../../provider/cloud-provider-utils';
 import { settingsStore as defaultSettingsStore, type SettingsStore } from '../../store';
 import { logger } from '../../util/logger';
 import {
@@ -66,6 +71,10 @@ export class AiAssistantService {
     private readonly store: Pick<SettingsStore, 'get' | 'set' | 'getSettings'>;
     private readonly clientFactory: (context: LlmClientContext) => LlmClient;
     private readonly activeControllers = new Map<string, AbortController>();
+    private readonly modelCaches: Record<LlmCapability, CloudModelListCache> = {
+        text: new CloudModelListCache(),
+        vision: new CloudModelListCache(),
+    };
 
     public constructor(deps: AiAssistantServiceDeps = {}) {
         this.store = deps.store ?? defaultSettingsStore;
@@ -110,6 +119,14 @@ export class AiAssistantService {
             },
         };
         this.store.set('aiAssistant', nextSettings);
+        if (
+            prevChannel.protocol !== nextChannel.protocol ||
+            prevChannel.baseUrl !== nextChannel.baseUrl ||
+            prevChannel.apiKey !== nextChannel.apiKey ||
+            prevChannel.transport !== nextChannel.transport
+        ) {
+            this.clearChannelModelCache(capability);
+        }
         return structuredClone(nextChannel);
     }
 
@@ -143,8 +160,29 @@ export class AiAssistantService {
         return { controller, release };
     }
 
+    private buildChannelModelCacheKey(config: LlmChannelConfig): string {
+        const transport = this.resolveTransport(config.transport);
+        const base = (config.baseUrl || '').trim().replace(/\/+$/, '');
+        return `${config.protocol}::${base}::${transport}::${hashKeyFingerprint(config.apiKey)}`;
+    }
+
+    /** 清空指定通道（或全部通道）的模型列表内存缓存并中止在途枚举请求 */
+    public clearChannelModelCache(capability?: LlmCapability): void {
+        if (capability) {
+            this.modelCaches[capability].clear();
+            return;
+        }
+        this.modelCaches.text.clear();
+        this.modelCaches.vision.clear();
+    }
+
     /** 中止指定作用域的在途请求 */
     public abortScope(scopeKey: string): void {
+        if (scopeKey === 'models:text') {
+            this.modelCaches.text.clear();
+        } else if (scopeKey === 'models:vision') {
+            this.modelCaches.vision.clear();
+        }
         const ctrl = this.activeControllers.get(scopeKey);
         if (ctrl) {
             this.activeControllers.delete(scopeKey);
@@ -154,6 +192,7 @@ export class AiAssistantService {
 
     /** 中止全部 AI 助手在途请求 */
     public abortAll(): void {
+        this.clearChannelModelCache();
         for (const [key, ctrl] of this.activeControllers.entries()) {
             this.activeControllers.delete(key);
             ctrl.abort(new DOMException('服务已停止，请求已取消', 'AbortError'));
@@ -190,7 +229,7 @@ export class AiAssistantService {
         }
     }
 
-    /** 拉取指定能力通道的可用模型列表，并按需写回缓存 */
+    /** 拉取指定能力通道的可用模型列表（支持通道级短时缓存、单飞去重），并按需写回设置缓存 */
     public async fetchChannelModels(
         capability: LlmCapability,
         options?: {
@@ -200,32 +239,56 @@ export class AiAssistantService {
             readonly persistCache?: boolean;
         }
     ): Promise<string[]> {
-        const config = options?.overrideConfig ?? this.getChannelConfig(capability);
-        const scopeKey = `models:${capability}`;
-        const { controller, release } = this.beginTrackedRequest(scopeKey, options?.signal);
-        try {
-            const client = this.createClientForChannel(capability, config);
-            const models = await client.fetchModels(
-                controller.signal,
-                options?.forceRefresh ?? true
-            );
-
-            if (
-                options?.persistCache !== false &&
-                !options?.overrideConfig &&
-                models.length > 0
-            ) {
-                const same =
-                    models.length === config.cachedModels.length &&
-                    models.every((m, idx) => m === config.cachedModels[idx]);
-                if (!same) {
-                    this.updateChannelConfig(capability, { cachedModels: models });
-                }
-            }
-            return models;
-        } finally {
-            release();
+        if (options?.signal?.aborted) {
+            throw options.signal.reason ?? new DOMException('Aborted', 'AbortError');
         }
+        const config = options?.overrideConfig ?? this.getChannelConfig(capability);
+        const forceRefresh = options?.forceRefresh ?? false;
+        const cache = this.modelCaches[capability];
+        const cacheKey = this.buildChannelModelCacheKey(config);
+
+        const cached = cache.getFresh(cacheKey, forceRefresh);
+        if (cached) {
+            return cached;
+        }
+
+        const reqGen = cache.currentGeneration;
+        const models = await shareInFlightSlot(
+            () => cache.inFlight,
+            (slot) => {
+                cache.inFlight = slot;
+            },
+            cacheKey,
+            forceRefresh,
+            async (internalSignal) => {
+                const client = this.createClientForChannel(capability, config);
+                const fetched = await client.fetchModels(internalSignal, true);
+                const latestCfg = options?.overrideConfig ?? this.getChannelConfig(capability);
+                cache.commit(
+                    reqGen,
+                    cacheKey,
+                    this.buildChannelModelCacheKey(latestCfg),
+                    fetched
+                );
+                return fetched;
+            },
+            options?.signal
+        );
+
+        if (
+            options?.persistCache !== false &&
+            !options?.overrideConfig &&
+            models.length > 0
+        ) {
+            const latestCfg = this.getChannelConfig(capability);
+            const same =
+                models.length === latestCfg.cachedModels.length &&
+                models.every((m, idx) => m === latestCfg.cachedModels[idx]);
+            if (!same) {
+                this.updateChannelConfig(capability, { cachedModels: models });
+            }
+        }
+        return models;
     }
 
     /** 使用指定能力通道执行模型对话请求 */

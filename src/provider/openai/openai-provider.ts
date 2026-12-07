@@ -32,12 +32,15 @@ import {
     fetchCloudModelsWithCache,
     fetchSecondaryImageBlob,
     hashKeyFingerprint,
+    mergeSafeCustomBodyJson,
     normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
     resolveCloudModelId,
+    resolveImageMimeFromOutputFormat,
     toCloudGenerationError,
 } from '../cloud-provider-utils';
 import {
+    filterOpenAIImageModels,
     isSiliconFlowService,
     resolveOpenAIModelCapabilities,
 } from '../../domain';
@@ -61,33 +64,13 @@ export function buildSizeString(width?: number, height?: number): string | undef
 }
 
 /**
- * 从 GET ${v1Base}/models 响应中过滤图像相关模型标识。
- *
- * @remarks
- * 按常见图像模型 ID 关键词过滤（不区分大小写）。
- * 不支持 /v1/models 的后端返回空数组，不报错。
- *
- * @param models 服务端模型列表条目
- * @returns 过滤并规整后的图像模型标识数组
- */
-export function filterImageModels(models: Array<{ id?: string } | null | undefined>): string[] {
-    const IMAGE_KEYWORDS = ['image', 'dall-e', 'dalle', 'flux', 'kolors', 'stable-diffusion'];
-    return models
-        .filter((m): m is { id: string } => typeof m?.id === 'string' && m.id.trim().length > 0)
-        .map((m) => m.id.trim())
-        .filter((id) =>
-            IMAGE_KEYWORDS.some((kw) => id.toLowerCase().includes(kw))
-        );
-}
-
-/**
  * 解析 OpenAI 兼容服务的目标模型标识符。
  */
 export function resolveOpenAIModel(
     parameters?: Record<string, unknown>,
     preset?: DrawingPresetData
 ): string {
-    return resolveCloudModelId(parameters, preset, 'dall-e-3');
+    return resolveCloudModelId(parameters, preset, 'gpt-image-1');
 }
 
 /**
@@ -148,8 +131,8 @@ export class OpenAIProvider extends BaseGenerationProvider {
         );
     }
 
-    private _buildHeaders(apiKey?: string): Record<string, string> {
-        return buildBearerJsonHeaders(apiKey);
+    private _buildHeaders(apiKey?: string, includeContentType = true): Record<string, string> {
+        return buildBearerJsonHeaders(apiKey, includeContentType);
     }
 
     /**
@@ -222,7 +205,7 @@ export class OpenAIProvider extends BaseGenerationProvider {
                     url,
                     {
                         method: 'GET',
-                        headers: this._buildHeaders(config?.apiKey),
+                        headers: this._buildHeaders(config?.apiKey, false),
                         timeoutMs: 10000,
                         signal: internalSignal,
                     },
@@ -233,7 +216,7 @@ export class OpenAIProvider extends BaseGenerationProvider {
                     | Array<{ id?: string }>;
                 // 支持 { data: [...] } 与扁平数组两种响应格式
                 const rawModels = Array.isArray(data) ? data : data.data ?? [];
-                return filterImageModels(rawModels);
+                return filterOpenAIImageModels(rawModels);
             },
         });
     }
@@ -343,19 +326,32 @@ export class OpenAIProvider extends BaseGenerationProvider {
         }
         if (resolvedOutputFormat) requestBody['output_format'] = resolvedOutputFormat;
 
-        // 3. 自定义 JSON 请求体合并扩展
+        // 3. 自定义 JSON 请求体安全合并与参数兼容前置校验
         const customObj = parseCustomBodyObject(
             params.customBodyJson ?? drawingPreset?.customBodyJson,
             '[OpenAIProvider]'
         );
-        if (customObj) {
-            Object.assign(requestBody, customObj);
-            requestBody['prompt'] = resolvedPrompt;
-            if (isSiliconFlow) {
-                requestBody['batch_size'] = 1;
-            } else {
-                requestBody['n'] = 1;
-            }
+        mergeSafeCustomBodyJson(
+            requestBody,
+            customObj,
+            new Set(['prompt', isSiliconFlow ? 'batch_size' : 'n'])
+        );
+
+        const effectiveOutputFormat =
+            typeof requestBody['output_format'] === 'string' && requestBody['output_format'].trim()
+                ? requestBody['output_format'].trim()
+                : resolvedOutputFormat || undefined;
+        const effectiveBackground =
+            typeof requestBody['background'] === 'string' && requestBody['background'].trim()
+                ? requestBody['background'].trim()
+                : resolvedBackground || undefined;
+        if (
+            effectiveBackground?.toLowerCase() === 'transparent' &&
+            effectiveOutputFormat?.toLowerCase() === 'jpeg'
+        ) {
+            throw new Error(
+                'OpenAI GPT Image 透明背景 (transparent) 与 JPEG 输出格式不兼容，请改用 png 或 webp'
+            );
         }
 
         // 4. 发起 HTTP 图像生成请求
@@ -406,7 +402,11 @@ export class OpenAIProvider extends BaseGenerationProvider {
 
         // 优先解析 b64_json 避免 URL 过期；无 b64_json 时拉取 url 字段指向的图像
         if (typeof firstImage.b64_json === 'string' && firstImage.b64_json.trim()) {
-            blob = base64ToBlob(firstImage.b64_json, 'image/png');
+            const mime = resolveImageMimeFromOutputFormat(
+                firstImage.b64_json,
+                effectiveOutputFormat
+            );
+            blob = base64ToBlob(firstImage.b64_json, mime);
         } else if (firstImage.url) {
             blob = await fetchSecondaryImageBlob({
                 imageUrl: firstImage.url,
@@ -458,14 +458,8 @@ export class OpenAIProvider extends BaseGenerationProvider {
             typeof requestBody['style'] === 'string' && requestBody['style'].trim()
                 ? requestBody['style'].trim()
                 : resolvedStyle || undefined;
-        const finalBackground =
-            typeof requestBody['background'] === 'string' && requestBody['background'].trim()
-                ? requestBody['background'].trim()
-                : resolvedBackground || undefined;
-        const finalOutputFormat =
-            typeof requestBody['output_format'] === 'string' && requestBody['output_format'].trim()
-                ? requestBody['output_format'].trim()
-                : resolvedOutputFormat || undefined;
+        const finalBackground = effectiveBackground;
+        const finalOutputFormat = effectiveOutputFormat;
 
         const durationMs = Date.now() - startTime;
         const metadata: ImageGenerationMetadata = {

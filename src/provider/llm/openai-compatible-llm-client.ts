@@ -3,7 +3,7 @@
  *
  * @remarks
  * 支持 `/chat/completions`（纯文本及 `image_url` Data URL 多模态消息）、
- * 可选 `reasoning_effort`（中转不支持时自动忽略并重试一次）、`/models` 枚举与连通性检测。
+ * 模块级有界模型参数兼容缓存与有界降级重试、`models` 枚举与连通性检测。
  */
 
 import type {
@@ -35,6 +35,53 @@ import {
 } from './llm-client';
 
 const CHANNEL_LABEL = 'OpenAI 兼容';
+const OPENAI_COMPAT_CACHE_MAX_ENTRIES = 128;
+const MAX_DEGRADE_RETRIES = 3;
+
+interface OpenAIModelCompatProfile {
+    tokenParamMode: 'max_tokens' | 'max_completion_tokens' | 'omit';
+    omitTemperature: boolean;
+    omitReasoningEffort: boolean;
+    omitResponseFormat: boolean;
+}
+
+const openAIModelCompatCache = new Map<string, OpenAIModelCompatProfile>();
+
+function buildCompatCacheKey(apiBase: string, model: string): string {
+    return `${apiBase}::${model}`;
+}
+
+function readCompatProfile(key: string): OpenAIModelCompatProfile {
+    const cached = openAIModelCompatCache.get(key);
+    if (cached) {
+        openAIModelCompatCache.delete(key);
+        openAIModelCompatCache.set(key, cached);
+        return { ...cached };
+    }
+    return {
+        tokenParamMode: 'max_tokens',
+        omitTemperature: false,
+        omitReasoningEffort: false,
+        omitResponseFormat: false,
+    };
+}
+
+function writeCompatProfile(key: string, profile: OpenAIModelCompatProfile): void {
+    if (openAIModelCompatCache.has(key)) {
+        openAIModelCompatCache.delete(key);
+    } else if (openAIModelCompatCache.size >= OPENAI_COMPAT_CACHE_MAX_ENTRIES) {
+        const oldestKey = openAIModelCompatCache.keys().next().value;
+        if (oldestKey !== undefined) {
+            openAIModelCompatCache.delete(oldestKey);
+        }
+    }
+    openAIModelCompatCache.set(key, { ...profile });
+}
+
+/** 清空 OpenAI 兼容客户端模块级参数兼容缓存 */
+export function clearOpenAIModelCompatCache(): void {
+    openAIModelCompatCache.clear();
+}
 
 interface OpenAIChatCompletionResponse {
     model?: string;
@@ -90,7 +137,7 @@ export class OpenAICompatibleLlmClient implements LlmClient {
     public readonly protocol = 'openai_compatible' as const;
     private readonly config: LlmChannelConfig;
     private readonly transport: LlmClientContext['transport'];
-    private readonly http: Pick<HttpClient, 'fetch' | 'fetchExternal' | 'fetchHost' | 'ping'>;
+    private readonly http: Pick<HttpClient, 'fetch' | 'ping'>;
     private readonly modelCache = new CloudModelListCache();
 
     public constructor(context: LlmClientContext) {
@@ -129,35 +176,42 @@ export class OpenAICompatibleLlmClient implements LlmClient {
         const url = `${apiBase}/chat/completions`;
         const headers = buildBearerJsonHeaders(this.config.apiKey);
 
-        const buildPayload = (opts: {
-            includeReasoningEffort: boolean;
-            includeResponseFormat: boolean;
-        }): Record<string, unknown> => {
+        const compatKey = buildCompatCacheKey(apiBase, model);
+        const compat = readCompatProfile(compatKey);
+        const temp = request.temperature ?? this.config.temperature;
+        const hasTemp = typeof temp === 'number' && Number.isFinite(temp);
+        const rawMaxTokens = request.maxTokens ?? this.config.maxTokens;
+        const hasMaxTokens =
+            typeof rawMaxTokens === 'number' && Number.isFinite(rawMaxTokens) && rawMaxTokens > 0;
+        const effort = request.reasoningEffort ?? this.config.reasoningEffort;
+        const hasEffort = Boolean(effort && effort !== 'default');
+        const hasJsonMode = Boolean(request.jsonMode);
+
+        const buildPayload = (): Record<string, unknown> => {
             const payload: Record<string, unknown> = {
                 model,
                 messages: mapOpenAIMessages(request.messages),
                 stream: false,
             };
-            const temp = request.temperature ?? this.config.temperature;
-            if (typeof temp === 'number' && Number.isFinite(temp)) {
+            if (hasTemp && !compat.omitTemperature) {
                 payload.temperature = temp;
             }
-            const maxTokens = request.maxTokens ?? this.config.maxTokens;
-            if (typeof maxTokens === 'number' && Number.isFinite(maxTokens) && maxTokens > 0) {
-                payload.max_tokens = Math.round(maxTokens);
+            if (hasMaxTokens && compat.tokenParamMode !== 'omit') {
+                const roundedTokens = Math.round(rawMaxTokens);
+                if (compat.tokenParamMode === 'max_completion_tokens') {
+                    payload.max_completion_tokens = roundedTokens;
+                } else {
+                    payload.max_tokens = roundedTokens;
+                }
             }
-            const effort = request.reasoningEffort ?? this.config.reasoningEffort;
-            if (opts.includeReasoningEffort && effort && effort !== 'default') {
+            if (hasEffort && !compat.omitReasoningEffort) {
                 payload.reasoning_effort = effort;
             }
-            if (opts.includeResponseFormat && request.jsonMode) {
+            if (hasJsonMode && !compat.omitResponseFormat) {
                 payload.response_format = { type: 'json_object' };
             }
             return payload;
         };
-
-        let includeReasoningEffort = true;
-        let includeResponseFormat = true;
 
         const sendOnce = async (): Promise<OpenAIChatCompletionResponse> => {
             const response = await executeLlmHttpRequest(
@@ -166,9 +220,7 @@ export class OpenAICompatibleLlmClient implements LlmClient {
                 {
                     method: 'POST',
                     headers,
-                    body: JSON.stringify(
-                        buildPayload({ includeReasoningEffort, includeResponseFormat })
-                    ),
+                    body: JSON.stringify(buildPayload()),
                     timeoutMs,
                     retries: 0,
                     signal: request.signal,
@@ -180,23 +232,59 @@ export class OpenAICompatibleLlmClient implements LlmClient {
 
         try {
             let data: OpenAIChatCompletionResponse;
-            try {
-                data = await sendOnce();
-            } catch (err: unknown) {
-                const retryForReasoning =
-                    includeReasoningEffort &&
-                    isUnsupportedFieldHttpError(err, ['reasoning_effort', 'reasoning']);
-                const retryForResponseFormat =
-                    includeResponseFormat &&
-                    Boolean(request.jsonMode) &&
-                    isUnsupportedFieldHttpError(err, ['response_format', 'json_object']);
-
-                if (!retryForReasoning && !retryForResponseFormat) {
-                    throw err;
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    data = await sendOnce();
+                    break;
+                } catch (err: unknown) {
+                    if (attempt >= MAX_DEGRADE_RETRIES) {
+                        throw err;
+                    }
+                    let changed = false;
+                    if (
+                        hasMaxTokens &&
+                        compat.tokenParamMode === 'max_tokens' &&
+                        isUnsupportedFieldHttpError(err, ['max_tokens'])
+                    ) {
+                        compat.tokenParamMode = 'max_completion_tokens';
+                        changed = true;
+                    } else if (
+                        hasMaxTokens &&
+                        compat.tokenParamMode === 'max_completion_tokens' &&
+                        isUnsupportedFieldHttpError(err, ['max_completion_tokens', 'max_tokens'])
+                    ) {
+                        compat.tokenParamMode = 'omit';
+                        changed = true;
+                    }
+                    if (
+                        hasTemp &&
+                        !compat.omitTemperature &&
+                        isUnsupportedFieldHttpError(err, ['temperature'])
+                    ) {
+                        compat.omitTemperature = true;
+                        changed = true;
+                    }
+                    if (
+                        hasEffort &&
+                        !compat.omitReasoningEffort &&
+                        isUnsupportedFieldHttpError(err, ['reasoning_effort', 'reasoning'])
+                    ) {
+                        compat.omitReasoningEffort = true;
+                        changed = true;
+                    }
+                    if (
+                        hasJsonMode &&
+                        !compat.omitResponseFormat &&
+                        isUnsupportedFieldHttpError(err, ['response_format', 'json_object'])
+                    ) {
+                        compat.omitResponseFormat = true;
+                        changed = true;
+                    }
+                    if (!changed) {
+                        throw err;
+                    }
+                    writeCompatProfile(compatKey, compat);
                 }
-                if (retryForReasoning) includeReasoningEffort = false;
-                if (retryForResponseFormat) includeResponseFormat = false;
-                data = await sendOnce();
             }
 
             const choice = data?.choices?.[0];
@@ -265,7 +353,7 @@ export class OpenAICompatibleLlmClient implements LlmClient {
                     url,
                     {
                         method: 'GET',
-                        headers: buildBearerJsonHeaders(this.config.apiKey),
+                        headers: buildBearerJsonHeaders(this.config.apiKey, false),
                         timeoutMs: Math.min(timeoutMs, 15_000),
                         retries: 0,
                         signal,

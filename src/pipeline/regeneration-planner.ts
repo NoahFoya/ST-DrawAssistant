@@ -637,6 +637,13 @@ function buildOriginalParameterOverrides(
             ) {
                 params.resolution = meta.resolution.trim();
             }
+            if (
+                grokCaps.supportsQuality &&
+                typeof meta.quality === 'string' &&
+                meta.quality.trim()
+            ) {
+                params.quality = meta.quality.trim();
+            }
             break;
         }
         default:

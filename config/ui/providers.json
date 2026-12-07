@@ -303,16 +303,6 @@
         }
       },
       "openai": {
-        "qualityDallE3": {
-          "label": "生成画质 (Quality)",
-          "compactLabel": "生成画质",
-          "tooltip": "DALL-E 3 画质档位：hd（超清）纹理与轮廓细节更精细，费用约为 standard（标准）的两倍。"
-        },
-        "styleDallE3": {
-          "label": "画面风格 (Style)",
-          "compactLabel": "画面风格",
-          "tooltip": "DALL-E 3 风格倾向：vivid 色彩更浓烈且具戏剧光影；natural 色彩柔和更接近实拍。"
-        },
         "qualityGptImage": {
           "label": "生成画质 (Quality)",
           "compactLabel": "生成画质",
@@ -342,11 +332,16 @@
       "grok": {
         "aspectRatio": {
           "label": "画幅比例",
-          "tooltip": "Grok Imagine 原生画幅比例（选「自动」交由模型决定）；旧版 grok-2-image 不支持该参数。"
+          "tooltip": "Grok Imagine 原生画幅比例；选「自动」时省略该字段交由模型决定。"
         },
         "resolution": {
           "label": "分辨率档位",
           "tooltip": "Grok Imagine 支持 1K 与 2K 两种输出分辨率档位。"
+        },
+        "quality": {
+          "label": "生成画质 (Quality)",
+          "compactLabel": "生成画质",
+          "tooltip": "仅 grok-imagine-image-2.0 支持：auto（自动，不发送该字段）/ low（低档）/ medium（中档）。"
         }
       }
     }
@@ -417,7 +412,6 @@
       "sections": {
         "model": "生图模型",
         "dimensions": "分辨率与画幅",
-        "dalle3": "画质与风格 (DALL-E 3)",
         "gptImage": "GPT Image 专属参数"
       },
       "customModelPlaceholder": "可选填写非标或中转模型标识（若填写将覆盖上述下拉选项）",
@@ -451,7 +445,7 @@
         "model": "生图模型",
         "imageConfig": "原生图像参数"
       },
-      "customModelPlaceholder": "可选填写模型 ID（如 grok-imagine-image-pro）",
+      "customModelPlaceholder": "可选填写模型 ID（如 grok-imagine-image-2.0）",
       "customModelTooltip": "若填写，将覆盖上方下拉选择并直接使用该模型名称发起请求。",
       "customBodyPlaceholder": "{\n  \"user\": \"st-draw\"\n}"
     }

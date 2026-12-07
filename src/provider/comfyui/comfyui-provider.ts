@@ -18,6 +18,7 @@ import type {
     ComfyUIProviderConfig,
     DrawingPresetData,
     ResolvedLoraSpec,
+    TransportMode,
     WorkflowPresetData,
 } from '@types';
 import {
@@ -136,6 +137,28 @@ interface ComfyNodeDef {
 /** ComfyUI 服务端 /object_info 返回的完整节点字典 */
 type ComfyObjectInfoMap = Record<string, ComfyNodeDef>;
 
+/** /object_info/ 精简查询所需的 12 个核心节点类名 */
+const REQUIRED_NODE_CLASSES = [
+    'CheckpointLoaderSimple',
+    'CheckpointLoader',
+    'UNETLoader',
+    'UnetLoaderGGUF',
+    'DiffusionModelLoader',
+    'VAELoader',
+    'CLIPLoader',
+    'DualCLIPLoader',
+    'LoraLoader',
+    'LoraLoaderModelOnly',
+    'KSampler',
+    'KSamplerAdvanced',
+] as const;
+
+/** LoRA 加载器节点类名 */
+const LORA_NODE_CLASSES = ['LoraLoader', 'LoraLoaderModelOnly'] as const;
+
+/** 分批并发拉取 /object_info/{class} 的每批最大并发数 */
+const OBJECT_INFO_CONCURRENCY = 4;
+
 /**
  * ComfyUI 绘图服务提供方实现类。
  */
@@ -154,6 +177,13 @@ export class ComfyUIProvider extends BaseGenerationProvider {
         timestamp: number;
     } | null = null;
     private _inFlightObjectInfo?: InFlightAssetSlot<ComfyObjectInfoMap>;
+    private _loraObjectInfoCache: {
+        data: ComfyObjectInfoMap;
+        serverUrl: string;
+        transport: string;
+        timestamp: number;
+    } | null = null;
+    private _inFlightLoraObjectInfo?: InFlightAssetSlot<ComfyObjectInfoMap>;
     private _assetCacheGen = 0;
 
     /** /object_info 节点元数据缓存有效期 (60 秒) */
@@ -212,20 +242,121 @@ export class ComfyUIProvider extends BaseGenerationProvider {
     public clearAssetCache(): void {
         this._assetCacheGen += 1;
         this._objectInfoCache = null;
+        this._loraObjectInfoCache = null;
         if (this._inFlightObjectInfo) {
             const slot = this._inFlightObjectInfo;
             this._inFlightObjectInfo = undefined;
             slot.controller.abort(new DOMException('Asset cache cleared', 'AbortError'));
         }
+        if (this._inFlightLoraObjectInfo) {
+            const slot = this._inFlightLoraObjectInfo;
+            this._inFlightLoraObjectInfo = undefined;
+            slot.controller.abort(new DOMException('Asset cache cleared', 'AbortError'));
+        }
+    }
+
+    private isCacheFresh(
+        entry: { data: ComfyObjectInfoMap; serverUrl: string; transport: string; timestamp: number } | null,
+        serverUrl: string,
+        transport: string
+    ): entry is { data: ComfyObjectInfoMap; serverUrl: string; transport: string; timestamp: number } {
+        return Boolean(
+            entry &&
+                entry.serverUrl === serverUrl &&
+                entry.transport === transport &&
+                Date.now() - entry.timestamp < ComfyUIProvider.OBJECT_INFO_CACHE_TTL_MS
+        );
+    }
+
+    /**
+     * 按类名分批（每批最多 4 并发）请求 GET /object_info/{class}。
+     * 单节点 HTTP 200 `{}` 视为合法空；仅在 404/405/501/异常或目标节点全空时标记回退全量查询。
+     */
+    private async fetchNodeObjectInfoSubset(
+        nodeClasses: readonly string[],
+        serverUrl: string,
+        transport: TransportMode,
+        internalSignal: AbortSignal
+    ): Promise<{ data?: ComfyObjectInfoMap; shouldFallback: boolean }> {
+        const merged: ComfyObjectInfoMap = {};
+
+        for (let i = 0; i < nodeClasses.length; i += OBJECT_INFO_CONCURRENCY) {
+            if (internalSignal.aborted) {
+                throw internalSignal.reason ?? new DOMException('Aborted', 'AbortError');
+            }
+            const batch = nodeClasses.slice(i, i + OBJECT_INFO_CONCURRENCY);
+            let batchNeedsFallback = false;
+
+            await Promise.all(
+                batch.map(async (nodeClass) => {
+                    const nodeUrl = `${serverUrl}/object_info/${encodeURIComponent(nodeClass)}`;
+                    try {
+                        const response = await this.fetchWithTransport(
+                            nodeUrl,
+                            { method: 'GET', timeoutMs: 30000, signal: internalSignal },
+                            transport
+                        );
+                        const raw = (await response.json()) as ComfyObjectInfoMap | null | undefined;
+                        if (raw && typeof raw === 'object') {
+                            for (const [key, def] of Object.entries(raw)) {
+                                if (def && typeof def === 'object' && !(key in merged)) {
+                                    merged[key] = def;
+                                }
+                            }
+                        }
+                    } catch (err: unknown) {
+                        if (
+                            internalSignal.aborted ||
+                            (err instanceof DOMException &&
+                                (err.name === 'AbortError' || err.name === 'TimeoutError'))
+                        ) {
+                            throw err;
+                        }
+                        this.rethrowTransportDiagnostic(err);
+                        batchNeedsFallback = true;
+                    }
+                })
+            );
+
+            if (batchNeedsFallback) {
+                return { shouldFallback: true };
+            }
+        }
+
+        const hasAnyTargetNode = nodeClasses.some((cls) => Boolean(merged[cls]));
+        if (!hasAnyTargetNode || Object.keys(merged).length === 0) {
+            return { shouldFallback: true };
+        }
+        return { data: merged, shouldFallback: false };
+    }
+
+    private async fetchFullObjectInfo(
+        serverUrl: string,
+        transport: TransportMode,
+        internalSignal: AbortSignal
+    ): Promise<ComfyObjectInfoMap> {
+        const url = `${serverUrl}/object_info`;
+        let response: Response;
+        try {
+            response = await this.fetchWithTransport(
+                url,
+                { method: 'GET', timeoutMs: 30000, signal: internalSignal },
+                transport
+            );
+        } catch (err: unknown) {
+            this.rethrowTransportDiagnostic(err);
+            throw err;
+        }
+        return (await response.json()) as ComfyObjectInfoMap;
     }
 
     /**
      * 获取 ComfyUI 服务端的 /object_info 节点元数据字典。
      *
      * @remarks
-     * 1. 并发请求复用：同 cacheKey 的并发调用共享底层请求并独立隔离各自 `AbortSignal`；
-     * 2. 60 秒短时 TTL 缓存：减少重复请求与解析 `/object_info` 响应的开销；
-     * 3. 显式刷新与环境失效：支持 forceRefresh 直接请求服务端，并在服务地址、连接方式变更或清空缓存时自动失效旧缓存。
+     * 1. 优先按 12 个必要节点类名通过 `/object_info/{class}` 精确分批（4 并发）拉取；
+     * 2. 仅在 404/405/501/异常或 12 节点全空/缺失时回退全量 `GET /object_info`；
+     * 3. 支持并发单飞复用与 60 秒短时 TTL 缓存。
      *
      * @param signal 中止信号
      * @param forceRefresh 是否强制忽略缓存拉取最新数据
@@ -237,22 +368,14 @@ export class ComfyUIProvider extends BaseGenerationProvider {
         const serverUrl = this.getServerUrl();
         const transport = this.getTransport();
         const cacheKey = `${serverUrl}::${transport}`;
-        const now = Date.now();
 
         // 1. 检查有效缓存（地址和协议一致，且未过期）
-        if (
-            !forceRefresh &&
-            this._objectInfoCache &&
-            this._objectInfoCache.serverUrl === serverUrl &&
-            this._objectInfoCache.transport === transport &&
-            now - this._objectInfoCache.timestamp < ComfyUIProvider.OBJECT_INFO_CACHE_TTL_MS
-        ) {
+        if (!forceRefresh && this.isCacheFresh(this._objectInfoCache, serverUrl, transport)) {
             return this._objectInfoCache.data;
         }
 
         // 2. 发起或复用在途网络请求
         const reqGen = this._assetCacheGen;
-        const url = `${serverUrl}/object_info`;
         return this.shareInFlightAsset(
             () => this._inFlightObjectInfo,
             (slot) => {
@@ -261,18 +384,15 @@ export class ComfyUIProvider extends BaseGenerationProvider {
             cacheKey,
             forceRefresh,
             async (internalSignal) => {
-                let response: Response;
-                try {
-                    response = await this.fetchWithTransport(
-                        url,
-                        { method: 'GET', timeoutMs: 30000, signal: internalSignal },
-                        transport
-                    );
-                } catch (err: unknown) {
-                    this.rethrowTransportDiagnostic(err);
-                    throw err;
-                }
-                const data = (await response.json()) as ComfyObjectInfoMap;
+                const probe = await this.fetchNodeObjectInfoSubset(
+                    REQUIRED_NODE_CLASSES,
+                    serverUrl,
+                    transport,
+                    internalSignal
+                );
+                const data = probe.shouldFallback || !probe.data
+                    ? await this.fetchFullObjectInfo(serverUrl, transport, internalSignal)
+                    : probe.data;
                 if (
                     reqGen === this._assetCacheGen &&
                     this.getServerUrl() === serverUrl &&
@@ -284,6 +404,62 @@ export class ComfyUIProvider extends BaseGenerationProvider {
                         transport,
                         timestamp: Date.now(),
                     };
+                }
+                return data;
+            },
+            signal
+        );
+    }
+
+    /**
+     * 仅拉取 LoRA 加载器节点（`LoraLoader` / `LoraLoaderModelOnly`），命中完整 `/object_info` 缓存时直接复用。
+     */
+    private async fetchLoraObjectInfo(signal?: AbortSignal): Promise<ComfyObjectInfoMap> {
+        const serverUrl = this.getServerUrl();
+        const transport = this.getTransport();
+        const cacheKey = `${serverUrl}::${transport}::lora`;
+
+        if (this.isCacheFresh(this._objectInfoCache, serverUrl, transport)) {
+            return this._objectInfoCache.data;
+        }
+        if (this.isCacheFresh(this._loraObjectInfoCache, serverUrl, transport)) {
+            return this._loraObjectInfoCache.data;
+        }
+
+        const reqGen = this._assetCacheGen;
+        return this.shareInFlightAsset(
+            () => this._inFlightLoraObjectInfo,
+            (slot) => {
+                this._inFlightLoraObjectInfo = slot;
+            },
+            cacheKey,
+            false,
+            async (internalSignal) => {
+                const probe = await this.fetchNodeObjectInfoSubset(
+                    LORA_NODE_CLASSES,
+                    serverUrl,
+                    transport,
+                    internalSignal
+                );
+                const data = probe.shouldFallback || !probe.data
+                    ? await this.fetchFullObjectInfo(serverUrl, transport, internalSignal)
+                    : probe.data;
+                if (
+                    reqGen === this._assetCacheGen &&
+                    this.getServerUrl() === serverUrl &&
+                    this.getTransport() === transport
+                ) {
+                    const cacheEntry = {
+                        data,
+                        serverUrl,
+                        transport,
+                        timestamp: Date.now(),
+                    };
+                    if (probe.shouldFallback || !probe.data) {
+                        this._objectInfoCache = cacheEntry;
+                    } else {
+                        this._loraObjectInfoCache = cacheEntry;
+                    }
                 }
                 return data;
             },
@@ -675,7 +851,7 @@ export class ComfyUIProvider extends BaseGenerationProvider {
         if (requestedLoras.length > 0) {
             assertSupportedNativeLoraFiles(requestedLoras);
 
-            const objectInfo = await this.fetchObjectInfo(signal);
+            const objectInfo = await this.fetchLoraObjectInfo(signal);
             supportsLoraLoader = Boolean(objectInfo?.LoraLoader);
             supportsLoraLoaderModelOnly = Boolean(objectInfo?.LoraLoaderModelOnly);
             if (!supportsLoraLoader && !supportsLoraLoaderModelOnly) {

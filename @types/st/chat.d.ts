@@ -114,8 +114,8 @@ export interface ImageGenerationMetadata {
     readonly width?: number;
     /** 图像高度，单位像素 */
     readonly height?: number;
-    /** 生图模式：文生图 txt2img 或 局部重绘 inpaint */
-    readonly mode?: 'txt2img' | 'inpaint';
+    /** 生图模式：文生图 txt2img、图生图 img2img 或局部重绘 inpaint */
+    readonly mode?: 'txt2img' | 'img2img' | 'inpaint';
     /** 局部重绘父级源图像资产 ID */
     readonly parentImageId?: string;
     /** 局部重绘去噪幅度 */

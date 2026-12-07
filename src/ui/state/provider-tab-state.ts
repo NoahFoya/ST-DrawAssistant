@@ -49,6 +49,8 @@ export interface ProviderTabStateOptions {
     idPrefix?: string;
     /** 初始内置模型选项（如 NovelAI / OpenAI / Gemini / Grok 预置模型列表） */
     defaultModels?: SelectOption[];
+    /** 根据当前服务连接配置动态派生内置模型列表（优先于 defaultModels） */
+    getDefaultModels?: (connection: ConnectionCardData) => SelectOption[];
     /** 当前预设列表为空时，新建预设所使用的初始干净草稿模板 */
     defaultDraftTemplate?: () => DrawingPresetData;
     /**
@@ -508,7 +510,10 @@ export class ProviderTabState implements Disposable {
         const cat = this.categorizedModels.value;
         const fetched = this.serverModels.value;
         const hasFetched = this.hasFetchedModels.value;
-        const defaults = this.options.defaultModels ?? [];
+        const defaults =
+            this.options.getDefaultModels?.(this.connectionData.value) ??
+            this.options.defaultModels ??
+            [];
 
         if (hasFetched && cat && (cat.checkpoints.length > 0 || cat.unets.length > 0)) {
             const groups: Array<SelectOption | SelectOptGroup> = [];

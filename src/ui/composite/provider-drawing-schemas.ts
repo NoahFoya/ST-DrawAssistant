@@ -18,14 +18,14 @@ import {
     GEMINI_DEFAULT_ASPECT_RATIO,
     GROK_ASPECT_RATIO_OPTIONS,
     GROK_DEFAULT_ASPECT_RATIO,
+    GROK_DEFAULT_QUALITY,
     GROK_DEFAULT_RESOLUTION,
+    GROK_QUALITY_OPTIONS,
     GROK_RESOLUTION_OPTIONS,
     HIRES_UPSCALER_OPTIONS,
     NOVELAI_RANGE_CONFIG,
     NOVELAI_SMEA_MODE_OPTIONS,
     NOVELAI_V5_EFFORT_OPTIONS,
-    OPENAI_QUALITY_OPTIONS,
-    OPENAI_STYLE_OPTIONS,
     SD_RANGE_CONFIG,
     buildGeminiImageSizeOptions,
     buildSelectOptionsWithCurrent,
@@ -620,37 +620,6 @@ export function createCloudModelFields(params: {
 
 const openaiDrawingCopy = uiCatalog.providers.shared.drawingFields.openai;
 
-/** OpenAI DALL-E 3 专属参数字段声明 */
-export const OPENAI_DALLE3_FIELDS: FieldSchema<DrawingPresetData>[] = [
-    {
-        key: 'quality',
-        label: openaiDrawingCopy.qualityDallE3.label,
-        compactLabel: openaiDrawingCopy.qualityDallE3.compactLabel,
-        type: 'select',
-        options: OPENAI_QUALITY_OPTIONS,
-        tooltip: openaiDrawingCopy.qualityDallE3.tooltip,
-        transform: {
-            toView: (v) => {
-                const s = String(v || '');
-                return s === 'standard' || s === 'hd' ? s : 'standard';
-            },
-            fromView: (v) => String(v),
-        },
-    },
-    {
-        key: 'style',
-        label: openaiDrawingCopy.styleDallE3.label,
-        compactLabel: openaiDrawingCopy.styleDallE3.compactLabel,
-        type: 'select',
-        options: OPENAI_STYLE_OPTIONS,
-        tooltip: openaiDrawingCopy.styleDallE3.tooltip,
-        transform: {
-            toView: (v) => (v as string) || 'vivid',
-            fromView: (v) => String(v),
-        },
-    },
-];
-
 /** OpenAI GPT Image 专属参数字段声明 */
 export const OPENAI_GPT_IMAGE_FIELDS: FieldSchema<DrawingPresetData>[] = [
     {
@@ -765,6 +734,21 @@ export const GROK_IMAGE_CONFIG_FIELDS: FieldSchema<DrawingPresetData>[] = [
                 .supportsResolution,
         transform: {
             toView: (v) => (v as string) || GROK_DEFAULT_RESOLUTION,
+            fromView: (v) => String(v),
+        },
+    },
+    {
+        key: 'quality',
+        label: grokDrawingCopy.quality.label,
+        compactLabel: grokDrawingCopy.quality.compactLabel,
+        type: 'select',
+        options: GROK_QUALITY_OPTIONS,
+        tooltip: grokDrawingCopy.quality.tooltip,
+        visibleWhen: (m) =>
+            resolveGrokModelCapabilities(resolveEffectiveCloudModel(m, 'grok-imagine-image'))
+                .supportsQuality,
+        transform: {
+            toView: (v) => (v as string) || GROK_DEFAULT_QUALITY,
             fromView: (v) => String(v),
         },
     },

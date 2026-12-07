@@ -9,6 +9,7 @@ import {
     type HttpRequestOptions,
 } from '../util/http-client';
 import { logger } from '../util/logger';
+import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
 import type { InFlightAssetSlot } from './base-provider';
 
 /**
@@ -106,15 +107,158 @@ export function normalizeVersionedApiBaseUrl(
     return `${base}/${defaultVersion}`;
 }
 
-/** 构造 Bearer 鉴权 JSON 请求头 */
-export function buildBearerJsonHeaders(apiKey?: string): Record<string, string> {
-    const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-    };
-    if (apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`;
+/** 构造 Bearer 鉴权请求头（GET 等无请求体场景可关闭 Content-Type） */
+export function buildBearerJsonHeaders(
+    apiKey?: string,
+    includeContentType = true
+): Record<string, string> {
+    const headers: Record<string, string> = {};
+    if (includeContentType) {
+        headers['Content-Type'] = 'application/json';
+    }
+    const trimmed = apiKey?.trim();
+    if (trimmed) {
+        headers['Authorization'] = `Bearer ${trimmed}`;
     }
     return headers;
+}
+
+/** 构造 Gemini 原生接口请求头（GET 等无请求体场景可关闭 Content-Type） */
+export function buildGeminiHeaders(
+    apiKey?: string,
+    includeContentType = true
+): Record<string, string> {
+    const headers: Record<string, string> = {};
+    if (includeContentType) {
+        headers['Content-Type'] = 'application/json';
+    }
+    const trimmed = apiKey?.trim();
+    if (trimmed) {
+        headers['x-goog-api-key'] = trimmed;
+    }
+    return headers;
+}
+
+/** 将自定义请求体参数安全合入目标请求对象，跳过原型链危险键与受保护协议字段 */
+export function mergeSafeCustomBodyJson(
+    target: Record<string, unknown>,
+    customObj: Record<string, unknown> | undefined,
+    protectedKeys: ReadonlySet<string> = new Set()
+): Record<string, unknown> {
+    if (!customObj || !isPlainObject(customObj)) {
+        return target;
+    }
+    for (const key of Object.keys(customObj)) {
+        if (FORBIDDEN_MERGE_KEYS.has(key) || protectedKeys.has(key)) {
+            continue;
+        }
+        target[key] = customObj[key];
+    }
+    return target;
+}
+
+/** 根据 Data URI 前缀或 outputFormat 推断图像 Blob MIME 类型，缺省回退为 image/png */
+export function resolveImageMimeFromOutputFormat(
+    rawB64: string,
+    outputFormat?: string
+): string {
+    const dataUriMatch = /^data:(image\/[a-zA-Z0-9.+-]+);base64,/i.exec(rawB64.trim());
+    if (dataUriMatch?.[1]) {
+        return dataUriMatch[1].toLowerCase();
+    }
+    switch (outputFormat?.trim().toLowerCase()) {
+        case 'jpeg':
+        case 'jpg':
+            return 'image/jpeg';
+        case 'webp':
+            return 'image/webp';
+        case 'png':
+        default:
+            return 'image/png';
+    }
+}
+
+/** 在同一 cacheKey 下共享单飞异步请求并隔离各调用方中止信号 */
+export async function shareInFlightSlot<T>(
+    getSlot: () => InFlightAssetSlot<T> | undefined,
+    setSlot: (slot: InFlightAssetSlot<T> | undefined) => void,
+    cacheKey: string,
+    forceRefresh: boolean,
+    fetcher: (internalSignal: AbortSignal) => Promise<T>,
+    callerSignal?: AbortSignal
+): Promise<T> {
+    if (callerSignal?.aborted) {
+        throw callerSignal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
+
+    let slot = getSlot();
+    if (slot && (forceRefresh || slot.cacheKey !== cacheKey)) {
+        setSlot(undefined);
+        slot.controller.abort(new DOMException('Superseded by newer asset fetch', 'AbortError'));
+        slot = undefined;
+    }
+
+    if (!slot) {
+        const controller = new AbortController();
+        const nextSlot: InFlightAssetSlot<T> = {
+            cacheKey,
+            controller,
+            consumers: 0,
+            promise: Promise.resolve(undefined as unknown as T),
+        };
+        nextSlot.promise = (async () => {
+            try {
+                return await fetcher(controller.signal);
+            } finally {
+                if (getSlot() === nextSlot) {
+                    setSlot(undefined);
+                }
+            }
+        })();
+        slot = nextSlot;
+        setSlot(slot);
+    }
+
+    const activeSlot = slot;
+    activeSlot.consumers += 1;
+    let released = false;
+    const releaseConsumer = (abortIfEmpty: boolean): void => {
+        if (released) return;
+        released = true;
+        activeSlot.consumers -= 1;
+        if (abortIfEmpty && activeSlot.consumers <= 0 && getSlot() === activeSlot) {
+            setSlot(undefined);
+            activeSlot.controller.abort(new DOMException('All callers aborted', 'AbortError'));
+        }
+    };
+
+    if (!callerSignal) {
+        try {
+            return await activeSlot.promise;
+        } finally {
+            releaseConsumer(false);
+        }
+    }
+
+    return await new Promise<T>((resolve, reject) => {
+        const onAbort = () => {
+            releaseConsumer(true);
+            reject(callerSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+        };
+        callerSignal.addEventListener('abort', onAbort, { once: true });
+        activeSlot.promise.then(
+            (val) => {
+                callerSignal.removeEventListener('abort', onAbort);
+                releaseConsumer(false);
+                resolve(val);
+            },
+            (err) => {
+                callerSignal.removeEventListener('abort', onAbort);
+                releaseConsumer(false);
+                reject(err);
+            }
+        );
+    });
 }
 
 /** 根据任务已耗时计算后续网络步骤的剩余超时预算，超时则直接报错中断 */

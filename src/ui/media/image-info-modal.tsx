@@ -199,12 +199,15 @@ function buildParamSections(
         display: formatEngineDisplay(rawEngine),
         copyValue: rawEngine,
     });
-    if (metadata.mode === 'inpaint' || metadata.mode === 'txt2img') {
+    if (metadata.mode === 'inpaint' || metadata.mode === 'img2img' || metadata.mode === 'txt2img') {
+        const modeDisplay =
+            metadata.mode === 'inpaint'
+                ? IMAGE_INFO_UI.inpaintBadge
+                : metadata.mode === 'img2img'
+                  ? IMAGE_INFO_UI.img2imgBadge
+                  : IMAGE_INFO_UI.txt2imgBadge;
         pushIfPresent(coreEntries, IMAGE_INFO_UI.paramLabels.mode, metadata.mode, {
-            display:
-                metadata.mode === 'inpaint'
-                    ? IMAGE_INFO_UI.inpaintBadge
-                    : IMAGE_INFO_UI.txt2imgBadge,
+            display: modeDisplay,
             copyValue: String(metadata.mode),
         });
     }
@@ -550,9 +553,11 @@ function ImageInfoModalView(props: {
                 <span className="da-inspect-header__left">
                     <span className="da-inspect-title">{IMAGE_INFO_UI.title}</span>
                     <span className="da-inspect-badge">{engineLabel}</span>
-                    {metadata.mode === 'inpaint' && (
+                    {(metadata.mode === 'inpaint' || metadata.mode === 'img2img') && (
                         <span className="da-inspect-badge da-inspect-badge--accent">
-                            {IMAGE_INFO_UI.inpaintBadge}
+                            {metadata.mode === 'inpaint'
+                                ? IMAGE_INFO_UI.inpaintBadge
+                                : IMAGE_INFO_UI.img2imgBadge}
                         </span>
                     )}
                 </span>

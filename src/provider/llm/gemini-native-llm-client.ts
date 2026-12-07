@@ -4,7 +4,7 @@
  * @remarks
  * 沿用项目既有 `x-goog-api-key` 请求头鉴权方式：
  * 1. 请求 `POST {apiBase}/models/{model}:generateContent`，支持 `systemInstruction` 与 `inlineData` 图片；
- * 2. 将 `reasoningEffort` 映射为 `thinkingConfig.thinkingBudget`（中转不支持时自动忽略并重试一次）；
+ * 2. 按 Gemini 主版本号区分 `thinkingLevel`（Gemini 3+）与 `thinkingBudget`（Gemini 2.5 及未知模型），中转不支持时先尝试降级再省略重试；
  * 3. 解析响应时自动跳过 `thought: true` 的思考分片；
  * 4. 请求 `GET {apiBase}/models` 发现支持 `generateContent` 的可用模型。
  */
@@ -22,6 +22,7 @@ import {
     type HttpClient,
 } from '../../util/http-client';
 import {
+    buildGeminiHeaders,
     CloudModelListCache,
     normalizeVersionedApiBaseUrl,
 } from '../cloud-provider-utils';
@@ -75,36 +76,63 @@ interface GeminiModelListResponse {
         name?: string;
         supportedGenerationMethods?: string[];
     }>;
+    nextPageToken?: string;
 }
 
-function mapReasoningEffortToThinkingBudget(
+type GeminiThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+type GeminiThinkingConfig =
+    | { readonly thinkingLevel: GeminiThinkingLevel }
+    | { readonly thinkingBudget: number };
+
+const THINKING_UNSUPPORTED_KEYWORDS = [
+    'thinkingconfig',
+    'thinkinglevel',
+    'thinkingbudget',
+    'thinking_level',
+    'thinking_budget',
+    'thinking',
+] as const;
+
+function resolveInitialGeminiThinkingConfig(
+    modelId: string,
     effort: LlmReasoningEffort | undefined
-): number | undefined {
+): GeminiThinkingConfig | undefined {
+    if (!effort || effort === 'default') {
+        return undefined;
+    }
+
+    const normalized = modelId.trim().replace(/^models\//i, '').toLowerCase();
+    const versionMatch = /^gemini-(\d+)(?:\.\d+)?(?:-|$)/.exec(normalized);
+    const major = versionMatch ? Number(versionMatch[1]) : undefined;
+    const isPro = /(?:^|-)pro(?:-|$)/.test(normalized) || normalized.includes('pro');
+
+    if (major !== undefined && major >= 3) {
+        const supportsMinimal = major === 3 && !isPro;
+        switch (effort) {
+            case 'none':
+                return { thinkingLevel: supportsMinimal ? 'MINIMAL' : 'LOW' };
+            case 'low':
+                return { thinkingLevel: 'LOW' };
+            case 'medium':
+                return { thinkingLevel: 'MEDIUM' };
+            case 'high':
+            case 'max':
+                return { thinkingLevel: 'HIGH' };
+        }
+    }
+
     switch (effort) {
         case 'none':
-            return 0;
+            return { thinkingBudget: 0 };
         case 'low':
-            return 1024;
+            return { thinkingBudget: 1024 };
         case 'medium':
-            return 4096;
+            return { thinkingBudget: 4096 };
         case 'high':
-            return 8192;
+            return { thinkingBudget: 8192 };
         case 'max':
-            return 24576;
-        case 'default':
-        case undefined:
-            return undefined;
+            return { thinkingBudget: 24576 };
     }
-}
-
-function buildGeminiHeaders(apiKey?: string): Record<string, string> {
-    const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-    };
-    if (apiKey && apiKey.trim()) {
-        headers['x-goog-api-key'] = apiKey.trim();
-    }
-    return headers;
 }
 
 function buildGeminiRequestParts(messages: readonly LlmMessage[]): {
@@ -158,7 +186,7 @@ export class GeminiNativeLlmClient implements LlmClient {
     public readonly protocol = 'gemini_native' as const;
     private readonly config: LlmChannelConfig;
     private readonly transport: LlmClientContext['transport'];
-    private readonly http: Pick<HttpClient, 'fetch' | 'fetchExternal' | 'fetchHost' | 'ping'>;
+    private readonly http: Pick<HttpClient, 'fetch' | 'ping'>;
     private readonly modelCache = new CloudModelListCache();
 
     public constructor(context: LlmClientContext) {
@@ -198,11 +226,14 @@ export class GeminiNativeLlmClient implements LlmClient {
             contents.push({ role: 'user', parts: [{ text: systemTexts.join('\n\n') || ' ' }] });
         }
 
-        const thinkingBudget = mapReasoningEffortToThinkingBudget(
+        let thinkingConfig = resolveInitialGeminiThinkingConfig(
+            rawModel,
             request.reasoningEffort ?? this.config.reasoningEffort
         );
 
-        const buildPayload = (includeThinkingConfig: boolean): Record<string, unknown> => {
+        const buildPayload = (
+            activeThinking: GeminiThinkingConfig | undefined
+        ): Record<string, unknown> => {
             const generationConfig: Record<string, unknown> = {};
             const temp = request.temperature ?? this.config.temperature;
             if (typeof temp === 'number' && Number.isFinite(temp)) {
@@ -212,8 +243,8 @@ export class GeminiNativeLlmClient implements LlmClient {
             if (typeof maxTokens === 'number' && Number.isFinite(maxTokens) && maxTokens > 0) {
                 generationConfig.maxOutputTokens = Math.round(maxTokens);
             }
-            if (includeThinkingConfig && thinkingBudget !== undefined) {
-                generationConfig.thinkingConfig = { thinkingBudget };
+            if (activeThinking !== undefined) {
+                generationConfig.thinkingConfig = { ...activeThinking };
             }
             if (request.jsonMode) {
                 generationConfig.responseMimeType = 'application/json';
@@ -231,14 +262,16 @@ export class GeminiNativeLlmClient implements LlmClient {
             return body;
         };
 
-        const sendOnce = async (includeThinkingConfig: boolean): Promise<GeminiGenerateContentResponse> => {
+        const sendOnce = async (
+            activeThinking: GeminiThinkingConfig | undefined
+        ): Promise<GeminiGenerateContentResponse> => {
             const response = await executeLlmHttpRequest(
                 this.http,
                 url,
                 {
                     method: 'POST',
                     headers,
-                    body: JSON.stringify(buildPayload(includeThinkingConfig)),
+                    body: JSON.stringify(buildPayload(activeThinking)),
                     timeoutMs,
                     retries: 0,
                     signal: request.signal,
@@ -250,15 +283,26 @@ export class GeminiNativeLlmClient implements LlmClient {
 
         try {
             let data: GeminiGenerateContentResponse;
-            try {
-                data = await sendOnce(thinkingBudget !== undefined);
-            } catch (err: unknown) {
-                if (
-                    thinkingBudget !== undefined &&
-                    isUnsupportedFieldHttpError(err, ['thinkingconfig', 'thinkingbudget', 'thinking'])
-                ) {
-                    data = await sendOnce(false);
-                } else {
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    data = await sendOnce(thinkingConfig);
+                    break;
+                } catch (err: unknown) {
+                    if (
+                        thinkingConfig !== undefined &&
+                        attempt < 2 &&
+                        isUnsupportedFieldHttpError(err, THINKING_UNSUPPORTED_KEYWORDS)
+                    ) {
+                        if (
+                            'thinkingLevel' in thinkingConfig &&
+                            thinkingConfig.thinkingLevel === 'MINIMAL'
+                        ) {
+                            thinkingConfig = { thinkingLevel: 'LOW' };
+                            continue;
+                        }
+                        thinkingConfig = undefined;
+                        continue;
+                    }
                     throw err;
                 }
             }
@@ -347,25 +391,49 @@ export class GeminiNativeLlmClient implements LlmClient {
             signal,
             timeoutMs,
             loader: async () => {
-                const response = await executeLlmHttpRequest(
-                    this.http,
-                    url,
-                    {
-                        method: 'GET',
-                        headers: buildGeminiHeaders(this.config.apiKey),
-                        timeoutMs: Math.min(timeoutMs, 15_000),
-                        retries: 0,
-                        signal,
-                    },
-                    this.transport
-                );
-                const data = (await response.json()) as GeminiModelListResponse;
+                const allModels: Array<{ name?: string; supportedGenerationMethods?: string[] }> = [];
+                let pageToken: string | undefined;
+                const MAX_PAGES = 5;
+
+                for (let page = 0; page < MAX_PAGES; page++) {
+                    const params = new URLSearchParams({ pageSize: '1000' });
+                    if (pageToken) {
+                        params.set('pageToken', pageToken);
+                    }
+                    const pageUrl = `${url}?${params.toString()}`;
+                    const response = await executeLlmHttpRequest(
+                        this.http,
+                        pageUrl,
+                        {
+                            method: 'GET',
+                            headers: buildGeminiHeaders(this.config.apiKey, false),
+                            timeoutMs: Math.min(timeoutMs, 15_000),
+                            retries: 0,
+                            signal,
+                        },
+                        this.transport
+                    );
+                    const data = (await response.json()) as GeminiModelListResponse;
+                    if (Array.isArray(data?.models)) {
+                        allModels.push(...data.models);
+                    }
+                    pageToken =
+                        typeof data?.nextPageToken === 'string' && data.nextPageToken.trim()
+                            ? data.nextPageToken.trim()
+                            : undefined;
+                    if (!pageToken) {
+                        break;
+                    }
+                }
+
                 const seen = new Set<string>();
                 const out: string[] = [];
-                for (const item of data?.models ?? []) {
+                for (const item of allModels) {
+                    const methods = item?.supportedGenerationMethods;
                     if (
-                        Array.isArray(item.supportedGenerationMethods) &&
-                        !item.supportedGenerationMethods.includes('generateContent')
+                        Array.isArray(methods) &&
+                        methods.length > 0 &&
+                        !methods.includes('generateContent')
                     ) {
                         continue;
                     }

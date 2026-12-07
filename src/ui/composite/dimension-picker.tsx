@@ -22,14 +22,12 @@ import {
 import {
     type AspectRatioPreset,
     DEFAULT_ASPECT_RATIOS,
-    OPENAI_ASPECT_RATIOS,
     GPT_IMAGE_ASPECT_RATIOS,
 } from '../../domain/provider-specs/dimensions';
 
 export {
     type AspectRatioPreset,
     DEFAULT_ASPECT_RATIOS,
-    OPENAI_ASPECT_RATIOS,
     GPT_IMAGE_ASPECT_RATIOS,
 };
 

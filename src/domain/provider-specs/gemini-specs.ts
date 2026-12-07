@@ -130,6 +130,15 @@ export function resolveGeminiModelCapabilities(modelId?: string): GeminiModelCap
         return FLASH_25_CAPABILITIES;
     }
 
+    if (normalized.startsWith('gemini-nano-banana-2.1')) {
+        return {
+            supportsImageSize: true,
+            allowsDefaultEmptyImageSize: true,
+            supportedAspectRatios: GEMINI_ASPECT_RATIOS,
+            supportedImageSizes: GEMINI_IMAGE_SIZES,
+        };
+    }
+
     if (normalized.startsWith('gemini-3.1-flash-image')) {
         return {
             supportsImageSize: true,

@@ -28,14 +28,17 @@ import {
     fetchCloudModelsWithCache,
     fetchSecondaryImageBlob,
     hashKeyFingerprint,
+    mergeSafeCustomBodyJson,
     normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
     resolveCloudModelId,
+    resolveImageMimeFromOutputFormat,
     toCloudGenerationError,
 } from '../cloud-provider-utils';
 import {
     GROK_API_BASE,
     GROK_DEFAULT_ASPECT_RATIO,
+    GROK_DEFAULT_QUALITY,
     GROK_DEFAULT_RESOLUTION,
     filterGrokImageModels,
     resolveGrokModelCapabilities,
@@ -82,8 +85,8 @@ export class GrokProvider extends BaseGenerationProvider {
         );
     }
 
-    private _buildHeaders(apiKey?: string): Record<string, string> {
-        return buildBearerJsonHeaders(apiKey);
+    private _buildHeaders(apiKey?: string, includeContentType = true): Record<string, string> {
+        return buildBearerJsonHeaders(apiKey, includeContentType);
     }
 
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
@@ -136,7 +139,7 @@ export class GrokProvider extends BaseGenerationProvider {
                     url,
                     {
                         method: 'GET',
-                        headers: this._buildHeaders(config?.apiKey),
+                        headers: this._buildHeaders(config?.apiKey, false),
                         timeoutMs: 10000,
                         signal: internalSignal,
                     },
@@ -184,6 +187,18 @@ export class GrokProvider extends BaseGenerationProvider {
               GROK_DEFAULT_RESOLUTION
             : undefined;
 
+        const rawQuality = capabilities.supportsQuality
+            ? (typeof params.quality === 'string' && params.quality.trim()) ||
+              (typeof drawingPreset?.quality === 'string' && drawingPreset.quality.trim()) ||
+              GROK_DEFAULT_QUALITY
+            : undefined;
+        const resolvedQuality =
+            rawQuality && capabilities.supportedQualities.includes(rawQuality.toLowerCase())
+                ? rawQuality.toLowerCase()
+                : capabilities.supportsQuality
+                  ? GROK_DEFAULT_QUALITY
+                  : undefined;
+
         const isEdit = Boolean(request.sourceImage);
         const requestBody: Record<string, unknown> = {
             model: resolvedModel,
@@ -192,11 +207,14 @@ export class GrokProvider extends BaseGenerationProvider {
             response_format: 'b64_json',
         };
 
-        if (resolvedAspectRatio) {
+        if (resolvedAspectRatio && resolvedAspectRatio.toLowerCase() !== 'auto') {
             requestBody['aspect_ratio'] = resolvedAspectRatio;
         }
         if (resolvedResolution) {
             requestBody['resolution'] = resolvedResolution;
+        }
+        if (resolvedQuality && resolvedQuality !== 'auto') {
+            requestBody['quality'] = resolvedQuality;
         }
 
         if (request.sourceImage) {
@@ -219,11 +237,11 @@ export class GrokProvider extends BaseGenerationProvider {
             params.customBodyJson ?? drawingPreset?.customBodyJson,
             '[GrokProvider]'
         );
-        if (customObj) {
-            Object.assign(requestBody, customObj);
-            requestBody['prompt'] = request.prompt;
-            requestBody['n'] = 1;
-        }
+        mergeSafeCustomBodyJson(
+            requestBody,
+            customObj,
+            new Set(['prompt', 'n', ...(isEdit ? ['image'] : [])])
+        );
 
         const generateUrl = isEdit
             ? `${v1Base}/images/edits`
@@ -264,7 +282,8 @@ export class GrokProvider extends BaseGenerationProvider {
 
         let blob: Blob;
         if (typeof firstImage.b64_json === 'string' && firstImage.b64_json.trim()) {
-            blob = base64ToBlob(firstImage.b64_json, 'image/png');
+            const mime = resolveImageMimeFromOutputFormat(firstImage.b64_json);
+            blob = base64ToBlob(firstImage.b64_json, mime);
         } else if (firstImage.url) {
             blob = await fetchSecondaryImageBlob({
                 imageUrl: firstImage.url,
@@ -295,17 +314,22 @@ export class GrokProvider extends BaseGenerationProvider {
             typeof requestBody['resolution'] === 'string' && requestBody['resolution'].trim()
                 ? requestBody['resolution'].trim()
                 : resolvedResolution;
+        const finalQuality =
+            typeof requestBody['quality'] === 'string' && requestBody['quality'].trim()
+                ? requestBody['quality'].trim()
+                : resolvedQuality;
 
         const durationMs = Date.now() - startTime;
         const metadata: ImageGenerationMetadata = {
             prompt: request.prompt,
             negativePrompt: undefined,
             engine: 'grok',
-            mode: isEdit ? 'inpaint' : 'txt2img',
+            mode: isEdit ? 'img2img' : 'txt2img',
             durationMs,
             baseModel: finalModel,
             aspectRatio: finalAspectRatio,
             resolution: finalResolution,
+            quality: finalQuality,
         };
 
         return { blob, metadata };

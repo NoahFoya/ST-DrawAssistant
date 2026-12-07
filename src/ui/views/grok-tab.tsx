@@ -88,7 +88,9 @@ export function GrokTab(props: {
 
                 <PromptPollingPanelView vm={vm} />
 
-                {(capabilities.supportsAspectRatio || capabilities.supportsResolution) && (
+                {(capabilities.supportsAspectRatio ||
+                    capabilities.supportsResolution ||
+                    capabilities.supportsQuality) && (
                     <>
                         <div className="da-section-banner">
                             <span className="da-section-banner__title">

@@ -161,9 +161,14 @@ export class LogsStatsState implements Disposable {
             const recentTasks: RecentTaskItem[] = sortedRecords.map((r) => {
                 const w = r.width ?? r.metadata?.width;
                 const h = r.height ?? r.metadata?.height;
-                const isInpaint = r.metadata?.mode === 'inpaint';
+                const modeSuffix =
+                    r.metadata?.mode === 'inpaint'
+                        ? ' [重绘]'
+                        : r.metadata?.mode === 'img2img'
+                          ? ' [图生图]'
+                          : '';
                 const baseDim = w && h ? `${w}×${h}` : '--';
-                const dimText = isInpaint ? `${baseDim} [重绘]` : baseDim;
+                const dimText = `${baseDim}${modeSuffix}`;
                 const durMs = r.metadata?.durationMs;
                 const durSec = typeof durMs === 'number' && durMs > 0 ? Number((durMs / 1000).toFixed(1)) : 0;
                 const rawEngine = (r.metadata?.engine || '默认') as string;

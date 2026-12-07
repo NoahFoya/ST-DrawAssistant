@@ -23,13 +23,13 @@ import {
     type PingResult,
 } from '../../util/http-client';
 import { logger } from '../../util/logger';
-import { CloudModelListCache, hashKeyFingerprint } from '../cloud-provider-utils';
+import { CloudModelListCache, hashKeyFingerprint, shareInFlightSlot } from '../cloud-provider-utils';
 
 /** 实例化 LLM 客户端所需显式上下文参数 */
 export interface LlmClientContext {
     readonly config: LlmChannelConfig;
     readonly transport: TransportMode;
-    readonly httpClient?: Pick<HttpClient, 'fetch' | 'fetchExternal' | 'fetchHost' | 'ping'>;
+    readonly httpClient?: Pick<HttpClient, 'fetch' | 'ping'>;
 }
 
 /** 大模型通道统一接口 */
@@ -75,19 +75,13 @@ export function isUserAbortedError(err: unknown, externalSignal?: AbortSignal): 
 
 /** 通过传入或默认 HttpClient 执行支持 direct / relay 通道的网络请求 */
 export async function executeLlmHttpRequest(
-    client: Pick<HttpClient, 'fetch' | 'fetchExternal' | 'fetchHost' | 'ping'> | undefined,
+    client: Pick<HttpClient, 'fetch'> | undefined,
     url: string,
     init: HttpRequestOptions,
     transport: TransportMode
 ): Promise<Response> {
     const activeClient = client ?? defaultHttpClient;
-    if (typeof activeClient.fetch === 'function') {
-        return activeClient.fetch(url, { ...init, transport });
-    }
-    if (transport === 'relay') {
-        return activeClient.fetchHost(url, init);
-    }
-    return activeClient.fetchExternal(url, init);
+    return activeClient.fetch(url, { ...init, transport });
 }
 
 /** 将 HttpClient.ping 结果统一转换为模型通道连通性结果 */
@@ -154,12 +148,12 @@ export function normalizeLlmRequestError(
     return err instanceof Error ? err : new Error(String(err || `${channelLabel} 请求异常`));
 }
 
-/** 判断 HTTP 400 错误是否因上游中转不支持特定扩展参数引起，用于安全回退重试 */
+/** 判断 HTTP 400 / 422 错误是否因上游中转不支持特定扩展参数引起，用于参数降级重试 */
 export function isUnsupportedFieldHttpError(
     err: unknown,
     fieldKeywords: readonly string[]
 ): boolean {
-    if (!(err instanceof HttpError) || err.status !== 400) {
+    if (!(err instanceof HttpError) || (err.status !== 400 && err.status !== 422)) {
         return false;
     }
     const msg = resolveHttpErrorMessage(err).toLowerCase();
@@ -173,7 +167,7 @@ export function isUnsupportedFieldHttpError(
     return fieldKeywords.some((kw) => combined.includes(kw.toLowerCase()));
 }
 
-/** 带短时缓存与容错处理的模型列表拉取共用流程 */
+/** 带短时缓存、并发单飞去重与容错处理的模型列表拉取共用流程 */
 export async function fetchLlmModelsCached(options: {
     readonly cache: CloudModelListCache;
     readonly cacheKey: string;
@@ -182,7 +176,7 @@ export async function fetchLlmModelsCached(options: {
     readonly channelLabel: string;
     readonly signal?: AbortSignal;
     readonly timeoutMs: number;
-    readonly loader: () => Promise<string[]>;
+    readonly loader: (signal?: AbortSignal) => Promise<string[]>;
 }): Promise<string[]> {
     const cached = options.cache.getFresh(options.cacheKey, options.forceRefresh);
     if (cached) {
@@ -190,23 +184,34 @@ export async function fetchLlmModelsCached(options: {
     }
 
     const reqGen = options.cache.currentGeneration;
-    try {
-        const models = await options.loader();
-        options.cache.commit(reqGen, options.cacheKey, options.cacheKey, models);
-        return models;
-    } catch (err: unknown) {
-        if (isUserAbortedError(err, options.signal)) {
-            throw err;
-        }
-        if (err instanceof HttpError && (err.status === 404 || err.status === 405 || err.status === 501)) {
-            logger.debug(`${options.logPrefix} 服务端未提供 /models 列表接口 (HTTP ${err.status})`);
-            return [];
-        }
-        throw normalizeLlmRequestError(
-            err,
-            options.channelLabel,
-            options.timeoutMs,
-            options.signal
-        );
-    }
+    return shareInFlightSlot(
+        () => options.cache.inFlight,
+        (slot) => {
+            options.cache.inFlight = slot;
+        },
+        options.cacheKey,
+        options.forceRefresh,
+        async (internalSignal) => {
+            try {
+                const models = await options.loader(internalSignal);
+                options.cache.commit(reqGen, options.cacheKey, options.cacheKey, models);
+                return models;
+            } catch (err: unknown) {
+                if (isUserAbortedError(err, internalSignal)) {
+                    throw err;
+                }
+                if (err instanceof HttpError && (err.status === 404 || err.status === 405 || err.status === 501)) {
+                    logger.debug(`${options.logPrefix} 服务端未提供 /models 列表接口 (HTTP ${err.status})`);
+                    return [];
+                }
+                throw normalizeLlmRequestError(
+                    err,
+                    options.channelLabel,
+                    options.timeoutMs,
+                    internalSignal
+                );
+            }
+        },
+        options.signal
+    );
 }

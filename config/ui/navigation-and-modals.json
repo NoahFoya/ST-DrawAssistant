@@ -482,6 +482,7 @@
       "title": "生图信息与参数",
       "closeAriaLabel": "关闭生图信息弹窗",
       "inpaintBadge": "局部重绘",
+      "img2imgBadge": "图生图",
       "txt2imgBadge": "文生图",
       "positiveLabel": "正向提示词",
       "negativeLabel": "负向提示词",

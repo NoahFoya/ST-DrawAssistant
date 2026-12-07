@@ -30,7 +30,6 @@ export const OFFICIAL_NOVELAI_MODELS: readonly string[] = [
     'nai-diffusion-4-5-full',
     'nai-diffusion-4-5-curated',
     'nai-diffusion-4-full',
-    'nai-diffusion-4-curated-preview',
     'nai-diffusion-3',
     'nai-diffusion-furry-3',
 ];
@@ -118,7 +117,6 @@ const NOVELAI_MODEL_LABELS: Readonly<Record<string, string>> = {
     'nai-diffusion-4-5-full': 'NAI Diffusion V4.5 (Full)',
     'nai-diffusion-4-5-curated': 'NAI Diffusion V4.5 (Curated)',
     'nai-diffusion-4-full': 'NAI Diffusion V4 (Full)',
-    'nai-diffusion-4-curated-preview': 'NAI Diffusion V4 (Curated)',
     'nai-diffusion-3': 'NAI Diffusion V3',
     'nai-diffusion-furry-3': 'NAI Diffusion Furry V3',
 };

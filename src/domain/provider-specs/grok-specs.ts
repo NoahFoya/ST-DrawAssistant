@@ -7,6 +7,15 @@ export const GROK_CUSTOM_SERVICE_ID = 'custom';
 export const GROK_API_BASE = 'https://api.x.ai/v1';
 export const GROK_DEFAULT_ASPECT_RATIO = 'auto';
 export const GROK_DEFAULT_RESOLUTION = '1k';
+export const GROK_DEFAULT_QUALITY = 'auto';
+
+export const GROK_QUALITIES = ['auto', 'low', 'medium'] as const;
+
+export const GROK_QUALITY_OPTIONS: Array<{ label: string; value: string }> = [
+    { label: '自动 (默认)', value: 'auto' },
+    { label: 'Low (快速/低档)', value: 'low' },
+    { label: 'Medium (标准/中档)', value: 'medium' },
+];
 
 export const GROK_ASPECT_RATIOS = [
     '1:1',
@@ -40,31 +49,37 @@ export interface GrokModelCapabilities {
     readonly supportsAspectRatio: boolean;
     /** 是否支持 resolution 参数 ('1k' | '2k') */
     readonly supportsResolution: boolean;
+    /** 是否支持 quality 参数 ('auto' | 'low' | 'medium') */
+    readonly supportsQuality: boolean;
     /** 支持的画幅比例列表 */
     readonly supportedAspectRatios: readonly string[];
     /** 支持的分辨率档位列表 */
     readonly supportedResolutions: readonly string[];
+    /** 支持的画质档位列表 */
+    readonly supportedQualities: readonly string[];
 }
 
 export const GROK_MODEL_OPTIONS: Array<{ label: string; value: string }> = [
     { label: 'grok-imagine-image', value: 'grok-imagine-image' },
     { label: 'grok-imagine-image-2.0', value: 'grok-imagine-image-2.0' },
-    { label: 'grok-imagine-image-pro', value: 'grok-imagine-image-pro' },
-    { label: 'grok-2-image-1212', value: 'grok-2-image-1212' },
 ];
 
 const IMAGINE_CAPABILITIES: GrokModelCapabilities = {
     supportsAspectRatio: true,
     supportsResolution: true,
+    supportsQuality: false,
     supportedAspectRatios: GROK_ASPECT_RATIOS,
     supportedResolutions: GROK_RESOLUTIONS,
+    supportedQualities: [],
 };
 
-const LEGACY_GROK2_CAPABILITIES: GrokModelCapabilities = {
-    supportsAspectRatio: false,
-    supportsResolution: false,
+const IMAGINE_2_CAPABILITIES: GrokModelCapabilities = {
+    supportsAspectRatio: true,
+    supportsResolution: true,
+    supportsQuality: true,
     supportedAspectRatios: GROK_ASPECT_RATIOS,
     supportedResolutions: GROK_RESOLUTIONS,
+    supportedQualities: GROK_QUALITIES,
 };
 
 /**
@@ -72,8 +87,8 @@ const LEGACY_GROK2_CAPABILITIES: GrokModelCapabilities = {
  */
 export function resolveGrokModelCapabilities(modelId?: string): GrokModelCapabilities {
     const normalized = (modelId || '').trim().toLowerCase();
-    if (normalized.startsWith('grok-2-image')) {
-        return LEGACY_GROK2_CAPABILITIES;
+    if (normalized.startsWith('grok-imagine-image-2')) {
+        return IMAGINE_2_CAPABILITIES;
     }
     return IMAGINE_CAPABILITIES;
 }

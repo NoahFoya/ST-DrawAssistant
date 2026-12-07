@@ -21,7 +21,6 @@ import {
     GEMINI_MODEL_OPTIONS,
     GROK_MODEL_OPTIONS,
     OFFICIAL_NOVELAI_MODELS,
-    OPENAI_MODEL_OPTIONS,
     SDWEBUI_DEFAULT_SAMPLERS,
     SDWEBUI_DEFAULT_SCHEDULERS,
     assertNever,
@@ -33,6 +32,7 @@ import {
     resolveGrokModelCapabilities,
     resolveNovelAIViewModelState,
     resolveOpenAIAspectRatiosForFamily,
+    resolveOpenAIDefaultModelOptions,
     resolveOpenAIModelCapabilities,
 } from '../../../domain';
 import { SchemaFieldsView, SelectControl, type FieldSchema } from '../../framework';
@@ -40,7 +40,6 @@ import {
     GEMINI_IMAGE_CONFIG_FIELDS,
     GROK_IMAGE_CONFIG_FIELDS,
     NOVELAI_QUALITY_FIELDS,
-    OPENAI_DALLE3_FIELDS,
     OPENAI_GPT_IMAGE_FIELDS,
     SDWEBUI_HIRES_FIELDS,
     buildAspectRatioSelectPatch,
@@ -210,16 +209,22 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                         )
                     ),
                 ];
-            case 'openai':
+            case 'openai': {
+                const openaiDefaults = resolveOpenAIDefaultModelOptions(
+                    providerCfg.serviceId,
+                    providerCfg.serverUrl
+                );
+                const fallbackModel = openaiDefaults[0]?.value || 'gpt-image-1';
                 return createCloudModelFields({
-                    defaultBaseModel: 'gpt-image-1',
+                    defaultBaseModel: fallbackModel,
                     includeCustomModel: false,
                     getModelOptions: () =>
                         buildSelectOptionsWithCurrent(
-                            [...cachedModels, ...OPENAI_MODEL_OPTIONS],
-                            drawingData.baseModel || 'gpt-image-1'
+                            [...cachedModels, ...openaiDefaults],
+                            drawingData.baseModel || fallbackModel
                         ),
                 });
+            }
             case 'gemini':
                 return createCloudModelFields({
                     defaultBaseModel: 'gemini-2.5-flash-image',
@@ -387,14 +392,6 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                                 }}
                             />
                         </QuickFormRow>
-                        {openaiCaps.family === 'dall-e-3' && (
-                            <SchemaFieldsView
-                                density="compact"
-                                fields={OPENAI_DALLE3_FIELDS}
-                                model={drawingData}
-                                onFieldChange={updateDrawingField}
-                            />
-                        )}
                         {openaiCaps.family === 'gpt-image' && (
                             <SchemaFieldsView
                                 density="compact"
@@ -421,7 +418,11 @@ export function QuickProviderTab(props: QuickPanelSubViewProps): VNode {
                 const grokCaps = resolveGrokModelCapabilities(
                     resolveEffectiveCloudModel(drawingData, 'grok-imagine-image')
                 );
-                if (!grokCaps.supportsAspectRatio && !grokCaps.supportsResolution) {
+                if (
+                    !grokCaps.supportsAspectRatio &&
+                    !grokCaps.supportsResolution &&
+                    !grokCaps.supportsQuality
+                ) {
                     return null;
                 }
                 return (

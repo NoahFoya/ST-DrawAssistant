@@ -190,13 +190,7 @@ export abstract class BaseGenerationProvider implements GenerationProvider {
         transport?: TransportMode
     ): Promise<Response> {
         const effectiveTransport = transport ?? this.getTransport();
-        if (typeof this._httpClient?.fetch === 'function') {
-            return this._httpClient.fetch(url, { ...init, transport: effectiveTransport });
-        }
-        if (effectiveTransport === 'relay') {
-            return this._httpClient.fetchHost(url, init);
-        }
-        return this._httpClient.fetchExternal(url, init);
+        return this._httpClient.fetch(url, { ...init, transport: effectiveTransport });
     }
 
     /**

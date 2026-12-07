@@ -28,13 +28,6 @@ export const DEFAULT_ASPECT_RATIOS: AspectRatioPreset[] = [
     { id: '21:9', label: '21:9 超宽屏', width: 1536, height: 640, ratio: 1536 / 640 },
 ];
 
-/** OpenAI (DALL-E 3) 官方规范画幅比例列表 */
-export const OPENAI_ASPECT_RATIOS: AspectRatioPreset[] = [
-    { id: '1:1', label: '1:1 正方形 (1024×1024)', width: 1024, height: 1024, ratio: 1.0 },
-    { id: '9:16', label: '9:16 竖屏 (1024×1792)', width: 1024, height: 1792, ratio: 1024 / 1792 },
-    { id: '16:9', label: '16:9 宽屏 (1792×1024)', width: 1792, height: 1024, ratio: 1792 / 1024 },
-];
-
 /** OpenAI GPT Image (gpt-image-1 / 1.5) 官方规范画幅比例列表 */
 export const GPT_IMAGE_ASPECT_RATIOS: AspectRatioPreset[] = [
     { id: '1:1', label: '1:1 正方形 (1024×1024)', width: 1024, height: 1024, ratio: 1.0 },
