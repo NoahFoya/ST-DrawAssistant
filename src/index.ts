@@ -259,6 +259,7 @@ export async function initOnce(): Promise<void> {
                     floorFingerprints: payload.floorFingerprints as
                         | AiChangeFloorFingerprint[]
                         | undefined,
+                    chatId: payload.chatId,
                 });
             });
 
@@ -334,6 +335,9 @@ export async function initOnce(): Promise<void> {
                     void promptInjector.scheduleSyncToHost();
                 },
                 onMessageSwipeDeleted: ({ messageId, swipeId, newSwipeId }) => {
+                    runAiTrackerSafely('handleMessageSwipeDeleted', () => {
+                        floorTrackerController.handleMessageSwiped({ messageId });
+                    });
                     floorCoordinator.handleSwipeDeleted(messageId, swipeId);
                     void messageDecorator.handleMessageSwiped(messageId, newSwipeId, {
                         skipSwipeCancel: true,

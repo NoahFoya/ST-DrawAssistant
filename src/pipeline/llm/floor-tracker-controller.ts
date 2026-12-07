@@ -25,6 +25,7 @@ import {
     TextChannelNotConfiguredError,
     revertChangeLogEntry,
     runDnaTrackRecentFloorsTask,
+    type RevertOpOutcome,
     type RunDnaTrackOptions,
     type RunDnaTrackResult,
 } from './tasks/dna-track-task';
@@ -33,7 +34,12 @@ export interface FloorTrackerControllerDeps {
     readonly settings?: Pick<SettingsStore, 'get'>;
     readonly aiService?: Pick<AiAssistantService, 'getChannelConfig' | 'getAiSettings' | 'executeTaskPreset'>;
     readonly changeLog?: Pick<AiChangeLogStore, 'markEntriesStaleFromFloor' | 'notifyChatChanged'> &
-        Partial<Pick<AiChangeLogStore, 'listEntries' | 'getEntry' | 'appendEntry' | 'updateOpStatus'>>;
+        Partial<
+            Pick<
+                AiChangeLogStore,
+                'listEntries' | 'getEntry' | 'appendEntry' | 'updateOpStatus' | 'updateOpStatuses'
+            >
+        >;
     readonly getLifecycleGeneration?: () => number;
     readonly getMessageSnapshot?: (messageId: number) => {
         readonly chatId: string;
@@ -42,7 +48,7 @@ export interface FloorTrackerControllerDeps {
     } | null;
     readonly getChatId?: () => string;
     readonly runTrack?: (options: RunDnaTrackOptions) => Promise<RunDnaTrackResult>;
-    readonly revertEntry?: (entryId: string) => Promise<unknown>;
+    readonly revertEntry?: (entryId: string) => Promise<readonly RevertOpOutcome[]>;
 }
 
 export class FloorTrackerController {
@@ -141,11 +147,15 @@ export class FloorTrackerController {
         // 明确不计入 `everyNFloors` AI 计数；保留入口以便后续需要时扩展用户触发钩子
     }
 
-    /** 候选分支切换 (`MESSAGE_SWIPED`)：取消在途追踪与防抖，并标记涉事日志为 stale */
+    /** 候选分支切换 (`MESSAGE_SWIPED`)：取消在途追踪与防抖，校准计数并标记涉事日志为 stale */
     public handleMessageSwiped(payload: { readonly messageId: number }): void {
         this.controllerGeneration += 1;
         this.clearDebounceTimer();
         this.abortInFlightRequest('候选分支已切换 (Swipe)');
+        if (this.lastCountedMessageId === payload.messageId) {
+            this.floorsSinceLastTrack = Math.max(0, this.floorsSinceLastTrack - 1);
+            this.lastCountedMessageId = null;
+        }
         const changeLog = this.deps.changeLog ?? aiChangeLogStore;
         changeLog.markEntriesStaleFromFloor(Math.max(0, payload.messageId));
     }
@@ -219,6 +229,9 @@ export class FloorTrackerController {
         this.abortInFlightRequest('启动新一轮自动追踪');
         const controller = new AbortController();
         this.pendingAbortCtrl = controller;
+        // 任务启动时即扣减本轮已计入层数，防止并发等待期间新到达楼层在完成回调中被清零
+        const consumedFloors = this.floorsSinceLastTrack;
+        this.floorsSinceLastTrack = Math.max(0, this.floorsSinceLastTrack - consumedFloors);
 
         const isStillValidContext = (): boolean => {
             if (controller.signal.aborted) return false;
@@ -251,9 +264,6 @@ export class FloorTrackerController {
                 return;
             }
 
-            // 成功完成一轮（含 noop/skipped），清零累计计数
-            this.floorsSinceLastTrack = 0;
-
             if (tracking.mode === 'confirm') {
                 if (res.status === 'preview' && res.plannedPreviews && res.plannedPreviews.length > 0) {
                     eventBus.emit('ui:open-ai-change-review', {
@@ -279,11 +289,61 @@ export class FloorTrackerController {
                     action: {
                         label: '撤销',
                         onClick: async () => {
-                            await revertFn(entryId);
-                            eventBus.emit('toast:show', {
-                                type: 'info',
-                                message: '已撤销本轮 AI 自动追踪修改',
-                            });
+                            if (this.getChatId() !== capturedChatId) {
+                                eventBus.emit('toast:show', {
+                                    type: 'warn',
+                                    message: '当前聊天会话已切换，无法跨聊天撤销原追踪修改',
+                                });
+                                return;
+                            }
+                            try {
+                                const rawOutcomes = await revertFn(entryId);
+                                const outcomes = Array.isArray(rawOutcomes) ? rawOutcomes : [];
+                                const revertedCount = outcomes.filter(
+                                    (o) => o.status === 'reverted'
+                                ).length;
+                                const conflictCount = outcomes.filter(
+                                    (o) => o.status === 'conflict'
+                                ).length;
+                                const skippedCount = outcomes.filter(
+                                    (o) => o.status === 'skipped'
+                                ).length;
+
+                                if (conflictCount > 0 && revertedCount > 0) {
+                                    eventBus.emit('toast:show', {
+                                        type: 'warn',
+                                        message: `已撤销 ${revertedCount} 项追踪修改，另有 ${conflictCount} 项因手动修改发生冲突`,
+                                    });
+                                } else if (conflictCount > 0) {
+                                    eventBus.emit('toast:show', {
+                                        type: 'warn',
+                                        message: `目标档案已被手动修改，${conflictCount} 项变更未覆盖`,
+                                    });
+                                } else if (revertedCount > 0) {
+                                    eventBus.emit('toast:show', {
+                                        type: 'info',
+                                        message: '已撤销本轮 AI 自动追踪修改',
+                                    });
+                                } else if (skippedCount > 0) {
+                                    eventBus.emit('toast:show', {
+                                        type: 'info',
+                                        message: '该批次追踪变更此前已处理',
+                                    });
+                                } else {
+                                    eventBus.emit('toast:show', {
+                                        type: 'warn',
+                                        message: '未找到对应的追踪变更记录或无可撤销项',
+                                    });
+                                }
+                            } catch (err: unknown) {
+                                logger.warn('[FloorTrackerController] 撤销追踪修改失败:', err);
+                                eventBus.emit('toast:show', {
+                                    type: 'error',
+                                    message: `撤销失败: ${
+                                        err instanceof Error ? err.message : String(err || '未知错误')
+                                    }`,
+                                });
+                            }
                         },
                     },
                 });

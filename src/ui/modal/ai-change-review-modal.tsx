@@ -8,6 +8,7 @@
 import type { VNode } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import type { ValidatedDnaTrackingOp } from '../../domain';
+import { getHostActiveChatId } from '../../host/host-context';
 import {
     applyValidatedDnaOps,
     type PlannedDnaOpPreview,
@@ -29,6 +30,8 @@ export interface AiChangeReviewModalOptions {
     readonly floorRange: { readonly from: number; readonly to: number };
     readonly previews: readonly PlannedDnaOpPreview[];
     readonly floorFingerprints?: readonly AiChangeFloorFingerprint[];
+    /** 发起审阅时的聊天会话 ID；提交前核对当前激活会话，防止切聊后交叉写入 */
+    readonly chatId?: string;
     /** 自定义应用回调（未提供时调用 applyValidatedDnaOps 写入会话档案并记入变更日志） */
     readonly onApplySelected?: (selectedOps: ValidatedDnaTrackingOp[]) => Promise<void> | void;
     readonly onClose?: () => void;
@@ -70,6 +73,15 @@ function AiChangeReviewView(props: {
 
     const handleConfirmApply = async () => {
         if (submitting || selectedCount === 0) return;
+        const expectedChatId = options.chatId;
+        if (expectedChatId !== undefined) {
+            const currentChatId = getHostActiveChatId() ?? '__memory__';
+            if (currentChatId !== expectedChatId) {
+                Toast.warning('当前聊天会话已切换，已取消应用旧会话的变更');
+                modalCtrlRef.current?.forceClose();
+                return;
+            }
+        }
         setSubmitting(true);
         try {
             const pickedOps = options.previews
@@ -84,6 +96,7 @@ function AiChangeReviewView(props: {
                     source: 'confirm',
                     floorRange: options.floorRange,
                     floorFingerprints: options.floorFingerprints,
+                    ...(expectedChatId !== undefined ? { getChatId: () => expectedChatId } : {}),
                 });
                 if (entry) {
                     Toast.success(`已审阅并应用 ${entry.ops.length} 项角色档案变更`);

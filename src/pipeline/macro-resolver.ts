@@ -83,15 +83,22 @@ export interface MacroResolutionResult {
 const CHAR_STATE_SET = new Set<string>(CHARACTER_PART_STATES);
 const OUTFIT_STATE_SET = new Set<string>(OUTFIT_PART_STATES);
 
+/** 单层宏起止边界正则源码：首尾紧邻 `$` 处禁止空白字符，允许词元内部存在空格 */
+const MACRO_TOKEN_REGEX_SOURCE = '\\$(?!\\s)([^\\r\\n$,，;；:：!！?？]+?)(?<!\\s)\\$';
+
+function createMacroTokenRegex(): RegExp {
+    return new RegExp(MACRO_TOKEN_REGEX_SOURCE, 'g');
+}
+
 /**
- * 剥离素材标签文本中可能混入的 `$...$` 宏标记（与主解析保持一致的边界定义），确保单层展开不产生循环引用。
+ * 剥离素材标签文本中可能混入的 `$...$` 宏标记（保留数字/金额格式 `$100$` 与首尾含空白非宏片段），确保单层展开不产生循环引用。
  */
 export function stripNestedMacroTokens(rawTags: string): string {
     if (!rawTags || typeof rawTags !== 'string' || !rawTags.includes('$')) {
         return (rawTags || '').trim();
     }
     return rawTags
-        .replace(/\$([^\r\n$,，;；:：!！?？]+?)\$/g, (full, inner: string) =>
+        .replace(createMacroTokenRegex(), (full, inner: string) =>
             /^\d+(\.\d+)?$/.test(inner.trim()) ? full : ''
         )
         .split(/[,，]+/)
@@ -356,53 +363,182 @@ function pickBestSuffixCandidate(
     return candidates[0];
 }
 
+function collectMacroRuleNames(rules?: MaterialMacroRule[]): Set<string> {
+    const names = new Set<string>();
+    if (!Array.isArray(rules)) return names;
+    for (const rule of rules) {
+        const key = rule?.name?.trim().toLowerCase();
+        if (key) names.add(key);
+    }
+    return names;
+}
+
 /**
- * 匹配单个宏内部标识并展开为对应的 Tags 字符串。
+ * 判断含空格的未命中词元是否以已知宏规则或「宏规则-状态」结尾（如 `-closeup` / `-closeup-covered`）。
  */
-function expandSingleMacroToken(
-    rawToken: string,
+function hasKnownRuleSuffix(
+    innerToken: string,
+    charRules?: MaterialMacroRule[],
+    outfitRules?: MaterialMacroRule[]
+): boolean {
+    const segments = innerToken
+        .split('-')
+        .map((seg) => seg.trim().toLowerCase())
+        .filter(Boolean);
+    if (segments.length < 2) {
+        return false;
+    }
+
+    const charRuleNames = collectMacroRuleNames(charRules);
+    const outfitRuleNames = collectMacroRuleNames(outfitRules);
+    const last = segments[segments.length - 1];
+    if (charRuleNames.has(last) || outfitRuleNames.has(last)) {
+        return true;
+    }
+
+    if (segments.length >= 3) {
+        const prev = segments[segments.length - 2];
+        if (
+            (charRuleNames.has(prev) && CHAR_STATE_SET.has(last)) ||
+            (outfitRuleNames.has(prev) && OUTFIT_STATE_SET.has(last))
+        ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+type EvaluatedMacroToken =
+    | { readonly kind: 'ignore' }
+    | {
+          readonly kind: 'diagnostic';
+          readonly innerToken: string;
+          readonly status: 'active' | 'invalid';
+          readonly valid: boolean;
+          readonly targetKind?: 'character' | 'outfit';
+          readonly materialName?: string;
+          readonly expandedTags: string;
+          readonly unknownSuffixes: string[];
+          readonly reason: string;
+      };
+
+/**
+ * 对已匹配 `$...$` 边界的内部词元执行统一判定与展开计算：
+ * - 纯数字/金额格式：原样保留，跳过诊断；
+ * - 命中当前会话档案：按档案定义展开或标为无效宏；
+ * - 未命中档案：无空白连续词元与带已知宏规则后缀的含空白词元判为无效宏并清空，其余含空白文本视为非宏保留。
+ */
+function evaluateMacroToken(
+    rawInner: string,
     entries: MacroPresetEntry[],
     charRules?: MaterialMacroRule[],
     outfitRules?: MaterialMacroRule[]
-): { matched: boolean; expanded: string } {
-    const token = rawToken.trim();
-    if (!token) {
-        return { matched: false, expanded: '' };
+): EvaluatedMacroToken {
+    const innerToken = rawInner.trim();
+    if (!innerToken || /^\d+(\.\d+)?$/.test(innerToken)) {
+        return { kind: 'ignore' };
     }
 
-    const lowerToken = token.toLowerCase();
+    const lowerToken = innerToken.toLowerCase();
 
-    // 1. 无后缀调用 ($名称$) 仅在配置了非空专属触发词时展开触发词
-    const exactPrimary = entries.find((entry) => entry.name.toLowerCase() === lowerToken);
+    // 1. 无后缀调用 ($名称$)：主名称优先于别名
     const exactEntry =
-        exactPrimary ||
-        entries.find((entry) => entry.matchNames.some((c) => c.toLowerCase() === lowerToken));
+        entries.find((entry) => entry.name.toLowerCase() === lowerToken) ||
+        entries.find((entry) => entry.matchNames.some((n) => n.toLowerCase() === lowerToken));
+
     if (exactEntry) {
         const trigger = exactEntry.triggerTags.trim();
-        return trigger ? { matched: true, expanded: trigger } : { matched: false, expanded: '' };
-    }
-
-    // 2. 前缀匹配（固定格式：$名称-宏-状态$，兼容缺省状态的 $名称-宏$ 回退）
-    const best = pickBestSuffixCandidate(token, entries, charRules, outfitRules);
-    if (best) {
-        if (!best.valid) {
-            return { matched: false, expanded: '' };
+        if (!trigger) {
+            return {
+                kind: 'diagnostic',
+                innerToken,
+                status: 'invalid',
+                valid: false,
+                targetKind: exactEntry.kind,
+                materialName: exactEntry.name,
+                expandedTags: '',
+                unknownSuffixes: [],
+                reason: `「${exactEntry.name}」未配置专属触发词，请使用 $${exactEntry.name}-宏-状态$ 格式调用（生图时将自动清空）`,
+            };
         }
-        const combined = dedupeCommaTags([
-            best.entry.triggerTags,
-            ...best.analysis.partSegments,
-        ]);
         return {
-            matched: true,
-            expanded: combined,
+            kind: 'diagnostic',
+            innerToken,
+            status: 'active',
+            valid: true,
+            targetKind: exactEntry.kind,
+            materialName: exactEntry.name,
+            expandedTags: trigger,
+            unknownSuffixes: [],
+            reason: `已匹配${exactEntry.kind === 'character' ? '角色' : '服装'}「${exactEntry.name}」专属触发词`,
         };
     }
 
-    return { matched: false, expanded: '' };
+    // 2. 前缀后缀匹配（$名称-宏-状态$，兼容缺省状态的 $名称-宏$ 回退）
+    const bestCandidate = pickBestSuffixCandidate(
+        innerToken,
+        entries,
+        charRules,
+        outfitRules
+    );
+    if (bestCandidate) {
+        const { entry: bestEntry, analysis } = bestCandidate;
+        const expandedTags = dedupeCommaTags([
+            bestEntry.triggerTags,
+            ...analysis.partSegments,
+        ]);
+        const valid =
+            analysis.unknownSuffixes.length === 0 && analysis.matchedTokens.length > 0;
+
+        let status: 'active' | 'invalid';
+        let reason: string;
+        if (analysis.matchedTokens.length === 0 && analysis.unknownSuffixes.length === 0) {
+            status = 'invalid';
+            reason = `「${bestEntry.name}」末尾的宏后缀为空，请使用 $名称-宏-状态$ 格式或移除末尾 "-"（生图时将自动清空）`;
+        } else if (!valid) {
+            status = 'invalid';
+            reason = `「${bestEntry.name}」包含无效后缀: ${analysis.unknownSuffixes.join(', ')}（请使用 $名称-宏-状态$，不支持直接部位调用或叠加；生图时将自动清空）`;
+        } else if (analysis.isStateFallback) {
+            status = 'active';
+            reason = `已匹配「${bestEntry.name}」宏 [${analysis.matchedTokens[0]}]（未指定状态后缀，降级仅输出通用标签）`;
+        } else {
+            status = 'active';
+            reason = `已匹配「${bestEntry.name}」[$${bestEntry.name}-${analysis.matchedTokens.join('-')}$]`;
+        }
+
+        return {
+            kind: 'diagnostic',
+            innerToken,
+            status,
+            valid,
+            targetKind: bestEntry.kind,
+            materialName: bestEntry.name,
+            expandedTags,
+            unknownSuffixes: analysis.unknownSuffixes,
+            reason,
+        };
+    }
+
+    // 3. 未命中任何档案：无空白词元或带已知宏规则后缀的含空白词元判为无效宏，其余含空白文本视为非宏放行
+    if (/\s/.test(innerToken) && !hasKnownRuleSuffix(innerToken, charRules, outfitRules)) {
+        return { kind: 'ignore' };
+    }
+
+    return {
+        kind: 'diagnostic',
+        innerToken,
+        status: 'invalid',
+        valid: false,
+        expandedTags: '',
+        unknownSuffixes: [],
+        reason: '素材库中未找到对应的角色或服装定义（生图时将自动清空）',
+    };
 }
 
 /**
  * 展开提示词文本中的所有角色与服装宏 (`$名称-宏-状态$` / 非空触发词 `$名称$`)。
+ * 判为无效的宏将被清空并记入 `unresolvedMacros`；非宏 `$...$` 与数字金额原样保留。
  */
 export function resolvePromptMacros(
     text: string,
@@ -417,8 +553,9 @@ export function resolvePromptMacros(
         };
     }
 
-    const entries = buildMacroPresetEntries(settings, sessionMaterials);
-    const fmtData = resolveActiveMaterialFormatConfig(settings as DrawAssistantSettings);
+    const effectiveSettings = settings ?? settingsStore.getSettings();
+    const entries = buildMacroPresetEntries(effectiveSettings, sessionMaterials);
+    const fmtData = resolveActiveMaterialFormatConfig(effectiveSettings);
     const charRules = fmtData.characterMacros || [];
     const outfitRules = fmtData.outfitMacros || [];
 
@@ -426,7 +563,7 @@ export function resolvePromptMacros(
     const unresolvedMacros: string[] = [];
 
     const expandedText = text.replace(
-        /(\(\s*)\$([^\r\n$,，;；:：!！?？()（）]+?)\$(\s*\))|(（\s*)\$([^\r\n$,，;；:：!！?？()（）]+?)\$(\s*）)|\$([^\r\n$,，;；:：!！?？]+?)\$/g,
+        /(\(\s*)\$(?!\s)([^\r\n$,，;；:：!！?？()（）]+?)(?<!\s)\$(\s*\))|(（\s*)\$(?!\s)([^\r\n$,，;；:：!！?？()（）]+?)(?<!\s)\$(\s*）)|\$(?!\s)([^\r\n$,，;；:：!！?？]+?)(?<!\s)\$/g,
         (
             fullMatch,
             halfOpen: string | undefined,
@@ -442,28 +579,23 @@ export function resolvePromptMacros(
             const closeWrapper = halfClose ?? fullClose ?? '';
             const hasWrapper = Boolean(openWrapper && closeWrapper);
 
-            const trimmed = innerToken.trim();
-            if (!trimmed) {
-                return fullMatch;
-            }
-
-            // 纯数字或金额格式（如 $100$）不作为宏处理，原样保留
-            if (/^\d+(\.\d+)?$/.test(trimmed)) {
-                return fullMatch;
-            }
-
-            const { matched, expanded } = expandSingleMacroToken(
-                trimmed,
+            const evaluated = evaluateMacroToken(
+                innerToken,
                 entries,
                 charRules,
                 outfitRules
             );
-            if (matched) {
-                resolvedMacros.push(trimmed);
-                return hasWrapper ? `${openWrapper}${expanded}${closeWrapper}` : expanded;
+            if (evaluated.kind === 'ignore') {
+                return fullMatch;
+            }
+            if (evaluated.valid) {
+                resolvedMacros.push(evaluated.innerToken);
+                return hasWrapper
+                    ? `${openWrapper}${evaluated.expandedTags}${closeWrapper}`
+                    : evaluated.expandedTags;
             }
 
-            unresolvedMacros.push(trimmed);
+            unresolvedMacros.push(evaluated.innerToken);
             // 行内括号写法（如 爱丽丝($不存在$)）若宏未命中，同步移除空括号以避免残留 ()
             return '';
         }
@@ -512,6 +644,10 @@ export interface MacroTokenDiagnostic {
     readonly rawToken: string;
     /** 去除首尾 $ 后的内部标识 */
     readonly innerToken: string;
+    /** 原始宏片段在输入文本中的起始下标 */
+    readonly startIndex: number;
+    /** 原始宏片段在输入文本中的结束下标 */
+    readonly endIndex: number;
     /** 宏调用细分状态：active（有效匹配）、invalid（未定义或后缀失效） */
     readonly status: 'active' | 'invalid';
     /** 是否有效命中素材库且所有后缀均合法 */
@@ -769,110 +905,33 @@ export function inspectPromptMacros(
 
     const diagnostics: MacroTokenDiagnostic[] = [];
 
-    const regex = /\$([^\r\n$,，;；:：!！?？]+?)\$/g;
+    const regex = createMacroTokenRegex();
     let match: RegExpExecArray | null;
 
     while ((match = regex.exec(text)) !== null) {
         const rawToken = match[0];
-        const innerToken = (match[1] || '').trim();
-        if (!innerToken || /^\d+(\.\d+)?$/.test(innerToken)) {
-            continue;
-        }
-
-        const lowerToken = innerToken.toLowerCase();
-
-        // 1. 尝试无后缀完整名称或别名匹配（主名称优先于别名）
-        const exactEntry =
-            entries.find((entry) => entry.name.toLowerCase() === lowerToken) ||
-            entries.find((entry) => entry.matchNames.some((n) => n.toLowerCase() === lowerToken));
-
-        if (exactEntry) {
-            const trigger = exactEntry.triggerTags.trim();
-            if (!trigger) {
-                diagnostics.push({
-                    rawToken,
-                    innerToken,
-                    status: 'invalid',
-                    valid: false,
-                    kind: exactEntry.kind,
-                    materialName: exactEntry.name,
-                    expandedTags: '',
-                    unknownSuffixes: [],
-                    reason: `「${exactEntry.name}」未配置专属触发词，请使用 $${exactEntry.name}-宏-状态$ 格式调用（生图时将自动清空）`,
-                });
-            } else {
-                diagnostics.push({
-                    rawToken,
-                    innerToken,
-                    status: 'active',
-                    valid: true,
-                    kind: exactEntry.kind,
-                    materialName: exactEntry.name,
-                    expandedTags: trigger,
-                    unknownSuffixes: [],
-                    reason: `已匹配${exactEntry.kind === 'character' ? '角色' : '服装'}「${exactEntry.name}」专属触发词`,
-                });
-            }
-            continue;
-        }
-
-        // 2. 尝试带宏与状态后缀的候选择优匹配
-        const bestCandidate = pickBestSuffixCandidate(
-            innerToken,
+        const evaluated = evaluateMacroToken(
+            match[1] || '',
             entries,
             charRules,
             outfitRules
         );
-
-        if (bestCandidate) {
-            const { entry: bestEntry, analysis } = bestCandidate;
-            const expandedTags = dedupeCommaTags([
-                bestEntry.triggerTags,
-                ...analysis.partSegments,
-            ]);
-
-            const valid =
-                analysis.unknownSuffixes.length === 0 &&
-                analysis.matchedTokens.length > 0;
-            let status: 'active' | 'invalid';
-            let reason: string;
-            if (analysis.matchedTokens.length === 0 && analysis.unknownSuffixes.length === 0) {
-                status = 'invalid';
-                reason = `「${bestEntry.name}」末尾的宏后缀为空，请使用 $名称-宏-状态$ 格式或移除末尾 "-"（生图时将自动清空）`;
-            } else if (!valid) {
-                status = 'invalid';
-                reason = `「${bestEntry.name}」包含无效后缀: ${analysis.unknownSuffixes.join(', ')}（请使用 $名称-宏-状态$，不支持直接部位调用或叠加；生图时将自动清空）`;
-            } else if (analysis.isStateFallback) {
-                status = 'active';
-                reason = `已匹配「${bestEntry.name}」宏 [${analysis.matchedTokens[0]}]（未指定状态后缀，降级仅输出通用标签）`;
-            } else {
-                status = 'active';
-                reason = `已匹配「${bestEntry.name}」[$${bestEntry.name}-${analysis.matchedTokens.join('-')}$]`;
-            }
-
-            diagnostics.push({
-                rawToken,
-                innerToken,
-                status,
-                valid,
-                kind: bestEntry.kind,
-                materialName: bestEntry.name,
-                expandedTags,
-                unknownSuffixes: analysis.unknownSuffixes,
-                reason,
-            });
+        if (evaluated.kind === 'ignore') {
             continue;
         }
 
-        // 3. 完全未匹配任何角色或服装
         diagnostics.push({
             rawToken,
-            innerToken,
-            status: 'invalid',
-            valid: false,
-            expandedTags: '',
-            unknownSuffixes: [],
-            reason: '素材库中未找到对应的角色或服装定义（生图时将自动清空）',
+            innerToken: evaluated.innerToken,
+            startIndex: match.index,
+            endIndex: match.index + rawToken.length,
+            status: evaluated.status,
+            valid: evaluated.valid,
+            ...(evaluated.targetKind ? { kind: evaluated.targetKind } : {}),
+            ...(evaluated.materialName ? { materialName: evaluated.materialName } : {}),
+            expandedTags: evaluated.expandedTags,
+            unknownSuffixes: evaluated.unknownSuffixes,
+            reason: evaluated.reason,
         });
     }
 

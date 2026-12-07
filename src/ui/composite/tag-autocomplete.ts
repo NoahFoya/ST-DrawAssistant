@@ -516,10 +516,15 @@ export class TagAutocomplete implements Disposable {
         });
 
         if (this.mode === 'prompt-with-macro') {
-            const unlistenSettings = eventBus.on('settings:updated', () => {
-                this.refreshMacroStatus();
-            });
-            this._disposers.push(unlistenSettings);
+            const onMacroContextUpdated = () => {
+                if (!this._disposed) {
+                    this.refreshMacroStatus();
+                }
+            };
+            this._disposers.push(
+                eventBus.on('settings:updated', onMacroContextUpdated),
+                eventBus.on('session-materials:updated', onMacroContextUpdated),
+            );
         }
     }
 

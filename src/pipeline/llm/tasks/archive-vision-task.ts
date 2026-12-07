@@ -33,6 +33,7 @@ import {
     normalizeCharacterData,
     normalizeOutfitData,
     parseLayeredPartTags,
+    serializeParts,
     setLayeredPartLayerRaw,
     type MaterialLayerKind,
     type MaterialPartSingleLayerKey,
@@ -172,30 +173,6 @@ export function normalizeVisionPartsMap(
     return result;
 }
 
-function serializePartsForExistingPrompt(
-    kind: MaterialLayerKind,
-    parts: Record<string, string> | undefined
-): Record<string, Record<string, string>> {
-    const out: Record<string, Record<string, string>> = {};
-    if (!parts) return out;
-    const isValidPart = kind === 'character' ? isCharacterPartKey : isOutfitPartKey;
-    for (const [key, rawVal] of Object.entries(parts)) {
-        if (!isValidPart(key) || !rawVal || !rawVal.trim()) continue;
-        const parsed = parseLayeredPartTags(rawVal);
-        const obj: Record<string, string> = {};
-        if (parsed.commonTags.trim()) obj.common = parsed.commonTags.trim();
-        for (const [st, tags] of Object.entries(parsed.stateTags)) {
-            if (tags && tags.trim()) {
-                obj[st] = tags.trim();
-            }
-        }
-        if (Object.keys(obj).length > 0) {
-            out[key] = obj;
-        }
-    }
-    return out;
-}
-
 function buildExistingArchiveJsonText(
     scope: ArchiveVisionScope,
     existing?: ExistingArchiveDraftInput
@@ -210,7 +187,7 @@ function buildExistingArchiveJsonText(
             aliases: normalized.aliases,
             trigger: normalized.trigger,
             description: normalized.description,
-            parts: serializePartsForExistingPrompt('character', normalized.parts),
+            parts: serializeParts('character', normalized.parts),
         };
     }
 
@@ -221,7 +198,7 @@ function buildExistingArchiveJsonText(
             aliases: normalized.aliases,
             trigger: normalized.trigger,
             description: normalized.description,
-            parts: serializePartsForExistingPrompt('outfit', normalized.parts),
+            parts: serializeParts('outfit', normalized.parts),
         };
     }
 

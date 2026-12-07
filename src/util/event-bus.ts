@@ -123,9 +123,18 @@ export type AppEventMap = {
     /** AI 助手角色追踪历史变更日志更新通知 */
     'ai-change-log:updated': {
         chatId?: string;
-        reason: 'appended' | 'reverted' | 'marked-stale' | 'cleared' | 'session-changed';
+        reason: AiChangeLogUpdatedReason;
     };
 };
+
+/** AI 角色追踪变更日志更新通知原因 */
+export type AiChangeLogUpdatedReason =
+    | 'appended'
+    | 'reverted'
+    | 'conflict'
+    | 'marked-stale'
+    | 'cleared'
+    | 'session-changed';
 
 /** 事件解绑函数类型 */
 export type UnsubscribeFn = () => void;

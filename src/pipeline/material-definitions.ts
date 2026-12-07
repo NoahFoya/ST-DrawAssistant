@@ -27,6 +27,8 @@ import {
     CHARACTER_PART_STATES,
     OUTFIT_PART_STATES,
     findSingleLinePairedAngleIndices,
+    isCharacterPartKey,
+    isOutfitPartKey,
     splitKeywordTokens,
 } from '../domain';
 export { CHARACTER_PART_STATES, OUTFIT_PART_STATES };
@@ -947,6 +949,31 @@ export function mergeLayeredPartTags(existingRaw: string, incomingRaw: string): 
 
 /** 部位分层管理所属素材类型 */
 export type MaterialLayerKind = 'character' | 'outfit';
+
+/** 将角色或服装的各合法部位分层标签序列化为供 AI 任务读取的结构化摘要对象 */
+export function serializeParts(
+    kind: MaterialLayerKind,
+    parts: Record<string, string> | undefined
+): Record<string, Record<string, string>> {
+    const out: Record<string, Record<string, string>> = {};
+    if (!parts) return out;
+    const isValidPart = kind === 'character' ? isCharacterPartKey : isOutfitPartKey;
+    for (const [key, rawVal] of Object.entries(parts)) {
+        if (!isValidPart(key) || !rawVal || !rawVal.trim()) continue;
+        const parsed = parseLayeredPartTags(rawVal);
+        const obj: Record<string, string> = {};
+        if (parsed.commonTags.trim()) obj.common = parsed.commonTags.trim();
+        for (const [st, tags] of Object.entries(parsed.stateTags)) {
+            if (tags && tags.trim()) {
+                obj[st] = tags.trim();
+            }
+        }
+        if (Object.keys(obj).length > 0) {
+            out[key] = obj;
+        }
+    }
+    return out;
+}
 
 /** 部位标签编辑器视图模式（all 为原始完整分层文本，其余为单一层视图） */
 export type MaterialPartLayerViewMode = 'all' | 'common' | CharacterPartState | OutfitPartState;

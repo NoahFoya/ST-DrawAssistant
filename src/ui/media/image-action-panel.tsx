@@ -10,7 +10,7 @@
  */
 
 import { render, type VNode } from 'preact';
-import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { batch, effect, signal, type Signal } from '@preact/signals';
 import type { Disposable } from '../types';
 import type { StoredImageRecord } from '@types';
@@ -23,7 +23,8 @@ import { copyResolvedImageWithToast } from '../feedback/image-clipboard';
 import { imageInfoModal } from './image-info-modal';
 import { openInpaintModal, type InpaintConfirmResult } from './inpaint-modal';
 import { attachTagAutocomplete, type TagAutocomplete } from '../composite/tag-autocomplete';
-import { resolvePromptMacros } from '../../pipeline/macro-resolver';
+import { inspectPromptMacros, resolvePromptMacros } from '../../pipeline/macro-resolver';
+import { eventBus } from '../../util/event-bus';
 import {
     inspectRecordForRegeneration,
     resolveRegenCapabilities,
@@ -89,28 +90,35 @@ function escapeHtml(str: string): string {
         .replace(/'/g, '&#39;');
 }
 
+/** 根据 `inspectPromptMacros` 诊断区间生成宏语法高亮 HTML，保留数字金额与非宏 `$` 片段 */
 function renderHighlightedMacroHtml(text: string): string {
     if (!text) {
         return '';
     }
     const settings = settingsStore.getSettings();
-    const res = resolvePromptMacros(text, settings);
-    const resolvedSet = new Set(res.resolvedMacros.map((m) => m.toLowerCase()));
+    const diagnostics = inspectPromptMacros(text, settings);
+    if (diagnostics.length === 0) {
+        return text.endsWith('\n') ? `${escapeHtml(text)}\n` : escapeHtml(text);
+    }
 
-    const parts = text.split(/(\$[^\$\r\n]+\$)/g);
     let html = '';
-    for (const part of parts) {
-        if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
-            const rawToken = part.slice(1, -1).trim().toLowerCase();
-            const escaped = escapeHtml(part);
-            if (resolvedSet.has(rawToken)) {
-                html += `<span class="da-macro--valid">${escaped}</span>`;
-            } else {
-                html += `<span class="da-macro--invalid">${escaped}</span>`;
-            }
-        } else {
-            html += escapeHtml(part);
+    let cursor = 0;
+    for (const diag of diagnostics) {
+        const start = Math.max(cursor, diag.startIndex);
+        if (diag.endIndex <= start) {
+            continue;
         }
+        if (start > cursor) {
+            html += escapeHtml(text.slice(cursor, start));
+        }
+        const escaped = escapeHtml(text.slice(start, diag.endIndex));
+        const cls = diag.status === 'active' ? 'da-macro--valid' : 'da-macro--invalid';
+        html += `<span class="${cls}">${escaped}</span>`;
+        cursor = diag.endIndex;
+    }
+
+    if (cursor < text.length) {
+        html += escapeHtml(text.slice(cursor));
     }
 
     if (text.endsWith('\n')) {
@@ -150,7 +158,19 @@ function PromptHighlightField(props: PromptHighlightFieldProps): VNode {
     const backdropRef = useRef<HTMLDivElement | null>(null);
     const highlightsRef = useRef<HTMLDivElement | null>(null);
     const isProgrammaticRef = useRef(false);
-    const highlightHtml = useMemo(() => renderHighlightedMacroHtml(value), [value]);
+    const [macroRevision, setMacroRevision] = useState(0);
+
+    useEffect(() => {
+        const bump = () => setMacroRevision((v) => v + 1);
+        const unlistenSettings = eventBus.on('settings:updated', bump);
+        const unlistenMaterials = eventBus.on('session-materials:updated', bump);
+        return () => {
+            unlistenSettings();
+            unlistenMaterials();
+        };
+    }, []);
+
+    const highlightHtml = useMemo(() => renderHighlightedMacroHtml(value), [value, macroRevision]);
 
     const syncScrollAndPadding = () => {
         const ta = taRef.current;

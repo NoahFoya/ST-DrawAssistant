@@ -3,7 +3,7 @@
  *
  * @remarks
  * 持久化于 SillyTavern 宿主当前聊天的 `chatMetadata['st_da_ai_change_log']`，
- * 默认保留最近 50 条变更批次记录；支持楼层改动 `stale` 标记与单测注入内存存储端口。
+ * 默认保留最近 50 条变更批次记录；支持单批次批量状态更新、冲突通知、楼层改动 `stale` 标记与单测注入内存存储端口。
  */
 
 import type { ValidatedDnaTrackingOp } from '../domain';
@@ -12,7 +12,7 @@ import {
     getHostChatMetadata,
     saveHostChatMetadata,
 } from '../host/host-context';
-import { eventBus } from '../util/event-bus';
+import { eventBus, type AiChangeLogUpdatedReason } from '../util/event-bus';
 import { isPlainObject } from '../util/object-safety';
 
 export const CHAT_META_AI_CHANGE_LOG_KEY = 'st_da_ai_change_log';
@@ -33,6 +33,12 @@ export interface AiChangeOpRecord {
     readonly reason: string;
     readonly before: unknown;
     readonly after: unknown;
+    readonly status: AiChangeOpStatus;
+    readonly conflictDetail?: string;
+}
+
+export interface AiChangeOpStatusUpdate {
+    readonly opId: string;
     readonly status: AiChangeOpStatus;
     readonly conflictDetail?: string;
 }
@@ -121,7 +127,7 @@ export class AiChangeLogStore {
 
     private saveAll(
         entries: readonly AiChangeLogEntry[],
-        reason: 'appended' | 'reverted' | 'marked-stale' | 'cleared'
+        reason: AiChangeLogUpdatedReason
     ): void {
         const trimmed = entries.slice(-this.maxEntries);
         this.port.writeRaw(structuredClone(trimmed));
@@ -140,6 +146,58 @@ export class AiChangeLogStore {
         return trimmed;
     }
 
+    /** 批量更新指定批次下多条操作的状态与冲突说明（单次写库与事件通知） */
+    public updateOpStatuses(
+        entryId: string,
+        updates: readonly AiChangeOpStatusUpdate[]
+    ): number {
+        if (updates.length === 0) return 0;
+        const updateMap = new Map<string, AiChangeOpStatusUpdate>();
+        for (const item of updates) {
+            updateMap.set(item.opId, item);
+        }
+
+        const list = this.listEntries();
+        let updatedCount = 0;
+        let hasReverted = false;
+        let hasConflict = false;
+
+        const nextList = list.map((entry) => {
+            if (entry.id !== entryId) return entry;
+            return {
+                ...entry,
+                ops: entry.ops.map((op) => {
+                    const patch = updateMap.get(op.opId);
+                    if (!patch) return op;
+                    updatedCount += 1;
+                    if (patch.status === 'reverted') hasReverted = true;
+                    if (patch.status === 'conflict') hasConflict = true;
+                    if (patch.conflictDetail) {
+                        return {
+                            ...op,
+                            status: patch.status,
+                            conflictDetail: patch.conflictDetail,
+                        };
+                    }
+                    const { conflictDetail: _omitConflictDetail, ...rest } = op;
+                    return {
+                        ...rest,
+                        status: patch.status,
+                    };
+                }),
+            };
+        });
+
+        if (updatedCount === 0) return 0;
+        const reason: AiChangeLogUpdatedReason = hasReverted
+            ? 'reverted'
+            : hasConflict
+              ? 'conflict'
+              : 'appended';
+        this.saveAll(nextList, reason);
+        return updatedCount;
+    }
+
     /** 更新某批次中单条操作的状态与冲突说明 */
     public updateOpStatus(
         entryId: string,
@@ -147,26 +205,7 @@ export class AiChangeLogStore {
         status: AiChangeOpStatus,
         conflictDetail?: string
     ): boolean {
-        const list = this.listEntries();
-        let updated = false;
-        const nextList = list.map((entry) => {
-            if (entry.id !== entryId) return entry;
-            return {
-                ...entry,
-                ops: entry.ops.map((op) => {
-                    if (op.opId !== opId) return op;
-                    updated = true;
-                    return {
-                        ...op,
-                        status,
-                        ...(conflictDetail ? { conflictDetail } : {}),
-                    };
-                }),
-            };
-        });
-        if (!updated) return false;
-        this.saveAll(nextList, status === 'reverted' ? 'reverted' : 'appended');
-        return true;
+        return this.updateOpStatuses(entryId, [{ opId, status, conflictDetail }]) > 0;
     }
 
     /** 当指定起始楼层之后发生编辑/Swipe/删楼时，将涉及这些楼层的活跃操作标记为 `stale` */

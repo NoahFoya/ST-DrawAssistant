@@ -19,8 +19,9 @@ import type {
 } from '@types';
 import {
     extractJsonFromLlmOutput,
+    matchKeywordToken,
     sanitizeDrawingText,
-    stripThinkingAndComments,
+    splitKeywordTokens,
     validateDnaPatchPayload,
     type DnaTargetType,
     type ValidatedDnaTrackingOp,
@@ -38,6 +39,7 @@ import {
     type AiChangeLogEntry,
     type AiChangeLogStore,
     type AiChangeOpRecord,
+    type AiChangeOpStatusUpdate,
     type AiChangeSource,
     type SessionMaterialStore,
     type SettingsStore,
@@ -47,8 +49,8 @@ import {
     normalizeCharacterData,
     normalizeOutfitData,
     normalizeTagKey,
-    parseLayeredPartTags,
     readLayeredPartLayerRaw,
+    serializeParts,
     setLayeredPartLayerRaw,
     splitTopLevelTags,
     type MaterialPartSingleLayerKey,
@@ -79,7 +81,8 @@ export interface DnaTrackDeps {
     readonly changeLog?: Pick<
         AiChangeLogStore,
         'listEntries' | 'getEntry' | 'appendEntry' | 'updateOpStatus'
-    >;
+    > &
+        Partial<Pick<AiChangeLogStore, 'updateOpStatuses'>>;
     readonly getChatMessages?: (from: number, to?: number) => HostChatMessageSliceItem[];
     readonly getChatId?: () => string;
     readonly schedulePromptSync?: () => void;
@@ -154,10 +157,16 @@ export async function withChatTrackingMutex<T>(
     }
 }
 
+/** 生成楼层净化文本的全文 FNV-1a 指纹，用于检测内容改动 */
 export function computeFloorTextFingerprint(text: string): string {
     const clean = text.trim();
     if (!clean) return '0:empty';
-    return `${clean.length}:${clean.slice(0, 48)}:${clean.slice(-24)}`;
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < clean.length; i += 1) {
+        hash ^= clean.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return `fnv1a:${clean.length}:${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 /** 校验纯文本通道是否就绪 */
@@ -205,8 +214,7 @@ function collectRecentCleanFloors(
         if (!msg || msg.is_system) continue;
         if (msg.extra && (msg.extra as Record<string, unknown>).type === 'quiet') continue;
 
-        const cleanedStep1 = stripThinkingAndComments(msg.mes || '', { promptStartTag });
-        const cleaned = sanitizeDrawingText(cleanedStep1, { promptStartTag });
+        const cleaned = sanitizeDrawingText(msg.mes || '', { promptStartTag });
         if (!cleaned) continue;
 
         minIdx = Math.min(minIdx, item.index);
@@ -234,31 +242,11 @@ function collectRecentCleanFloors(
     };
 }
 
-function serializePartsSummary(
-    kind: 'character' | 'outfit',
-    parts: Record<string, string>
-): Record<string, Record<string, string>> {
-    const out: Record<string, Record<string, string>> = {};
-    for (const [key, raw] of Object.entries(parts)) {
-        if (!raw || !raw.trim()) continue;
-        const parsed = parseLayeredPartTags(raw);
-        const obj: Record<string, string> = {};
-        if (parsed.commonTags.trim()) obj.common = parsed.commonTags.trim();
-        for (const [st, tags] of Object.entries(parsed.stateTags)) {
-            if (tags && tags.trim()) obj[st] = tags.trim();
-        }
-        if (Object.keys(obj).length > 0) {
-            out[key] = obj;
-        }
-    }
-    void kind;
-    return out;
-}
-
 function doesCharacterMatchFloors(
     charItem: PresetItem<CharacterPresetData>,
     ruleEnabled: boolean,
     triggerMode: string | undefined,
+    floorsRawText: string,
     floorsLowerText: string
 ): boolean {
     if (!ruleEnabled) {
@@ -272,12 +260,11 @@ function doesCharacterMatchFloors(
     if (mainName) candidates.push(mainName);
     const aliasesRaw = (charItem.data?.aliases || '').trim();
     if (aliasesRaw) {
-        for (const seg of aliasesRaw.split(/[|｜,，]+/)) {
-            const clean = seg.trim();
-            if (clean) candidates.push(clean);
-        }
+        candidates.push(...splitKeywordTokens(aliasesRaw));
     }
-    return candidates.some((kw) => floorsLowerText.includes(kw.toLowerCase()));
+    return candidates.some((kw) =>
+        matchKeywordToken(kw, floorsRawText, floorsLowerText, false, true)
+    );
 }
 
 function buildRecentChangesText(entries: readonly AiChangeLogEntry[]): string {
@@ -841,7 +828,13 @@ export async function runDnaTrackRecentFloorsTask(
     const floorsLower = formattedText.toLowerCase();
     const matchedCharacters = trackingCfg.onlyMatchedCharacters
         ? resolved.characters.filter((c) =>
-              doesCharacterMatchFloors(c.item, c.rule.enabled, c.rule.triggerMode, floorsLower)
+              doesCharacterMatchFloors(
+                  c.item,
+                  c.rule.enabled,
+                  c.rule.triggerMode,
+                  formattedText,
+                  floorsLower
+              )
           )
         : resolved.characters;
 
@@ -880,14 +873,14 @@ export async function runDnaTrackRecentFloorsTask(
             aliases: c.item.data.aliases,
             description: c.item.data.description,
             boundOutfitIds: c.item.data.boundOutfitIds,
-            parts: serializePartsSummary('character', c.item.data.parts),
+            parts: serializeParts('character', c.item.data.parts),
         })),
         outfits: (relevantOutfits.length > 0 ? relevantOutfits : resolved.outfits).map((o) => ({
             id: o.id,
             name: o.item.data.name || o.item.name,
             aliases: o.item.data.aliases,
             description: o.item.data.description,
-            parts: serializePartsSummary('outfit', o.item.data.parts),
+            parts: serializeParts('outfit', o.item.data.parts),
         })),
     };
 
@@ -1087,8 +1080,9 @@ function executeSingleOpRevert(
             opRecord.targetType,
             {
                 id: target.id,
-                name: target.name,
-                ...(opRecord.field === 'description' ? { description: prevVal } : {}),
+                name: opRecord.field === 'name' ? prevVal : target.name,
+                description:
+                    opRecord.field === 'description' ? prevVal : target.description,
                 data: {
                     ...target.data,
                     [opRecord.field]: prevVal,
@@ -1187,6 +1181,7 @@ export async function revertChangeLogEntry(
         if (!entry) return [];
 
         const outcomes: RevertOpOutcome[] = [];
+        const statusUpdates: AiChangeOpStatusUpdate[] = [];
         let revertedAny = false;
         // 逆序回退可先解除依赖/绑定再删除新建服装或角色
         for (let i = entry.ops.length - 1; i >= 0; i -= 1) {
@@ -1196,11 +1191,29 @@ export async function revertChangeLogEntry(
                 continue;
             }
             const res = executeSingleOpRevert(opRecord, sessionStore);
-            changeLog.updateOpStatus(entryId, opRecord.opId, res.status, res.detail);
+            statusUpdates.push({
+                opId: opRecord.opId,
+                status: res.status,
+                ...(res.detail ? { conflictDetail: res.detail } : {}),
+            });
             if (res.status === 'reverted') {
                 revertedAny = true;
             }
             outcomes.push({ opId: opRecord.opId, status: res.status, detail: res.detail });
+        }
+        if (statusUpdates.length > 0) {
+            if (typeof changeLog.updateOpStatuses === 'function') {
+                changeLog.updateOpStatuses(entryId, statusUpdates);
+            } else {
+                for (const item of statusUpdates) {
+                    changeLog.updateOpStatus(
+                        entryId,
+                        item.opId,
+                        item.status,
+                        item.conflictDetail
+                    );
+                }
+            }
         }
         if (revertedAny) {
             syncFn();
