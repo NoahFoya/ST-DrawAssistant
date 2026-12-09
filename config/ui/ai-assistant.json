@@ -38,7 +38,7 @@
       "apiKey": {
         "label": "API Key",
         "placeholder": "sk-... 或中转服务密钥",
-        "tooltip": "仅保存在当前浏览器的本地隔离存储中，导出配置备份与同步给酒馆时会自动置空脱敏。"
+        "tooltip": "仅保存在当前浏览器的本地隔离存储中，同步给酒馆宿主与预设/默认导出时自动置空脱敏；「关于」完整备份包含迁移密钥，请注意妥善保管。"
       },
       "transport": {
         "label": "连接方式",
@@ -74,7 +74,7 @@
       },
       "reasoningEffort": {
         "label": "推理强度",
-        "tooltip": "控制推理型模型的思考预算；选择「默认」时不附带额外字段，中转站不支持时会自动忽略。",
+        "tooltip": "控制推理型模型的思考预算；选择「默认」时不附带额外字段，Gemini 3+ 映射为 thinkingLevel（3 Pro / Gemini 4+ 最低保留 low），OpenAI 兼容接口不支持时自动兼容重试。",
         "options": {
           "default": "默认（不传）",
           "none": "关闭思考 (none)",
@@ -89,13 +89,15 @@
       "testConnection": "测试连接",
       "testing": "测试中...",
       "fetchModels": "拉取模型",
-      "fetching": "拉取中..."
+      "fetching": "拉取中...",
+      "viewDiagnostics": "点击查看排查指引与详细错误"
     },
     "badges": {
       "disabled": "未启用",
       "ready": "已启用",
       "idle": "未测试",
       "ok": "连通正常",
+      "okWarning": "可达 (待核实)",
       "error": "连接异常"
     }
   },
@@ -237,7 +239,7 @@
     "fields": {
       "enabled": {
         "label": "启用楼层追踪模块",
-        "tooltip": "开启后允许通过手动或（下一批提供的）自动模式同步近期故事中的角色外观与服装变化。"
+        "tooltip": "开启后允许通过手动触发、审阅确认或全自动静默模式同步近期故事中的角色外观与服装变化。"
       },
       "mode": {
         "label": "触发执行模式",

@@ -65,7 +65,7 @@
       "isProvider": true,
       "guideSection": "provider",
       "quickPanelTabId": "provider",
-      "description": "Google Gemini / Imagen 生图连接、画幅比例与分辨率分档"
+      "description": "Google Gemini 图像生成连接、画幅比例与分辨率分档"
     },
     {
       "id": "grok",
