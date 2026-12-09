@@ -8,12 +8,11 @@
 import type { VNode } from 'preact';
 import type { PromptInjectionEntry } from '@types';
 import {
-    createPreactSettingsView,
     CardView,
     SegmentedControlView,
     ButtonControl,
-    type StatefulSettingsView,
 } from '../framework';
+import type { StatefulSettingsTabDescriptor } from '../types';
 import { PresetToolbar, PromptEntriesManager } from '../composite';
 import { PromptsPreviewPanel } from './prompts-preview-panel';
 import {
@@ -125,29 +124,12 @@ function PromptsTab(props: { state: PromptsState }): VNode {
     );
 }
 
-export function createPromptsTabView(): StatefulSettingsView<PromptsState> {
-    const state = new PromptsState();
-    return createPreactSettingsView<PromptsState>({
+export function createPromptsTabDescriptor(): StatefulSettingsTabDescriptor<PromptsState> {
+    return {
         id: 'prompts',
         title: getTabDisplayTitle('prompts'),
-        className: 'da-tab-pane da-view-prompts',
-        state,
-        render: () => <PromptsTab state={state} />,
-        onActivate: () => state.activate(),
-        onDispose: () => state.dispose(),
-        hasUnsavedChanges: () => state.hasUnsavedChanges(),
-        saveUnsavedChanges: () => state.saveUnsavedChanges(),
-        discardUnsavedChanges: () => state.discardUnsavedChanges(),
-        onNavigateSubTab: (sub) => {
-            if (
-                sub === 'story' ||
-                sub === 'vocab' ||
-                sub === 'character' ||
-                sub === 'material' ||
-                sub === 'preview'
-            ) {
-                state.subTab.value = sub;
-            }
-        },
-    });
+        className: 'da-view-prompts',
+        createState: () => new PromptsState(),
+        render: (state) => <PromptsTab state={state} />,
+    };
 }

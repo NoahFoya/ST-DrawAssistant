@@ -9,19 +9,18 @@
  * 4. 辅助工具：底部提供元信息详情、复制图片到剪贴板、局部重绘画板与图像文件下载。
  */
 
-import { render, type VNode } from 'preact';
+import type { VNode } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { batch, effect, signal, type Signal } from '@preact/signals';
+import { batch, signal, type Signal } from '@preact/signals';
 import type { Disposable } from '../types';
 import type { StoredImageRecord } from '@types';
-import { renderIcon } from '../components/icons';
-import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
-import '../framework/preact-adapter';
+import { ModalShell, mountModalPortal, type ModalPortalHandle } from '../framework';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { copyResolvedImageWithToast } from '../feedback/image-clipboard';
 import { imageInfoModal } from './image-info-modal';
 import { openInpaintModal, type InpaintConfirmResult } from './inpaint-modal';
+import { mediaAssetResolver, ScopedUrlPool } from './media-asset-resolver';
 import { attachTagAutocomplete, type TagAutocomplete } from '../composite/tag-autocomplete';
 import { inspectPromptMacros, resolvePromptMacros } from '../../pipeline/macro-resolver';
 import { eventBus } from '../../util/event-bus';
@@ -32,14 +31,8 @@ import {
     type ReplayMode,
     type SeedMode,
 } from '../../pipeline/regeneration-planner';
-import { imageStorage } from '../../store/image-storage';
 import { settingsStore } from '../../store/settings-store';
-import {
-    copyTextToClipboard,
-    createBlobObjectUrl,
-    downloadImageAsset,
-    revokeBlobObjectUrl,
-} from '../../util/browser-io';
+import { copyTextToClipboard } from '../../util/browser-io';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 
 const ACTION_PANEL_UI = uiCatalog.modals.imageActionPanel;
@@ -440,30 +433,93 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
     const hasSpecs = Boolean(specText);
 
     return (
-        <div
-            className={`da-modal-shell da-action-panel${!hasSideContent ? ' is-compact' : ''}`}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="da-action-panel-title"
-        >
-            <div className="da-action-panel__header">
-                <div id="da-action-panel-title" className="da-action-panel__title">
-                    <span>{title}</span>
-                </div>
-                <button
-                    type="button"
-                    className="da-modal-close-btn da-action-panel__close"
-                    aria-label={ACTION_PANEL_UI.closeAriaLabel}
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        onClose();
-                    }}
-                    dangerouslySetInnerHTML={{ __html: renderIcon('close', 16) }}
-                />
-            </div>
+        <ModalShell
+            id="image-action-panel"
+            title={title}
+            size="xl"
+            backdropClassName="da-modal-backdrop--sheet da-action-panel-backdrop"
+            panelClassName={`da-action-panel${!hasSideContent ? ' is-compact' : ''}`}
+            headerClassName="da-action-panel__header"
+            bodyClassName={`da-action-panel__body${!hasSideContent ? ' is-single-col' : ''}`}
+            footerClassName="da-action-panel__footer"
+            onClose={onClose}
+            footer={
+                <>
+                    <div className="da-action-panel__footer-left">
+                        <button
+                            type="button"
+                            className="da-btn da-btn--secondary da-btn--sm"
+                            title={ACTION_PANEL_UI.metadataTooltip}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onViewMetadata();
+                            }}
+                        >
+                            {ACTION_PANEL_UI.metadataBtn}
+                        </button>
+                        <button
+                            type="button"
+                            className="da-btn da-btn--secondary da-btn--sm"
+                            title={ACTION_PANEL_UI.copyImageTooltip}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onCopyImage();
+                            }}
+                        >
+                            {ACTION_PANEL_UI.copyImageBtn}
+                        </button>
+                        <button
+                            type="button"
+                            className="da-btn da-btn--secondary da-btn--sm"
+                            title={ACTION_PANEL_UI.downloadTooltip}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onDownload();
+                            }}
+                        >
+                            {ACTION_PANEL_UI.downloadBtn}
+                        </button>
+                    </div>
 
-            <div className={`da-action-panel__body${!hasSideContent ? ' is-single-col' : ''}`}>
-                <div className="da-action-panel__col-editor">
+                    <div className="da-action-panel__footer-right">
+                        <button
+                            type="button"
+                            className="da-btn da-btn--secondary da-btn--sm"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onClose();
+                            }}
+                        >
+                            {ACTION_PANEL_UI.cancelBtn}
+                        </button>
+                        <button
+                            type="button"
+                            className="da-btn da-btn--secondary da-btn--sm"
+                            title={inpaintTitle}
+                            disabled={!supportsInpaint}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onInpaint();
+                            }}
+                        >
+                            {ACTION_PANEL_UI.inpaintBtn}
+                        </button>
+                        <button
+                            type="button"
+                            className="da-btn da-btn--primary da-btn--sm"
+                            title={ACTION_PANEL_UI.regenerateTooltip}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onRegenerate();
+                            }}
+                        >
+                            {ACTION_PANEL_UI.regenerateBtn}
+                        </button>
+                    </div>
+                </>
+            }
+        >
+            <div className="da-action-panel__col-editor">
                     <PromptHighlightField
                         label={ACTION_PANEL_UI.positiveLabel}
                         placeholder={ACTION_PANEL_UI.positivePlaceholder}
@@ -619,82 +675,7 @@ function ImageActionPanelView(props: ImageActionPanelViewProps): VNode {
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <div className="da-action-panel__footer">
-                <div className="da-action-panel__footer-left">
-                    <button
-                        type="button"
-                        className="da-btn da-btn--secondary da-btn--sm"
-                        title={ACTION_PANEL_UI.metadataTooltip}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onViewMetadata();
-                        }}
-                    >
-                        {ACTION_PANEL_UI.metadataBtn}
-                    </button>
-                    <button
-                        type="button"
-                        className="da-btn da-btn--secondary da-btn--sm"
-                        title={ACTION_PANEL_UI.copyImageTooltip}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onCopyImage();
-                        }}
-                    >
-                        {ACTION_PANEL_UI.copyImageBtn}
-                    </button>
-                    <button
-                        type="button"
-                        className="da-btn da-btn--secondary da-btn--sm"
-                        title={ACTION_PANEL_UI.downloadTooltip}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onDownload();
-                        }}
-                    >
-                        {ACTION_PANEL_UI.downloadBtn}
-                    </button>
-                </div>
-
-                <div className="da-action-panel__footer-right">
-                    <button
-                        type="button"
-                        className="da-btn da-btn--secondary da-btn--sm"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onClose();
-                        }}
-                    >
-                        {ACTION_PANEL_UI.cancelBtn}
-                    </button>
-                    <button
-                        type="button"
-                        className="da-btn da-btn--secondary da-btn--sm"
-                        title={inpaintTitle}
-                        disabled={!supportsInpaint}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onInpaint();
-                        }}
-                    >
-                        {ACTION_PANEL_UI.inpaintBtn}
-                    </button>
-                    <button
-                        type="button"
-                        className="da-btn da-btn--primary da-btn--sm"
-                        title={ACTION_PANEL_UI.regenerateTooltip}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onRegenerate();
-                        }}
-                    >
-                        {ACTION_PANEL_UI.regenerateBtn}
-                    </button>
-                </div>
-            </div>
-        </div>
+        </ModalShell>
     );
 }
 
@@ -713,9 +694,7 @@ export class ImageActionPanel implements Disposable {
     private readonly posUndoSnapshotSignal: Signal<string | null> = signal(null);
     private readonly negUndoSnapshotSignal: Signal<string | null> = signal(null);
 
-    private backdropEl?: HTMLElement;
-    private disposeEffect?: () => void;
-    private unbindBackdrop?: () => void;
+    private portalHandle: ModalPortalHandle | null = null;
     private posTextarea: HTMLTextAreaElement | null = null;
     private negTextarea: HTMLTextAreaElement | null = null;
     private posAutocomplete: TagAutocomplete | null = null;
@@ -723,7 +702,7 @@ export class ImageActionPanel implements Disposable {
 
     private openGeneration = 0;
     private fallbackTried = false;
-    private allocatedFallbackUrls: string[] = [];
+    private readonly mediaPool = new ScopedUrlPool();
 
     private readonly registerPosTa = (el: HTMLTextAreaElement | null): void => {
         this.posTextarea = el;
@@ -738,44 +717,15 @@ export class ImageActionPanel implements Disposable {
         this.negAutocomplete = ac;
     };
 
-    public constructor() {
-        this.initHost();
-    }
-
-    private initHost(): void {
-        if (typeof document === 'undefined' || this.backdropEl) {
-            return;
-        }
-        const backdrop = document.createElement('div');
-        backdrop.className =
-            'da-modal-backdrop da-modal-backdrop--sheet st-da-root da-action-panel-backdrop';
-        backdrop.style.display = 'none';
-        this.backdropEl = backdrop;
-        this.unbindBackdrop = bindBackdropDismiss(backdrop, () => this.close());
-        this.disposeEffect = effect(() => {
-            this.renderReactiveTree(backdrop);
-        });
-    }
-
     /**
      * 打开楼层图像编辑操作面板。
      *
      * @param context 操作上下文
      */
     public open(context: ImageActionContext): void {
-        if (!this.backdropEl) {
-            this.initHost();
-        }
-
         this.openGeneration += 1;
         this.fallbackTried = false;
         this.revokeAllocatedFallbackUrls();
-
-        overlayStack.push(
-            'image-action-panel',
-            () => this.close(),
-            () => this.close()
-        );
 
         this.posAutocomplete?.closePopup();
         this.negAutocomplete?.closePopup();
@@ -816,13 +766,12 @@ export class ImageActionPanel implements Disposable {
             void this.recoverPreviewFallback();
         }
 
-        if (this.backdropEl && typeof document !== 'undefined') {
-            document.body.appendChild(this.backdropEl);
-            this.backdropEl.style.display = 'flex';
+        if (!this.portalHandle && typeof document !== 'undefined' && document.body) {
+            this.portalHandle = mountModalPortal(() => this.renderReactiveModal());
         }
     }
 
-    private renderReactiveTree(backdrop: HTMLElement): void {
+    private renderReactiveModal(): VNode {
         const ctx = this.contextSignal.value;
         const inspection = this.inspectionSignal.value;
         const replayMode = this.replayModeSignal.value;
@@ -852,7 +801,7 @@ export class ImageActionPanel implements Disposable {
             inpaintTitle = inspection.originalInpaintBlockingReason;
         }
 
-        const previewSrc = ctx?.imageUrl || recoveredPreviewUrl;
+        const previewSrc = recoveredPreviewUrl || ctx?.imageUrl;
         const hasPreview = Boolean(previewSrc);
         const hasReplayControls = Boolean(
             inspection && (inspection.hasReplaySnapshot || inspection.hasFixedSeed)
@@ -876,7 +825,7 @@ export class ImageActionPanel implements Disposable {
                 ? inspection?.originalBlockingReason
                 : undefined;
 
-        render(
+        return (
             <ImageActionPanelView
                 title={title}
                 previewSrc={previewSrc}
@@ -932,8 +881,7 @@ export class ImageActionPanel implements Disposable {
                 onRegisterNegTa={this.registerNegTa}
                 onRegisterPosAc={this.registerPosAc}
                 onRegisterNegAc={this.registerNegAc}
-            />,
-            backdrop
+            />
         );
     }
 
@@ -957,7 +905,10 @@ export class ImageActionPanel implements Disposable {
     private async resolveCurrentBlob(): Promise<Blob | null> {
         const ctx = this.contextSignal.peek();
         if (!ctx) return null;
-        return imageStorage.resolveImageBlob(ctx.imageId ?? ctx.record?.imageId, ctx.imageUrl);
+        return mediaAssetResolver.resolveBlob(
+            ctx.imageId ?? ctx.record?.imageId,
+            this.recoveredPreviewUrlSignal.peek() || ctx.imageUrl
+        );
     }
 
     private async recoverPreviewFallback(): Promise<void> {
@@ -969,20 +920,16 @@ export class ImageActionPanel implements Disposable {
         this.fallbackTried = true;
         const capturedGen = this.openGeneration;
         try {
-            const blob = await imageStorage.getImageBlob(targetId);
-            if (
-                !this.isOpenSignal.peek() ||
-                this.openGeneration !== capturedGen ||
-                !blob ||
-                blob.size === 0
-            ) {
-                return;
-            }
-            const fallbackUrl = createBlobObjectUrl(blob);
+            const fallbackUrl = await mediaAssetResolver.recoverBrokenUrl({
+                imageId: targetId,
+                brokenUrl: ctx?.imageUrl,
+                scope: this.mediaPool,
+                isStillValid: () =>
+                    this.isOpenSignal.peek() && this.openGeneration === capturedGen,
+            });
             if (!fallbackUrl) {
                 return;
             }
-            this.allocatedFallbackUrls.push(fallbackUrl);
             this.recoveredPreviewUrlSignal.value = fallbackUrl;
         } catch {
             // 忽略本地预览恢复异常
@@ -990,10 +937,7 @@ export class ImageActionPanel implements Disposable {
     }
 
     private revokeAllocatedFallbackUrls(): void {
-        for (const url of this.allocatedFallbackUrls) {
-            revokeBlobObjectUrl(url);
-        }
-        this.allocatedFallbackUrls.length = 0;
+        this.mediaPool.dispose();
         this.recoveredPreviewUrlSignal.value = undefined;
     }
 
@@ -1066,12 +1010,19 @@ export class ImageActionPanel implements Disposable {
             return;
         }
 
-        const resolvedImageUrl = ctx.imageUrl || this.recoveredPreviewUrlSignal.peek() || '';
+        const recoveredUrl = this.recoveredPreviewUrlSignal.peek();
+        const resolvedImageUrl = recoveredUrl || ctx.imageUrl || '';
         const targetImageId = ctx.imageId ?? ctx.record?.imageId;
         if (!resolvedImageUrl && !targetImageId) {
             Toast.warning('当前图片未就绪，无法打开局部重绘画板');
             return;
         }
+
+        // 若当前展示地址来自即将随 close() 回收的作用域池，在有 imageId 时由 InpaintModal 从本地库接管加载
+        const safeInpaintImageSrc =
+            targetImageId && resolvedImageUrl && this.mediaPool.hasUrl(resolvedImageUrl)
+                ? ''
+                : resolvedImageUrl;
 
         const initialPrompt = (
             this.posTextarea?.value ??
@@ -1095,7 +1046,7 @@ export class ImageActionPanel implements Disposable {
         this.close();
 
         openInpaintModal({
-            imageSrc: resolvedImageUrl,
+            imageSrc: safeInpaintImageSrc,
             imageId: targetImageId,
             initialPrompt,
             initialNegativePrompt: initialNegPrompt,
@@ -1118,7 +1069,7 @@ export class ImageActionPanel implements Disposable {
         imageInfoModal.open({
             record: ctx.record,
             metadata: ctx.record?.metadata,
-            imageUrl: ctx.imageUrl,
+            imageUrl: this.recoveredPreviewUrlSignal.peek() || ctx.imageUrl,
         });
     }
 
@@ -1127,13 +1078,13 @@ export class ImageActionPanel implements Disposable {
      */
     private async handleDownload(): Promise<void> {
         const ctx = this.contextSignal.peek();
-        if (!ctx || (!ctx.imageUrl && !ctx.imageId && !ctx.record?.imageId)) return;
-        const targetId = ctx.imageId ?? ctx.record?.imageId;
+        const activeUrl = this.recoveredPreviewUrlSignal.peek() || ctx?.imageUrl;
+        const targetId = ctx?.imageId ?? ctx?.record?.imageId;
+        if (!ctx || (!activeUrl && !targetId)) return;
         try {
-            const ok = await downloadImageAsset({
-                resolveBlob: () =>
-                    targetId ? imageStorage.getImageBlob(targetId) : Promise.resolve(null),
-                url: ctx.imageUrl,
+            const ok = await mediaAssetResolver.downloadAsset({
+                imageId: targetId,
+                url: activeUrl,
                 fileNameBase: `st_draw_${targetId || Date.now()}`,
             });
             if (!ok) {
@@ -1157,7 +1108,6 @@ export class ImageActionPanel implements Disposable {
         this.openGeneration += 1;
         this.fallbackTried = false;
         this.revokeAllocatedFallbackUrls();
-        overlayStack.remove('image-action-panel');
 
         this.posAutocomplete?.closePopup();
         this.negAutocomplete?.closePopup();
@@ -1170,10 +1120,8 @@ export class ImageActionPanel implements Disposable {
             this.inspectionSignal.value = null;
         });
 
-        if (this.backdropEl) {
-            this.backdropEl.style.display = 'none';
-            this.backdropEl.remove();
-        }
+        this.portalHandle?.dispose();
+        this.portalHandle = null;
     }
 
     /**
@@ -1188,19 +1136,6 @@ export class ImageActionPanel implements Disposable {
      */
     public dispose(): void {
         this.close();
-        if (this.disposeEffect) {
-            this.disposeEffect();
-            this.disposeEffect = undefined;
-        }
-        this.unbindBackdrop?.();
-        this.unbindBackdrop = undefined;
-        if (this.backdropEl) {
-            render(null, this.backdropEl);
-            if (this.backdropEl.parentNode) {
-                this.backdropEl.parentNode.removeChild(this.backdropEl);
-            }
-            this.backdropEl = undefined;
-        }
     }
 }
 

@@ -11,14 +11,12 @@
 import type { VNode } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import type { PresetItem, PromptPollingPoolItem, PromptPresetData } from '@types';
-import type { Disposable } from '../types';
 import {
     ButtonControl,
     ModalShell,
-    mountModalPortal,
+    createSingletonModal,
     type ModalShellController,
 } from '../framework';
-import { overlayStack } from '../framework/overlay-stack';
 import { PromptPollingManagerView } from '../composite/prompt-polling-manager';
 import { uiCatalog } from '../../config/ui-catalog';
 
@@ -34,8 +32,6 @@ export interface PromptPollingModalOptions {
     /** 关闭或取消回调 */
     readonly onClose?: () => void;
 }
-
-let activePromptPollingModalInstance: Disposable | null = null;
 
 function PromptPollingModalContent(props: {
     options: PromptPollingModalOptions;
@@ -110,45 +106,12 @@ function PromptPollingModalContent(props: {
  * @param options 配置选项
  * @returns 资源释放句柄
  */
-export function openPromptPollingModal(options: PromptPollingModalOptions): Disposable {
-    if (typeof document === 'undefined') {
-        return { dispose: () => {} };
-    }
-
-    if (activePromptPollingModalInstance) {
-        activePromptPollingModalInstance.dispose();
-        activePromptPollingModalInstance = null;
-    }
-
-    let isDisposed = false;
-    let portalDispose = () => {};
-
-    const dispose = (triggerOnClose = true) => {
-        if (isDisposed) return;
-        isDisposed = true;
-        portalDispose();
-        overlayStack.remove('prompt-polling-modal');
-        if (activePromptPollingModalInstance === instance) {
-            activePromptPollingModalInstance = null;
-        }
-        if (triggerOnClose) {
-            options.onClose?.();
-        }
-    };
-
-    const portal = mountModalPortal((handle) => {
-        portalDispose = handle.dispose;
-        return (
-            <PromptPollingModalContent
-                options={options}
-                onCancelClose={() => dispose(true)}
-                onForceDispose={() => dispose(false)}
-            />
-        );
-    });
-    portalDispose = portal.dispose;
-
-    const instance: Disposable = { dispose: () => dispose(true) };
-    activePromptPollingModalInstance = instance;
-    return instance;
-}
+export const openPromptPollingModal = createSingletonModal<PromptPollingModalOptions>({
+    render: (options, controls) => (
+        <PromptPollingModalContent
+            options={options}
+            onCancelClose={() => controls.close(true)}
+            onForceDispose={() => controls.close(false)}
+        />
+    ),
+});

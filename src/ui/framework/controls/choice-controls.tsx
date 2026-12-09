@@ -167,12 +167,17 @@ export function SelectControl(props: SelectControlProps) {
                     );
                 })}
             </select>
-            <span
-                className="da-select__arrow"
-                dangerouslySetInnerHTML={{
-                    __html: `<svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2.5 3.75L5 6.25L7.5 3.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-                }}
-            />
+            <span className="da-select__arrow">
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                    <path
+                        d="M2.5 3.75L5 6.25L7.5 3.75"
+                        stroke="currentColor"
+                        strokeWidth={1.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </svg>
+            </span>
         </div>
     );
 }

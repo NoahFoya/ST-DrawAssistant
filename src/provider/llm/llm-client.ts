@@ -18,12 +18,18 @@ import {
     httpClient as defaultHttpClient,
     HttpError,
     resolveHttpErrorMessage,
+    validateHttpEndpointUrl,
     type HttpClient,
     type HttpRequestOptions,
     type PingResult,
 } from '../../util/http-client';
 import { logger } from '../../util/logger';
-import { CloudModelListCache, hashKeyFingerprint, shareInFlightSlot } from '../cloud-provider-utils';
+import {
+    CloudModelListCache,
+    hashKeyFingerprint,
+    shareInFlightSlot,
+} from '../cloud-provider-utils';
+import { DEFAULT_REACHABLE_ERROR_STATUSES } from '../base-provider';
 
 /** 实例化 LLM 客户端所需显式上下文参数 */
 export interface LlmClientContext {
@@ -118,6 +124,125 @@ export function formatLlmPingResult(
         latencyMs: pingResult.latencyMs,
         message: pingResult.error || `连接失败 (HTTP ${pingResult.status ?? 'unknown'})`,
     };
+}
+
+const LLM_MODELS_FALLBACK_STATUSES = new Set([404, 405, 501]);
+
+/** 大模型通道统一连通性检查选项 */
+export interface LlmEndpointProbeOptions {
+    readonly http: Pick<HttpClient, 'ping'>;
+    readonly rawBaseUrl: string;
+    readonly transport: TransportMode;
+    readonly channelLabel: string;
+    readonly modelsUrl: string;
+    readonly fallbackPostUrl: string;
+    readonly exampleUrl?: string;
+    readonly headers?: Record<string, string>;
+    readonly postHeaders?: Record<string, string>;
+    readonly signal?: AbortSignal;
+}
+
+/**
+ * 统一执行 LLM 通道连通性检测：
+ * 1. 前置校验 http(s):// 地址格式；
+ * 2. 优先请求 GET /models；
+ * 3. 若返回 404/405/501 且非传输诊断故障，直接向已知 POST 对话接口地址发轻量 {} 请求，不将无 /models 误报为不可用。
+ */
+export async function testLlmEndpointConnection(
+    options: LlmEndpointProbeOptions
+): Promise<LlmConnectionTestResult> {
+    const urlCheck = validateHttpEndpointUrl(options.rawBaseUrl, {
+        emptyMessage: '请先填写服务地址 (Base URL)',
+        label: `${options.channelLabel}服务`,
+        example: options.exampleUrl || 'https://api.example.com/v1',
+    });
+    if (!urlCheck.ok) {
+        return {
+            ok: false,
+            latencyMs: 0,
+            message: urlCheck.message,
+        };
+    }
+
+    const startedAt = Date.now();
+    const modelsPing = await options.http.ping(options.modelsUrl, {
+        transport: options.transport,
+        timeoutMs: 8000,
+        headers: options.headers,
+        signal: options.signal,
+    });
+    if (options.signal?.aborted) {
+        return {
+            ok: false,
+            latencyMs: Date.now() - startedAt,
+            message: '连接测试已取消',
+        };
+    }
+
+    if (
+        modelsPing.ok ||
+        modelsPing.isTransportDiagnostic ||
+        modelsPing.isAuthError ||
+        modelsPing.status === 401 ||
+        modelsPing.status === 403
+    ) {
+        return formatLlmPingResult(modelsPing, options.channelLabel);
+    }
+
+    if (modelsPing.status !== undefined && LLM_MODELS_FALLBACK_STATUSES.has(modelsPing.status)) {
+        const remainingMs = Math.max(1500, 8000 - (Date.now() - startedAt));
+        const fallbackPing = await options.http.ping(options.fallbackPostUrl, {
+            method: 'POST',
+            headers: options.postHeaders ?? {
+                ...(options.headers ?? {}),
+                'Content-Type': 'application/json',
+            },
+            body: '{}',
+            transport: options.transport,
+            timeoutMs: remainingMs,
+            signal: options.signal,
+        });
+        const totalLatencyMs = Date.now() - startedAt;
+        if (options.signal?.aborted) {
+            return {
+                ok: false,
+                latencyMs: totalLatencyMs,
+                message: '连接测试已取消',
+            };
+        }
+
+        if (
+            fallbackPing.isTransportDiagnostic ||
+            fallbackPing.isAuthError ||
+            fallbackPing.status === 401 ||
+            fallbackPing.status === 403
+        ) {
+            return {
+                ...formatLlmPingResult(fallbackPing, options.channelLabel),
+                latencyMs: totalLatencyMs,
+            };
+        }
+
+        if (
+            fallbackPing.ok ||
+            (fallbackPing.status !== undefined &&
+                DEFAULT_REACHABLE_ERROR_STATUSES.has(fallbackPing.status))
+        ) {
+            return {
+                ok: true,
+                warning: true,
+                latencyMs: totalLatencyMs,
+                message: `${options.channelLabel} 对话接口可达 (${totalLatencyMs}ms)（服务端未开放 /models，请手动填写模型 ID）`,
+            };
+        }
+
+        return {
+            ...formatLlmPingResult(fallbackPing, options.channelLabel),
+            latencyMs: totalLatencyMs,
+        };
+    }
+
+    return formatLlmPingResult(modelsPing, options.channelLabel);
 }
 
 /** 统一转换 LLM 对话或拉取请求抛出的异常 */

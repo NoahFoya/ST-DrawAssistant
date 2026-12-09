@@ -30,7 +30,6 @@ import {
     validateMacroKey,
 } from '../../../domain';
 import { Toast } from '../../feedback/toast';
-import { ICONS } from '../../components/icons';
 import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
 
 const FORMAT_UI = uiCatalog.promptsAndMaterials.materialsTab.formatPanel;
@@ -379,7 +378,7 @@ export function FormatPanel(props: FormatPanelProps): VNode {
                                     <ButtonControl
                                         variant="ghost"
                                         size="sm"
-                                        icon={ICONS.trash}
+                                        icon="trash"
                                         tooltip={
                                             isChar
                                                 ? FORMAT_UI.cards.macroRules.deleteCharacterTooltip

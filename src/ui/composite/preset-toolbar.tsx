@@ -11,7 +11,6 @@
 import type { VNode } from 'preact';
 import { useRef } from 'preact/hooks';
 import type { SelectOption } from '../types';
-import { ICONS } from '../components/icons';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { ButtonControl, SelectControl } from '../framework/controls';
 
@@ -124,47 +123,47 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
                     variant="icon"
                     tooltip={toolbarCopy.actions.save}
                     className={`da-preset-btn--save${isDirty ? ' is-dirty' : ''}`}
-                    icon={ICONS.save}
+                    icon="save"
                     disabled={!hasActive && props.presets.length > 0 && !isDirty}
                     onClick={() => void emitAction('save')}
                 />
                 <ButtonControl
                     variant="icon"
                     tooltip={toolbarCopy.actions.saveAs}
-                    icon={ICONS.plus}
+                    icon="plus"
                     onClick={() => void emitAction('saveAs')}
                 />
                 <ButtonControl
                     variant="icon"
                     tooltip={toolbarCopy.actions.rename}
-                    icon={ICONS.edit}
+                    icon="edit"
                     disabled={!hasActive}
                     onClick={() => void emitAction('rename')}
                 />
                 <ButtonControl
                     variant="icon"
                     tooltip={toolbarCopy.actions.reset}
-                    icon={ICONS.refresh}
+                    icon="refresh"
                     disabled={!hasActive || !isDirty}
                     onClick={() => void emitAction('reset')}
                 />
                 <ButtonControl
                     variant="icon"
                     tooltip={toolbarCopy.actions.import}
-                    icon={ICONS.fileImport}
+                    icon="fileImport"
                     onClick={() => fileInputRef.current?.click()}
                 />
                 <ButtonControl
                     variant="icon"
                     tooltip={toolbarCopy.actions.export}
-                    icon={ICONS.fileExport}
+                    icon="fileExport"
                     disabled={!hasActive}
                     onClick={() => void emitAction('export')}
                 />
                 <ButtonControl
                     variant="icon"
                     tooltip={toolbarCopy.actions.exportAll}
-                    icon={ICONS.batchExport}
+                    icon="batchExport"
                     disabled={props.presets.length === 0}
                     onClick={() => void emitAction('exportAll')}
                 />
@@ -172,7 +171,7 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
                     variant="icon"
                     tooltip={toolbarCopy.actions.delete}
                     className="da-preset-btn--danger"
-                    icon={ICONS.trash}
+                    icon="trash"
                     disabled={!hasActive}
                     onClick={() => void emitAction('delete')}
                 />

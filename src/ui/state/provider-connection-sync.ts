@@ -134,6 +134,7 @@ export class ProviderConnectionSync {
 
     public updateConnection(data: ConnectionCardData): void {
         const prevUrl = this.connectionData.value.serverUrl;
+        const prevApiKey = this.connectionData.value.apiKey;
         this.connectionData.value = { ...data };
         const patch: Record<string, unknown> = {
             serverUrl: data.serverUrl,
@@ -146,13 +147,20 @@ export class ProviderConnectionSync {
         }
 
         const urlChanged = data.serverUrl !== prevUrl;
-        if (urlChanged && this.supportsAssetSync) {
-            this.cancelInFlightAssetSync();
-            patch.assetCache = EMPTY_PROVIDER_ASSET_CACHE;
+        const apiKeyChanged =
+            data.apiKey !== undefined &&
+            data.apiKey !== (prevApiKey ?? '');
+        const endpointChanged = urlChanged || apiKeyChanged;
+        if (endpointChanged) {
+            providerRegistry.getProvider(this.options.provider)?.clearAssetCache?.();
+            if (this.supportsAssetSync) {
+                this.cancelInFlightAssetSync();
+                patch.assetCache = EMPTY_PROVIDER_ASSET_CACHE;
+            }
         }
         settingsStore.setProviderConfig(this.options.provider, patch);
 
-        if (urlChanged && this.supportsAssetSync) {
+        if (endpointChanged && this.supportsAssetSync) {
             this.loadAssetSignals(undefined);
             this.scheduleAssetSync();
         }

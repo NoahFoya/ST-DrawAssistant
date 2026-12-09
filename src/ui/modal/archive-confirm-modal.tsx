@@ -32,7 +32,7 @@ import {
     ModalShell,
     SelectControl,
     TextInputControl,
-    mountModalPortal,
+    createSingletonModal,
     type ModalShellController,
 } from '../framework';
 import { Toast } from '../feedback/toast';
@@ -43,7 +43,6 @@ import {
     cleanupUnusedMaterialAvatars,
     releaseAvatarDraftHold,
 } from '../state/material-avatar-service';
-import type { Disposable } from '../types';
 import { MaterialProfileEditor } from '../views/materials/material-profile-editor';
 import { uiCatalog } from '../../config/ui-catalog';
 
@@ -61,8 +60,6 @@ export interface ArchiveConfirmModalOptions {
     /** 临时上传或画廊图像 Blob：仅在用户点击确认保存后才写入 MaterialImageStorage 并绑定 avatarId */
     readonly deferredAvatarBlob?: Blob;
 }
-
-let activeModalInstance: Disposable | null = null;
 
 function getStrategyOptions(
     hasConflict: boolean
@@ -861,38 +858,11 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
  * @param options 弹窗配置项
  * @returns 资源释放句柄
  */
-export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Disposable {
-    if (
-        typeof document === 'undefined' ||
-        !Array.isArray(options.items) ||
-        options.items.length === 0
-    ) {
-        return { dispose: () => {} };
-    }
-
-    if (activeModalInstance) {
-        activeModalInstance.dispose();
-        activeModalInstance = null;
-    }
-
-    const store = options.store ?? settingsStore;
-    const hasSessionTarget = store.sessionMaterials.hasHostMetadataBacking();
-
-    let isDisposed = false;
-    let portalDispose = () => {};
-
-    const dispose = () => {
-        if (isDisposed) return;
-        isDisposed = true;
-        portalDispose();
-        if (activeModalInstance?.dispose === dispose) {
-            activeModalInstance = null;
-        }
-        options.onClose?.();
-    };
-
-    const portal = mountModalPortal((handle) => {
-        portalDispose = handle.dispose;
+export const openArchiveConfirmModal = createSingletonModal<ArchiveConfirmModalOptions>({
+    canOpen: (options) => Array.isArray(options.items) && options.items.length > 0,
+    render: (options, controls) => {
+        const store = options.store ?? settingsStore;
+        const hasSessionTarget = store.sessionMaterials.hasHostMetadataBacking();
         return (
             <ArchiveConfirmView
                 initialItems={options.items}
@@ -900,13 +870,8 @@ export function openArchiveConfirmModal(options: ArchiveConfirmModalOptions): Di
                 hasSessionTarget={hasSessionTarget}
                 deferredAvatarBlob={options.deferredAvatarBlob}
                 onConfirmed={options.onConfirmed}
-                onClose={dispose}
+                onClose={() => controls.close(true)}
             />
         );
-    });
-    portalDispose = portal.dispose;
-
-    const handle: Disposable = { dispose };
-    activeModalInstance = handle;
-    return handle;
-}
+    },
+});

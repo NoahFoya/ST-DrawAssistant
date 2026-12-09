@@ -317,6 +317,18 @@ export class SettingsHealthMonitor {
             this.consecutiveHealthFailures = 0;
             const latencyStr =
                 typeof result.latencyMs === 'number' ? ` (${result.latencyMs}ms)` : '';
+            if (result.warning) {
+                const serverUrl = this.resolveProviderServerUrl(providerType);
+                const warnMsg =
+                    result.message || `${providerName} 接口可达，但存在需要留意的使用提示`;
+                this.snapshot.value = {
+                    dotClass: 'da-status-dot da-status-warn',
+                    text: `${providerName}: 可达${latencyStr}`,
+                    tooltip: `${warnMsg}（点击查看详情）`,
+                    errorDetails: { providerType, url: serverUrl, message: warnMsg },
+                };
+                return;
+            }
             this.snapshot.value = {
                 dotClass: 'da-status-dot da-status-ok',
                 text: `${providerName}: 在线${latencyStr}`,

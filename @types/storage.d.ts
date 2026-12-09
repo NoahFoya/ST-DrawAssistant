@@ -33,6 +33,14 @@ export interface ImageQueryOptions {
     readonly favorited?: boolean;
 }
 
+/** 切换收藏状态的执行结果 */
+export interface ToggleFavoriteResult {
+    /** 目标元数据记录是否存在并完成持久化写入 */
+    readonly ok: boolean;
+    /** 更新后的收藏状态 */
+    readonly favorited: boolean;
+}
+
 /** 图像资产持久化存储服务接口 */
 export interface ImageStorageService {
     /** 保存图像二进制数据与对应资产记录到 IndexedDB */
@@ -47,8 +55,8 @@ export interface ImageStorageService {
         patch: Partial<Pick<StoredImageRecord, 'status' | 'remotePath' | 'favorited'>>
     ): Promise<void>;
 
-    /** 切换指定图像资产的标星收藏状态，返回更新后的收藏状态 */
-    toggleFavorite(imageId: string): Promise<boolean>;
+    /** 切换指定图像资产的标星收藏状态，并返回操作状态及最新收藏态 */
+    toggleFavorite(imageId: string): Promise<ToggleFavoriteResult>;
 
     /** 根据 imageId 获取本地图像 Blob 二进制数据 */
     getImageBlob(imageId: string): Promise<Blob | undefined>;

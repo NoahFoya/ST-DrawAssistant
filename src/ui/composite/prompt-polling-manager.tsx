@@ -13,7 +13,7 @@ import { useState } from 'preact/hooks';
 import type { PresetItem, PromptPollingPoolItem, PromptPresetData } from '@types';
 import type { BadgeVariant } from '../types';
 import { ButtonControl, SelectControl, SwitchControl } from '../framework';
-import { renderIcon } from '../components/icons';
+import { Icon } from '../components/icon';
 import { normalizePresetNameKey } from '../../domain';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 
@@ -329,8 +329,9 @@ export function PromptPollingManagerView(props: PromptPollingManagerViewProps): 
                                     onClick={() => {
                                         commitItems(items.filter((_, i) => i !== idx));
                                     }}
-                                    dangerouslySetInnerHTML={{ __html: renderIcon('close', 14) }}
-                                />
+                                >
+                                    <Icon name="close" size={14} />
+                                </button>
                             </div>
                         );
                     })

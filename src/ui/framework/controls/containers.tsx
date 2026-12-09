@@ -6,8 +6,8 @@
  * 与 `.da-card` / `.da-form-row` / `.da-badge` 样式表保持一致。
  */
 
-import type { ComponentChildren } from 'preact';
-import type { BadgeVariant, FormFieldControlWidth } from '../../types';
+import { render, type ComponentChild, type ComponentChildren } from 'preact';
+import type { BadgeVariant, Disposable, FormFieldControlWidth } from '../../types';
 
 // 1. 通用卡片容器组件 (CardView)
 
@@ -157,20 +157,56 @@ export interface BadgeViewProps {
     variant?: BadgeVariant;
     dot?: boolean;
     visible?: boolean;
+    title?: string;
+    onClick?: () => void;
     className?: string;
 }
 
 export function BadgeView(props: BadgeViewProps) {
     const variant = props.variant ?? 'neutral';
     const visible = props.visible ?? true;
-    const classes = ['da-badge', `da-badge--${variant}`, props.className || '']
+    const classes = [
+        'da-badge',
+        `da-badge--${variant}`,
+        props.onClick ? 'is-clickable' : '',
+        props.className || '',
+    ]
         .filter(Boolean)
         .join(' ');
 
     return (
-        <span className={classes} style={{ display: visible ? '' : 'none' }}>
+        <span
+            className={classes}
+            style={{ display: visible ? '' : 'none' }}
+            title={props.title}
+            onClick={props.onClick}
+        >
             {props.dot && <span className="da-badge__dot" />}
             <span className="da-badge__text">{props.text}</span>
         </span>
     );
+}
+
+// 4. 命令式容器内单控件挂载容器 (createControlSlot)
+
+export interface ControlSlotHandle extends Disposable {
+    readonly host: HTMLElement;
+    readonly update: () => void;
+}
+
+/** 在命令式原生 DOM 节点中创建并更新 Preact 局部控件挂载容器 */
+export function createControlSlot(renderNode: () => ComponentChild): ControlSlotHandle {
+    const host = document.createElement('div');
+    host.className = 'da-control-slot';
+    const update = (): void => {
+        render(renderNode(), host);
+    };
+    update();
+    return {
+        host,
+        update,
+        dispose: () => {
+            render(null, host);
+        },
+    };
 }

@@ -9,13 +9,13 @@
  * 4. 接入 OverlayStack 集中层级管理，支持左右方向键切换板块、Esc 键、遮罩点击与「我知道了」退出。
  */
 
-import { Fragment, render, type ComponentChildren, type VNode } from 'preact';
-import { batch, computed, effect, signal, type ReadonlySignal, type Signal } from '@preact/signals';
+import { Fragment, type ComponentChildren, type VNode } from 'preact';
+import { batch, computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { ProviderType } from '@types';
 import type { Disposable } from '../types';
-import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
-import '../framework/preact-adapter';
-import { renderIcon } from '../components/icons';
+import { Icon } from '../components/icon';
+import { ModalShell, mountModalPortal, type ModalPortalHandle } from '../framework';
+import { overlayStack } from '../framework/overlay-stack';
 import { scrollChildIntoContainerView } from '../layout/viewport';
 import { uiCatalog } from '../../config/ui-catalog';
 
@@ -143,86 +143,121 @@ function OnboardingGuidePanelView(props: OnboardingGuidePanelProps): VNode {
             : 'da-onboarding-cards';
 
     return (
-        <div className="da-onboarding-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="da-onboarding-header">
-                <div className="da-onboarding-title-group">
-                    <span className="da-onboarding-kicker">{content.kicker}</span>
-                    <h3 className="da-onboarding-title">{content.title}</h3>
-                    <p className="da-onboarding-subtitle">{content.subtitle}</p>
-                </div>
-                <button
-                    type="button"
-                    className="da-modal-close-btn da-onboarding-close-btn"
-                    aria-label={ONBOARDING_LABELS.closeAriaLabel}
-                    title={ONBOARDING_LABELS.closeTitle}
-                    onClick={onClose}
-                    dangerouslySetInnerHTML={{ __html: renderIcon('close', 15) }}
-                />
-            </div>
-
-            <div className="da-onboarding-sections">
-                {GUIDE_SECTIONS.map((sec) => {
-                    const isActive = sec.id === activeSection;
-                    return (
-                        <button
-                            key={sec.id}
-                            type="button"
-                            className={`da-onboarding-section-pill${isActive ? ' is-active' : ''}`}
-                            data-guide-section={sec.id}
-                            aria-pressed={isActive ? 'true' : 'false'}
-                            onClick={() => onSelectSection(sec.id)}
-                        >
-                            <span className="da-onboarding-section-num">{sec.num}</span>
-                            <span className="da-onboarding-section-label">{sec.label}</span>
-                        </button>
-                    );
-                })}
-            </div>
-
-            <div
-                className={`da-onboarding-provider-bar${activeSection !== 'provider' ? ' is-hidden' : ''}`}
-            >
-                {GUIDE_PROVIDERS.map((prov) => {
-                    const isActive = activeSection === 'provider' && prov.id === activeProvider;
-                    return (
-                        <button
-                            key={prov.id}
-                            type="button"
-                            className={`da-onboarding-provider-pill${isActive ? ' is-active' : ''}`}
-                            data-guide-provider={prov.id}
-                            aria-pressed={isActive ? 'true' : 'false'}
-                            onClick={() => onSelectSection('provider', prov.id)}
-                        >
-                            {prov.label}
-                        </button>
-                    );
-                })}
-            </div>
-
-            <div className="da-onboarding-body" ref={registerBodyEl}>
-                {content.flowNodes && content.flowNodes.length > 0 && (
-                    <div className="da-onboarding-flow">
-                        {content.flowNodes.map((node, idx) => (
-                            <Fragment key={`flow_${node.step}_${idx}`}>
-                                <div className="da-onboarding-flow-node">
-                                    <span className="da-onboarding-flow-step">{node.step}</span>
-                                    <div className="da-onboarding-flow-title">{node.title}</div>
-                                    <div className="da-onboarding-flow-desc">{node.desc}</div>
-                                </div>
-                                {idx < content.flowNodes.length - 1 && (
-                                    <div
-                                        className="da-onboarding-flow-arrow"
-                                        dangerouslySetInnerHTML={{
-                                            __html: renderIcon('chevronRight', 14),
-                                        }}
-                                    />
-                                )}
-                            </Fragment>
-                        ))}
+        <ModalShell
+            id="onboarding-guide-modal"
+            size="xl"
+            ariaLabel={ONBOARDING_LABELS.modalAriaLabel}
+            closeButtonAriaLabel={ONBOARDING_LABELS.closeAriaLabel}
+            closeButtonTitle={ONBOARDING_LABELS.closeTitle}
+            backdropClassName="da-onboarding-backdrop"
+            panelClassName="da-onboarding-panel"
+            headerClassName="da-onboarding-header"
+            bodyClassName="da-onboarding-body"
+            bodyRef={registerBodyEl}
+            footerClassName="da-onboarding-footer"
+            onClose={onClose}
+            title={
+                <>
+                    <span
+                        className="da-onboarding-kicker"
+                        style={{ display: 'block', marginBottom: '2px' }}
+                    >
+                        {content.kicker}
+                    </span>
+                    <span className="da-onboarding-title" style={{ display: 'block' }}>
+                        {content.title}
+                    </span>
+                </>
+            }
+            subtitle={<span className="da-onboarding-subtitle">{content.subtitle}</span>}
+            headerExtra={
+                <>
+                    <div className="da-onboarding-sections">
+                        {GUIDE_SECTIONS.map((sec) => {
+                            const isActive = sec.id === activeSection;
+                            return (
+                                <button
+                                    key={sec.id}
+                                    type="button"
+                                    className={`da-onboarding-section-pill${isActive ? ' is-active' : ''}`}
+                                    data-guide-section={sec.id}
+                                    aria-pressed={isActive ? 'true' : 'false'}
+                                    onClick={() => onSelectSection(sec.id)}
+                                >
+                                    <span className="da-onboarding-section-num">{sec.num}</span>
+                                    <span className="da-onboarding-section-label">{sec.label}</span>
+                                </button>
+                            );
+                        })}
                     </div>
-                )}
 
-                <div className={cardsClass}>
+                    <div
+                        className={`da-onboarding-provider-bar${activeSection !== 'provider' ? ' is-hidden' : ''}`}
+                    >
+                        {GUIDE_PROVIDERS.map((prov) => {
+                            const isActive = activeSection === 'provider' && prov.id === activeProvider;
+                            return (
+                                <button
+                                    key={prov.id}
+                                    type="button"
+                                    className={`da-onboarding-provider-pill${isActive ? ' is-active' : ''}`}
+                                    data-guide-provider={prov.id}
+                                    aria-pressed={isActive ? 'true' : 'false'}
+                                    onClick={() => onSelectSection('provider', prov.id)}
+                                >
+                                    {prov.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </>
+            }
+            footer={
+                <>
+                    <span className="da-onboarding-footer__hint">
+                        {ONBOARDING_LABELS.footerHint}
+                    </span>
+                    <div className="da-onboarding-footer__actions">
+                        {hasNavigateTarget && (
+                            <button
+                                type="button"
+                                className="da-btn da-btn--secondary da-btn--sm da-onboarding-goto-btn"
+                                onClick={() => onNavigateTarget(content.targetTabId)}
+                            >
+                                {content.targetLabel}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            className="da-btn da-btn--primary da-btn--sm da-onboarding-confirm-btn"
+                            onClick={onClose}
+                        >
+                            {ONBOARDING_LABELS.confirmBtn}
+                        </button>
+                    </div>
+                </>
+            }
+        >
+            {content.flowNodes && content.flowNodes.length > 0 && (
+                <div className="da-onboarding-flow">
+                    {content.flowNodes.map((node, idx) => (
+                        <Fragment key={`flow_${node.step}_${idx}`}>
+                            <div className="da-onboarding-flow-node">
+                                <span className="da-onboarding-flow-step">{node.step}</span>
+                                <div className="da-onboarding-flow-title">{node.title}</div>
+                                <div className="da-onboarding-flow-desc">{node.desc}</div>
+                            </div>
+                            {idx < content.flowNodes.length - 1 && (
+                                <div className="da-onboarding-flow-arrow">
+                                    <Icon name="chevronRight" size={14} />
+                                </div>
+                            )}
+                        </Fragment>
+                    ))}
+                </div>
+            )}
+
+            <div className={cardsClass}>
                     {content.cards.map((cardSpec, idx) => (
                         <section
                             key={`card_${idx}`}
@@ -290,30 +325,7 @@ function OnboardingGuidePanelView(props: OnboardingGuidePanelProps): VNode {
                             </ul>
                         </details>
                     ))}
-            </div>
-
-            <div className="da-onboarding-footer">
-                <span className="da-onboarding-footer__hint">{ONBOARDING_LABELS.footerHint}</span>
-                <div className="da-onboarding-footer__actions">
-                    {hasNavigateTarget && (
-                        <button
-                            type="button"
-                            className="da-btn da-btn--secondary da-btn--sm da-onboarding-goto-btn"
-                            onClick={() => onNavigateTarget(content.targetTabId)}
-                        >
-                            {content.targetLabel}
-                        </button>
-                    )}
-                    <button
-                        type="button"
-                        className="da-btn da-btn--primary da-btn--sm da-onboarding-confirm-btn"
-                        onClick={onClose}
-                    >
-                        {ONBOARDING_LABELS.confirmBtn}
-                    </button>
-                </div>
-            </div>
-        </div>
+        </ModalShell>
     );
 }
 
@@ -323,10 +335,8 @@ export class OnboardingGuideModal implements Disposable {
     private readonly activeProviderSignal: Signal<ProviderType>;
     private readonly currentContentSignal: ReadonlySignal<GuidePageContent>;
 
-    private backdropEl?: HTMLElement;
+    private portalHandle: ModalPortalHandle | null = null;
     private bodyEl: HTMLElement | null = null;
-    private disposeEffect?: () => void;
-    private unbindBackdrop?: () => void;
     private keydownHandler?: (e: KeyboardEvent) => void;
 
     private readonly registerBodyEl = (el: HTMLElement | null): void => {
@@ -378,46 +388,29 @@ export class OnboardingGuideModal implements Disposable {
     }
 
     private mountModal(): void {
-        if (typeof document === 'undefined') {
+        if (typeof document === 'undefined' || !document.body) {
             return;
         }
 
-        const backdrop = document.createElement('div');
-        backdrop.className = 'da-modal-backdrop da-onboarding-backdrop st-da-root';
-        backdrop.setAttribute('role', 'dialog');
-        backdrop.setAttribute('aria-modal', 'true');
-        backdrop.setAttribute('aria-label', ONBOARDING_LABELS.modalAriaLabel);
-        this.backdropEl = backdrop;
-
-        this.disposeEffect = effect(() => {
-            render(
-                <OnboardingGuidePanelView
-                    activeSection={this.activeSectionSignal.value}
-                    activeProvider={this.activeProviderSignal.value}
-                    content={this.currentContentSignal.value}
-                    hasNavigateTarget={Boolean(this.options.onNavigateTarget)}
-                    onSelectSection={(sec, prov) => this.selectSection(sec, prov)}
-                    onNavigateTarget={(targetTabId) => {
-                        const onNavigate = this.options.onNavigateTarget;
-                        this.handleClose();
-                        onNavigate?.(targetTabId);
-                    }}
-                    onDetailToggle={this.handleDetailToggle}
-                    onClose={() => this.handleClose()}
-                    registerBodyEl={this.registerBodyEl}
-                />,
-                backdrop
-            );
-        });
-        document.body.appendChild(backdrop);
-
-        overlayStack.push(
-            'onboarding-guide-modal',
-            () => this.handleClose(),
-            () => this.dispose()
+        const GuideLiveRoot = (): VNode => (
+            <OnboardingGuidePanelView
+                activeSection={this.activeSectionSignal.value}
+                activeProvider={this.activeProviderSignal.value}
+                content={this.currentContentSignal.value}
+                hasNavigateTarget={Boolean(this.options.onNavigateTarget)}
+                onSelectSection={(sec, prov) => this.selectSection(sec, prov)}
+                onNavigateTarget={(targetTabId) => {
+                    const onNavigate = this.options.onNavigateTarget;
+                    this.handleClose();
+                    onNavigate?.(targetTabId);
+                }}
+                onDetailToggle={this.handleDetailToggle}
+                onClose={() => this.handleClose()}
+                registerBodyEl={this.registerBodyEl}
+            />
         );
 
-        this.unbindBackdrop = bindBackdropDismiss(backdrop, () => this.handleClose());
+        this.portalHandle = mountModalPortal(() => <GuideLiveRoot />);
 
         this.keydownHandler = (e: KeyboardEvent) => {
             if (!overlayStack.isTop('onboarding-guide-modal')) {
@@ -482,30 +475,13 @@ export class OnboardingGuideModal implements Disposable {
         }
         this.isDisposed = true;
 
-        overlayStack.remove('onboarding-guide-modal');
-
-        if (this.disposeEffect) {
-            this.disposeEffect();
-            this.disposeEffect = undefined;
-        }
-
-        if (this.unbindBackdrop) {
-            this.unbindBackdrop();
-            this.unbindBackdrop = undefined;
-        }
-
         if (this.keydownHandler && typeof window !== 'undefined') {
             window.removeEventListener('keydown', this.keydownHandler);
             this.keydownHandler = undefined;
         }
 
-        if (this.backdropEl) {
-            render(null, this.backdropEl);
-            if (this.backdropEl.parentNode) {
-                this.backdropEl.parentNode.removeChild(this.backdropEl);
-            }
-            this.backdropEl = undefined;
-        }
+        this.portalHandle?.dispose();
+        this.portalHandle = null;
         this.bodyEl = null;
     }
 }

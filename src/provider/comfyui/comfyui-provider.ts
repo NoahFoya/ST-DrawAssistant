@@ -39,9 +39,11 @@ import {
 } from '../../domain';
 import { resolveAssetMatch } from '../../util/asset-matcher';
 import {
-    imageInputToBlob,
+    computeRemainingTimeoutMs,
     ensureValidImageBlob,
     HttpError,
+    imageInputToBlob,
+    parseJsonResponseSafely,
 } from '../../util/http-client';
 import { logger } from '../../util/logger';
 
@@ -215,7 +217,16 @@ export class ComfyUIProvider extends BaseGenerationProvider {
      * @param signal 中止信号
      */
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
-        const serverUrl = this.getServerUrl();
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 ComfyUI 服务地址',
+            label: 'ComfyUI 服务',
+            example: 'http://127.0.0.1:8188',
+        });
+        if (!urlCheck.ok) {
+            return { status: 'error', message: urlCheck.message };
+        }
+
+        const serverUrl = urlCheck.url;
         const transport = this.getTransport();
         const probeUrl = `${serverUrl}/system_stats`;
 
@@ -347,7 +358,7 @@ export class ComfyUIProvider extends BaseGenerationProvider {
             this.rethrowTransportDiagnostic(err);
             throw err;
         }
-        return (await response.json()) as ComfyObjectInfoMap;
+        return await parseJsonResponseSafely<ComfyObjectInfoMap>(response, 'ComfyUI');
     }
 
     /**
@@ -697,11 +708,49 @@ export class ComfyUIProvider extends BaseGenerationProvider {
         }
     }
 
+    private async _isPromptPresentInQueue(
+        serverUrl: string,
+        promptId: string,
+        transport: TransportMode,
+        timeoutMs: number,
+        signal?: AbortSignal
+    ): Promise<boolean | undefined> {
+        try {
+            const resp = await this.fetchWithTransport(
+                `${serverUrl}/queue`,
+                {
+                    method: 'GET',
+                    timeoutMs: Math.min(5000, timeoutMs),
+                    retries: 0,
+                    signal,
+                },
+                transport
+            );
+            const data = await parseJsonResponseSafely<{
+                queue_running?: unknown[];
+                queue_pending?: unknown[];
+            }>(resp, 'ComfyUI');
+            if (
+                !data ||
+                !Array.isArray(data.queue_running) ||
+                !Array.isArray(data.queue_pending)
+            ) {
+                return undefined;
+            }
+            const hasPrompt = (entries: unknown[]): boolean =>
+                entries.some((entry) => Array.isArray(entry) && entry[1] === promptId);
+            return hasPrompt(data.queue_running) || hasPrompt(data.queue_pending);
+        } catch {
+            return undefined;
+        }
+    }
+
     public async uploadImageBlob(
         blob: Blob,
         fileName: string,
         imageType = 'input',
-        signal?: AbortSignal
+        signal?: AbortSignal,
+        timeoutMs = 30000
     ): Promise<string> {
         const serverUrl = this.getServerUrl();
         const transport = this.getTransport();
@@ -719,8 +768,8 @@ export class ComfyUIProvider extends BaseGenerationProvider {
                 {
                     method: 'POST',
                     body: formData,
-                    timeoutMs: 30000,
-                    retries: 1,
+                    timeoutMs,
+                    retries: 0,
                     signal,
                 },
                 transport
@@ -732,7 +781,7 @@ export class ComfyUIProvider extends BaseGenerationProvider {
             throw err;
         }
 
-        const data = (await response.json()) as { name?: string };
+        const data = await parseJsonResponseSafely<{ name?: string }>(response, 'ComfyUI');
         return data.name || fileName;
     }
 
@@ -916,9 +965,18 @@ export class ComfyUIProvider extends BaseGenerationProvider {
             throw new DOMException('Aborted', 'AbortError');
         }
 
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 ComfyUI 服务地址',
+            label: 'ComfyUI 服务',
+            example: 'http://127.0.0.1:8188',
+        });
+        if (!urlCheck.ok) {
+            throw new Error(urlCheck.message);
+        }
+
         const startTime = Date.now();
         const transport = this.getTransport();
-        const serverUrl = this.getServerUrl();
+        const serverUrl = urlCheck.url;
         const params = request.parameters ?? {};
         const maxTimeoutMs = this.getTimeoutMs();
 
@@ -965,18 +1023,25 @@ export class ComfyUIProvider extends BaseGenerationProvider {
                 throw new Error('局部重绘模式下必须提供遮罩蒙版数据');
             }
 
+            const uploadFetchTimeoutMs = computeRemainingTimeoutMs(startTime, maxTimeoutMs, 'ComfyUI');
+            const [rawSourceBlob, rawMaskBlob] = await Promise.all([
+                imageInputToBlob(sourceImage, { signal, timeoutMs: uploadFetchTimeoutMs, transport }),
+                imageInputToBlob(maskImage, { signal, timeoutMs: uploadFetchTimeoutMs, transport }),
+            ]);
             const [sourceBlob, maskBlob] = await Promise.all([
-                imageInputToBlob(sourceImage, { signal, timeoutMs: maxTimeoutMs, transport }),
-                imageInputToBlob(maskImage, { signal, timeoutMs: maxTimeoutMs, transport }),
+                ensureValidImageBlob(rawSourceBlob, 'ComfyUI 重绘底图'),
+                ensureValidImageBlob(rawMaskBlob, 'ComfyUI 重绘蒙版'),
             ]);
 
             const timestamp = Date.now();
-            const sourceFileName = `st_inpaint_init_${timestamp}.png`;
-            const maskFileName = `st_inpaint_mask_${timestamp}.png`;
+            const randSuffix = Math.random().toString(36).slice(2, 6);
+            const sourceFileName = `st_inpaint_init_${timestamp}_${randSuffix}.png`;
+            const maskFileName = `st_inpaint_mask_${timestamp}_${randSuffix}.png`;
+            const uploadPostTimeoutMs = computeRemainingTimeoutMs(startTime, maxTimeoutMs, 'ComfyUI');
 
             [uploadedInitImageName, uploadedMaskImageName] = await Promise.all([
-                this.uploadImageBlob(sourceBlob, sourceFileName, 'input', signal),
-                this.uploadImageBlob(maskBlob, maskFileName, 'input', signal),
+                this.uploadImageBlob(sourceBlob, sourceFileName, 'input', signal, uploadPostTimeoutMs),
+                this.uploadImageBlob(maskBlob, maskFileName, 'input', signal, uploadPostTimeoutMs),
             ]);
         }
 
@@ -1077,6 +1142,7 @@ export class ComfyUIProvider extends BaseGenerationProvider {
             prompt: injectedWorkflow,
         };
 
+        const promptTimeoutMs = computeRemainingTimeoutMs(startTime, maxTimeoutMs, 'ComfyUI');
         let submitResponse: Response;
         try {
             submitResponse = await this.fetchWithTransport(
@@ -1085,7 +1151,7 @@ export class ComfyUIProvider extends BaseGenerationProvider {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(promptPayload),
-                    timeoutMs: maxTimeoutMs,
+                    timeoutMs: promptTimeoutMs,
                     retries: 0,
                     signal,
                 },
@@ -1098,11 +1164,11 @@ export class ComfyUIProvider extends BaseGenerationProvider {
             throw err;
         }
 
-        const submitResult = (await submitResponse.json()) as {
+        const submitResult = await parseJsonResponseSafely<{
             prompt_id?: string;
             error?: unknown;
             node_errors?: Record<string, unknown>;
-        };
+        }>(submitResponse, 'ComfyUI');
 
         const submitErrDetail = formatComfySubmitError(submitResult);
         if (submitErrDetail) {
@@ -1118,6 +1184,7 @@ export class ComfyUIProvider extends BaseGenerationProvider {
         const pollIntervalMs = 1000;
         const maxConsecutiveNetworkErrors = 5;
         let consecutiveNetworkErrors = 0;
+        let consecutiveEmptyHistoryPolls = 0;
         let promptHistory: ComfyPromptHistoryItem | undefined;
 
         while (true) {
@@ -1137,13 +1204,19 @@ export class ComfyUIProvider extends BaseGenerationProvider {
                 throw new Error(`ComfyUI 生图执行超时 (超过 ${Math.round(maxTimeoutMs / 1000)} 秒)`);
             }
 
-            let historyResponse: Response | null = null;
+            let historyData: Record<string, ComfyPromptHistoryItem> | undefined;
             try {
-                historyResponse = await this.fetchWithTransport(
+                const historyResponse = await this.fetchWithTransport(
                     `${serverUrl}/history/${promptId}`,
                     { method: 'GET', timeoutMs: pollTimeoutMs, retries: 0, signal },
                     transport
                 );
+                if (historyResponse.ok) {
+                    historyData = await parseJsonResponseSafely<Record<string, ComfyPromptHistoryItem>>(
+                        historyResponse,
+                        'ComfyUI'
+                    );
+                }
                 consecutiveNetworkErrors = 0;
             } catch (err: unknown) {
                 if (signal?.aborted) {
@@ -1168,11 +1241,11 @@ export class ComfyUIProvider extends BaseGenerationProvider {
                 continue;
             }
 
-            if (historyResponse.ok) {
-                const historyData = (await historyResponse.json()) as Record<string, ComfyPromptHistoryItem>;
+            if (historyData) {
                 const currentHistory = historyData[promptId];
 
                 if (currentHistory) {
+                    consecutiveEmptyHistoryPolls = 0;
                     if (currentHistory.status?.status_str === 'error') {
                         let errorDetails = '';
                         if (Array.isArray(currentHistory.status.messages)) {
@@ -1211,6 +1284,42 @@ export class ComfyUIProvider extends BaseGenerationProvider {
                         currentHistory.status?.status_str === 'success'
                     ) {
                         throw new Error('ComfyUI 执行完成，但未检索到有效图像输出');
+                    }
+                } else {
+                    consecutiveEmptyHistoryPolls++;
+                    // 每 15 轮空历史检查一次 /queue 并复核 /history，若服务端已重启丢弃任务则提前报错退出
+                    if (consecutiveEmptyHistoryPolls > 0 && consecutiveEmptyHistoryPolls % 15 === 0) {
+                        const queued = await this._isPromptPresentInQueue(
+                            serverUrl,
+                            promptId,
+                            transport,
+                            pollTimeoutMs,
+                            signal
+                        );
+                        if (queued === false) {
+                            try {
+                                const recheckResp = await this.fetchWithTransport(
+                                    `${serverUrl}/history/${promptId}`,
+                                    { method: 'GET', timeoutMs: Math.min(3000, pollTimeoutMs), retries: 0, signal },
+                                    transport
+                                );
+                                const recheckData = await parseJsonResponseSafely<
+                                    Record<string, ComfyPromptHistoryItem>
+                                >(recheckResp, 'ComfyUI');
+                                if (recheckData[promptId]) {
+                                    if (hasComfyImageOutputs(recheckData[promptId])) {
+                                        promptHistory = recheckData[promptId];
+                                        break;
+                                    }
+                                    continue;
+                                }
+                            } catch (recheckErr: unknown) {
+                                if (signal?.aborted) {
+                                    throw recheckErr;
+                                }
+                            }
+                            throw new Error('ComfyUI 任务已不在执行或排队队列中（服务端可能已重启或任务被清除）');
+                        }
                     }
                 }
             }

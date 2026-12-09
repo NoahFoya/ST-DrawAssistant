@@ -24,13 +24,16 @@ import {
 } from '../base-provider';
 import {
     buildGeminiHeaders,
+    checkCloudEndpointHealth,
     CloudModelListCache,
+    computeRemainingTimeoutMs,
     fetchCloudModelsWithCache,
     hashKeyFingerprint,
     mergeSafeCustomBodyJson,
     normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
     resolveCloudModelId,
+    resolveCloudPayloadErrorMessage,
     toCloudGenerationError,
 } from '../cloud-provider-utils';
 import {
@@ -44,7 +47,8 @@ import {
     base64ToBlob,
     ensureValidImageBlob,
     HttpError,
-    imageInputToBase64,
+    parseJsonResponseSafely,
+    resolveValidatedSourceImage,
 } from '../../util/http-client';
 
 const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash-image';
@@ -115,27 +119,40 @@ export class GeminiProvider extends BaseGenerationProvider {
     }
 
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 Gemini 服务地址',
+            label: 'Gemini 服务',
+            example: GEMINI_API_BASE,
+        });
+        if (!urlCheck.ok) {
+            return { status: 'error', message: urlCheck.message };
+        }
+
         const apiBase = this.getApiBaseUrl();
         const config = this._getConfig();
         const transport = this.getTransport();
-        const probeUrl = `${apiBase}/models`;
+        const drawingPreset = this.resolveDrawingPreset<DrawingPresetData>({});
+        const probeModel = resolveCloudModelId(
+            undefined,
+            drawingPreset,
+            GEMINI_DEFAULT_MODEL
+        ).replace(/^models\//, '');
 
-        const pingResult = await this._httpClient.ping(probeUrl, {
+        return checkCloudEndpointHealth({
+            httpClient: this._httpClient,
+            modelsUrl: `${apiBase}/models`,
+            fallbackPostUrl: `${apiBase}/models/${encodeURIComponent(probeModel)}:generateContent`,
             transport,
             signal,
-            timeoutMs: 5000,
-            headers: config?.apiKey ? { 'x-goog-api-key': config.apiKey } : undefined,
+            headers: config?.apiKey?.trim()
+                ? { 'x-goog-api-key': config.apiKey.trim() }
+                : undefined,
+            okMessage: (ms) => `Gemini 原生服务响应正常 (${ms}ms)`,
+            fallbackWarningMessage: (ms) =>
+                `Gemini 生图接口可达 (${ms}ms)（服务端未开放 /models，请手动填写模型 ID）`,
+            authMessagePrefix: 'Gemini API Key 无效或无权访问',
+            formatFailure: (res, prefix) => this.formatPingFailure(res, prefix),
         });
-
-        if (pingResult.ok) {
-            return {
-                status: 'ok',
-                latencyMs: pingResult.latencyMs,
-                message: `Gemini 原生服务响应正常 (${pingResult.latencyMs}ms)`,
-            };
-        }
-
-        return this.formatPingFailure(pingResult, 'Gemini API Key 无效或无权访问');
     }
 
     public async fetchModels(signal?: AbortSignal, forceRefresh = false): Promise<string[]> {
@@ -163,8 +180,15 @@ export class GeminiProvider extends BaseGenerationProvider {
                 const allModels: GeminiModelListItem[] = [];
                 let pageToken: string | undefined;
                 const MAX_PAGES = 5;
+                const listStartTime = Date.now();
+                const listBudgetMs = 20_000;
 
                 for (let page = 0; page < MAX_PAGES; page++) {
+                    const remainingListMs = computeRemainingTimeoutMs(
+                        listStartTime,
+                        listBudgetMs,
+                        'Gemini'
+                    );
                     const params = new URLSearchParams({ pageSize: '1000' });
                     if (pageToken) {
                         params.set('pageToken', pageToken);
@@ -175,16 +199,16 @@ export class GeminiProvider extends BaseGenerationProvider {
                         {
                             method: 'GET',
                             headers: buildGeminiHeaders(config?.apiKey, false),
-                            timeoutMs: 10000,
+                            timeoutMs: Math.min(10_000, remainingListMs),
                             signal: internalSignal,
                         },
                         transport
                     );
 
-                    const data = (await response.json()) as {
+                    const data = await parseJsonResponseSafely<{
                         models?: GeminiModelListItem[];
                         nextPageToken?: string;
-                    };
+                    }>(response, 'Gemini 原生服务');
                     if (Array.isArray(data.models)) {
                         allModels.push(...data.models);
                     }
@@ -210,8 +234,20 @@ export class GeminiProvider extends BaseGenerationProvider {
             throw new DOMException('Aborted', 'AbortError');
         }
 
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 Gemini 服务地址',
+            label: 'Gemini 服务',
+            example: GEMINI_API_BASE,
+        });
+        if (!urlCheck.ok) {
+            throw new Error(urlCheck.message);
+        }
+
         const startTime = Date.now();
         const config = this._getConfig();
+        if (urlCheck.url === GEMINI_API_BASE && !config?.apiKey?.trim()) {
+            throw new Error('未配置 Gemini API Key，请在设置中填写');
+        }
         const apiBase = this.getApiBaseUrl();
         const transport = this.getTransport();
         const params = request.parameters ?? {};
@@ -259,19 +295,15 @@ export class GeminiProvider extends BaseGenerationProvider {
         // 1. 构建 contents[0].parts（含可选的参考底图 inlineData）
         const parts: Array<Record<string, unknown>> = [{ text: request.prompt }];
         if (request.sourceImage) {
-            const b64 = await imageInputToBase64(request.sourceImage, {
+            const validated = await resolveValidatedSourceImage(request.sourceImage, {
                 signal,
                 timeoutMs: maxTimeoutMs,
                 transport,
             });
-            const mimeType =
-                request.sourceImage instanceof Blob && request.sourceImage.type
-                    ? request.sourceImage.type
-                    : 'image/png';
             parts.push({
                 inlineData: {
-                    mimeType,
-                    data: b64,
+                    mimeType: validated.mimeType,
+                    data: validated.base64,
                 },
             });
         }
@@ -342,6 +374,9 @@ export class GeminiProvider extends BaseGenerationProvider {
 
         // 3. 发起原生 generateContent 请求
         const generateUrl = `${apiBase}/models/${encodeURIComponent(resolvedModel)}:generateContent`;
+        const postTimeoutMs = request.sourceImage
+            ? computeRemainingTimeoutMs(startTime, maxTimeoutMs, 'Gemini')
+            : maxTimeoutMs;
         let response: Response;
         try {
             response = await this.fetchWithTransport(
@@ -350,7 +385,7 @@ export class GeminiProvider extends BaseGenerationProvider {
                     method: 'POST',
                     headers: buildGeminiHeaders(config?.apiKey, true),
                     body: JSON.stringify(requestBody),
-                    timeoutMs: maxTimeoutMs,
+                    timeoutMs: postTimeoutMs,
                     signal,
                     retries: 0,
                 },
@@ -367,7 +402,14 @@ export class GeminiProvider extends BaseGenerationProvider {
             throw err;
         }
 
-        const payload = (await response.json()) as GeminiGenerateContentResponse;
+        const payload = await parseJsonResponseSafely<
+            GeminiGenerateContentResponse & { error?: unknown }
+        >(response, 'Gemini 原生服务');
+
+        const earlyGatewayErr = resolveCloudPayloadErrorMessage(payload, true);
+        if (earlyGatewayErr) {
+            throw new Error(`Gemini 原生生图失败: ${earlyGatewayErr}`);
+        }
 
         if (payload.promptFeedback?.blockReason) {
             const msg = payload.promptFeedback.blockReasonMessage
@@ -380,6 +422,10 @@ export class GeminiProvider extends BaseGenerationProvider {
 
         const candidate = payload.candidates?.[0];
         if (!candidate) {
+            const payloadErr = resolveCloudPayloadErrorMessage(payload, false);
+            if (payloadErr) {
+                throw new Error(`Gemini 原生生图失败: ${payloadErr}`);
+            }
             throw new Error('Gemini 响应中未包含任何候选项 (candidates 为空)');
         }
 

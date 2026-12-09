@@ -10,12 +10,8 @@
  */
 
 import type { VNode } from 'preact';
-import {
-    createPreactSettingsView,
-    CardView,
-    FormFieldView,
-    type StatefulSettingsView,
-} from '../framework';
+import { CardView, FormFieldView } from '../framework';
+import type { StatefulSettingsTabDescriptor } from '../types';
 import { PresetToolbar } from '../composite';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { uiCatalog } from '../../config/ui-catalog';
@@ -254,19 +250,12 @@ function ThemeTab(props: { state: ThemeState }): VNode {
     );
 }
 
-export function createThemeTabView(): StatefulSettingsView<ThemeState> {
-    const state = new ThemeState();
-    return createPreactSettingsView<ThemeState>({
+export function createThemeTabDescriptor(): StatefulSettingsTabDescriptor<ThemeState> {
+    return {
         id: 'theme',
         title: getTabDisplayTitle('theme'),
-        className: 'da-tab-pane da-view-theme',
-        state,
-        render: () => <ThemeTab state={state} />,
-        onActivate: () => state.activate(),
-        onDeactivate: () => state.deactivate(),
-        onDispose: () => state.dispose(),
-        hasUnsavedChanges: () => state.hasUnsavedChanges(),
-        saveUnsavedChanges: () => state.saveUnsavedChanges(),
-        discardUnsavedChanges: () => state.discardUnsavedChanges(),
-    });
+        className: 'da-view-theme',
+        createState: () => new ThemeState(),
+        render: (state) => <ThemeTab state={state} />,
+    };
 }

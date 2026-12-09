@@ -6,7 +6,6 @@ import type { VNode } from 'preact';
 import { uiCatalog } from '../../../config/ui-catalog';
 import type { AiTrackingMode } from '../../../domain';
 import type { AiChangeLogEntry, AiChangeOpRecord } from '../../../store';
-import { ICONS } from '../../components/icons';
 import { ConfirmDialog } from '../../feedback/confirm-dialog';
 import {
     BadgeView,
@@ -267,7 +266,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                     <ButtonControl
                         size="md"
                         variant="primary"
-                        icon={ICONS.sparkles}
+                        icon="sparkles"
                         loading={running}
                         loadingText={TRACKING_UI.actionCard.runningBtn}
                         disabled={!textReady}
@@ -303,7 +302,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                         <ButtonControl
                             size="sm"
                             variant="ghost"
-                            icon={ICONS.trash}
+                            icon="trash"
                             label={TRACKING_UI.historyCard.clearAllBtn}
                             onClick={() => void handleClearLogs()}
                         />
@@ -346,7 +345,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                                                 <ButtonControl
                                                     size="sm"
                                                     variant="secondary"
-                                                    icon={ICONS.undo}
+                                                    icon="undo"
                                                     label={TRACKING_UI.historyCard.revertEntryBtn}
                                                     onClick={() => void state.revertBatchEntry(entry.id)}
                                                 />
@@ -379,7 +378,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                                                             <ButtonControl
                                                                 size="sm"
                                                                 variant="ghost"
-                                                                icon={ICONS.undo}
+                                                                icon="undo"
                                                                 label={TRACKING_UI.historyCard.revertOpBtn}
                                                                 onClick={() =>
                                                                     void state.revertSingleOp(

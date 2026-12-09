@@ -46,7 +46,8 @@ import type { ProviderPreset } from '../composite/connection-card';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabState } from '../state';
-import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
+import { ProviderTabLayout, createProviderTabDescriptor, type ProviderTabController } from './provider-tab-layout';
+import type { StatefulSettingsTabDescriptor } from '../types';
 
 const NOVELAI_PROVIDER_PRESETS: ProviderPreset[] = [...getProviderServiceProfiles('novelai')];
 
@@ -332,78 +333,83 @@ function NovelAITab(props: {
     );
 }
 
-export function createNovelAITabView() {
-    const vm = new ProviderTabState({
-        provider: 'novelai',
-        defaultServerUrl: NOVELAI_IMAGE_HOST,
-        defaultServiceId: NOVELAI_OFFICIAL_SERVICE_ID,
-        idPrefix: 'novelai_',
-        promptMessageForNew: '请输入新生图参数预设名称:',
-        defaultNewName: '新建预设',
-        defaultModels: OFFICIAL_NOVELAI_MODELS.map((id) => ({
-            label: formatNovelAIModelLabel(id),
-            value: id,
-        })),
-        serviceProfiles: {
-            fixedUrls: {
-                ...(getProviderServiceProfileRules('novelai')?.fixedUrls || {}),
-            },
-        },
-        defaultSamplers: [...NOVELAI_SAMPLER_OPTIONS],
-        defaultSchedulers: [...NOVELAI_SCHEDULER_OPTIONS],
-        defaultDraftTemplate: () => ({
-            baseModel: 'nai-diffusion-4-5-full',
-            width: 832,
-            height: 1216,
-            steps: 28,
-            cfgScale: 5,
-            samplerName: 'k_euler_ancestral',
-            scheduler: 'karras',
-            cfgRescale: 0,
-            qualityToggle: true,
-            ucPreset: 'heavy',
-            variety: false,
-            promptPresetId: '',
-        }),
-        validateRequired: (cfg) => {
-            const missing: string[] = [];
-            const effectiveModel = (cfg.customModel && cfg.customModel.trim()) || cfg.baseModel;
-            if (!effectiveModel) missing.push('生图模型 (预置或自定义)');
-            if (!cfg.width || !cfg.height) missing.push('画幅尺寸 (宽/高)');
-            if (!cfg.samplerName) missing.push('采样算法');
-            if (cfg.steps === undefined || cfg.steps === null || Number.isNaN(cfg.steps)) {
-                missing.push('采样步数');
-            }
-            if (
-                cfg.cfgScale === undefined ||
-                cfg.cfgScale === null ||
-                Number.isNaN(cfg.cfgScale)
-            ) {
-                missing.push('提示词引导系数 (CFG)');
-            }
-            return missing;
-        },
-    });
-
-    const modelFields = createNovelAIModelFields({
-        getModelOptions: () => vm.effectiveModelOptions.value,
-        getPromptPresetOptions: () => vm.promptPresetOptions.value,
-    });
-
-    const quotaController = createNovelAIQuotaController(vm);
-
-    return createProviderTabView({
+export function createNovelAITabDescriptor(): StatefulSettingsTabDescriptor<ProviderTabController> {
+    return createProviderTabDescriptor({
         id: 'novelai',
         title: getTabDisplayTitle('novelai'),
-        className: 'da-tab-pane da-view-novelai',
-        vm,
-        onDispose: () => quotaController.dispose(),
-        render: () => (
-            <NovelAITab
-                vm={vm}
-                quotaController={quotaController}
-                modelFields={modelFields}
-            />
-        ),
+        className: 'da-view-novelai',
+        setup: () => {
+            const vm = new ProviderTabState({
+                provider: 'novelai',
+                defaultServerUrl: NOVELAI_IMAGE_HOST,
+                defaultServiceId: NOVELAI_OFFICIAL_SERVICE_ID,
+                idPrefix: 'novelai_',
+                promptMessageForNew: '请输入新生图参数预设名称:',
+                defaultNewName: '新建预设',
+                defaultModels: OFFICIAL_NOVELAI_MODELS.map((id) => ({
+                    label: formatNovelAIModelLabel(id),
+                    value: id,
+                })),
+                serviceProfiles: {
+                    fixedUrls: {
+                        ...(getProviderServiceProfileRules('novelai')?.fixedUrls || {}),
+                    },
+                },
+                defaultSamplers: [...NOVELAI_SAMPLER_OPTIONS],
+                defaultSchedulers: [...NOVELAI_SCHEDULER_OPTIONS],
+                defaultDraftTemplate: () => ({
+                    baseModel: 'nai-diffusion-4-5-full',
+                    width: 832,
+                    height: 1216,
+                    steps: 28,
+                    cfgScale: 5,
+                    samplerName: 'k_euler_ancestral',
+                    scheduler: 'karras',
+                    cfgRescale: 0,
+                    qualityToggle: true,
+                    ucPreset: 'heavy',
+                    variety: false,
+                    promptPresetId: '',
+                }),
+                validateRequired: (cfg) => {
+                    const missing: string[] = [];
+                    const effectiveModel =
+                        (cfg.customModel && cfg.customModel.trim()) || cfg.baseModel;
+                    if (!effectiveModel) missing.push('生图模型 (预置或自定义)');
+                    if (!cfg.width || !cfg.height) missing.push('画幅尺寸 (宽/高)');
+                    if (!cfg.samplerName) missing.push('采样算法');
+                    if (cfg.steps === undefined || cfg.steps === null || Number.isNaN(cfg.steps)) {
+                        missing.push('采样步数');
+                    }
+                    if (
+                        cfg.cfgScale === undefined ||
+                        cfg.cfgScale === null ||
+                        Number.isNaN(cfg.cfgScale)
+                    ) {
+                        missing.push('提示词引导系数 (CFG)');
+                    }
+                    return missing;
+                },
+            });
+
+            const modelFields = createNovelAIModelFields({
+                getModelOptions: () => vm.effectiveModelOptions.value,
+                getPromptPresetOptions: () => vm.promptPresetOptions.value,
+            });
+
+            const quotaController = createNovelAIQuotaController(vm);
+
+            return {
+                vm,
+                onDispose: () => quotaController.dispose(),
+                render: () => (
+                    <NovelAITab
+                        vm={vm}
+                        quotaController={quotaController}
+                        modelFields={modelFields}
+                    />
+                ),
+            };
+        },
     });
 }

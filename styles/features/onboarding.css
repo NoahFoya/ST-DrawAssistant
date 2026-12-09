@@ -2,7 +2,7 @@
  * 新手引导与模块说明弹窗样式 (.da-onboarding-*)
  *
  * @remarks
- * 基于 --da-* 设计令牌构建，支持深/浅双模式主题、6 大功能板块、6 服务端二级胶囊与移动端响应式排布。
+ * 基于 --da-* 设计令牌构建，支持深/浅双模式主题、7 大功能板块、6 服务端二级胶囊与移动端响应式排布。
  */
 
 .da-modal-backdrop.da-onboarding-backdrop {
@@ -35,15 +35,9 @@
     justify-content: space-between;
     gap: 12px;
     padding: 14px 20px 8px 20px;
+    border-bottom: none;
     background: var(--da-bg-secondary);
     flex-shrink: 0;
-}
-
-.da-onboarding-title-group {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
 }
 
 .da-onboarding-kicker {

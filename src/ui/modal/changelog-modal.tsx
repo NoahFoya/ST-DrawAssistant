@@ -19,7 +19,6 @@ import {
     type ModalPortalHandle,
     type ModalShellController,
 } from '../framework';
-import { overlayStack } from '../framework/overlay-stack';
 import { updateService } from '../../pipeline/update-service';
 import { logger } from '../../util/logger';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
@@ -227,7 +226,6 @@ export class ChangelogModal implements Disposable {
 
         this.portalHandle?.dispose();
         this.portalHandle = null;
-        overlayStack.remove('changelog-modal');
 
         if (ChangelogModal.activeInstance === this) {
             ChangelogModal.activeInstance = null;

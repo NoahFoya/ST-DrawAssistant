@@ -177,11 +177,26 @@ export async function downloadImageAsset(options: DownloadImageAssetOptions): Pr
 
     try {
         if (resolvedBlob && resolvedBlob.size > 0) {
+            if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+                return false;
+            }
             tempObjectUrl = URL.createObjectURL(resolvedBlob);
             downloadUrl = tempObjectUrl;
         }
         if (!downloadUrl) {
             return false;
+        }
+
+        // 未取得有效 Blob 时，拦截已吊销或不可达的 blob: URL，避免触发虚假下载并误报成功
+        if (!resolvedBlob && downloadUrl.startsWith('blob:')) {
+            try {
+                const res = await fetch(downloadUrl);
+                if (!res.ok) {
+                    return false;
+                }
+            } catch {
+                return false;
+            }
         }
 
         const { ext } = await resolveImageFormatInfo(resolvedBlob, downloadUrl);
@@ -201,7 +216,9 @@ export async function downloadImageAsset(options: DownloadImageAssetOptions): Pr
             const revokeTarget = tempObjectUrl;
             setTimeout(() => {
                 try {
-                    URL.revokeObjectURL(revokeTarget);
+                    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+                        URL.revokeObjectURL(revokeTarget);
+                    }
                 } catch {
                     // 忽略临时 URL 回收异常
                 }

@@ -23,7 +23,6 @@ import { sessionLifecycle } from '../../pipeline/session-lifecycle';
 import { imageStorage } from '../../store/image-storage';
 import { settingsStore } from '../../store/settings-store';
 import { urlPool } from '../../store/url-pool';
-import { downloadImageAsset } from '../../util/browser-io';
 import { logger } from '../../util/logger';
 import { renderIcon } from '../components/icons';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
@@ -31,6 +30,7 @@ import { copyResolvedImageWithToast } from '../feedback/image-clipboard';
 import { Toast } from '../feedback/toast';
 import { imageInfoModal } from '../media/image-info-modal';
 import { lightboxModal, type LightboxItem } from '../media/lightbox-modal';
+import { mediaAssetResolver } from '../media/media-asset-resolver';
 import { FloorActionButton } from './floor-action-button';
 import {
     buildFloorCleanupSelector,
@@ -322,15 +322,13 @@ export class FloorSlotRenderer {
 
         let displayUrl = serverImageUrl;
         if (!displayUrl && imageId) {
-            displayUrl = urlPool.getUrl(imageId);
-            if (!displayUrl) {
-                const blob = await imageStorage.getImageBlob(imageId);
-                if (!isActive()) {
-                    return;
-                }
-                if (blob && blob.size > 0) {
-                    displayUrl = urlPool.createUrl(imageId, blob);
-                }
+            displayUrl = await mediaAssetResolver.resolveDisplayUrl({
+                imageId,
+                scope: urlPool,
+                isStillValid: isActive,
+            });
+            if (!isActive()) {
+                return;
             }
         }
 
@@ -397,22 +395,15 @@ export class FloorSlotRenderer {
                 }
                 if (imageId && !img.dataset.fallbackApplied) {
                     img.dataset.fallbackApplied = 'true';
-                    let localUrl = urlPool.getUrl(imageId);
-                    if (!localUrl || img.src === localUrl) {
-                        const blob = await imageStorage.getImageBlob(imageId);
-                        if (
-                            this.hooks.isDisposed() ||
-                            this.hooks.getClearEpoch() !== targetEpoch ||
-                            !img.isConnected
-                        ) {
-                            return;
-                        }
-                        if (blob && blob.size > 0) {
-                            localUrl = urlPool.createUrl(imageId, blob);
-                        } else {
-                            localUrl = undefined;
-                        }
-                    }
+                    const localUrl = await mediaAssetResolver.recoverBrokenUrl({
+                        imageId,
+                        brokenUrl: img.src,
+                        scope: urlPool,
+                        isStillValid: () =>
+                            !this.hooks.isDisposed() &&
+                            this.hooks.getClearEpoch() === targetEpoch &&
+                            img.isConnected,
+                    });
                     if (localUrl && img.src !== localUrl) {
                         logger.info(`图像展示异常，已从本地数据库重建展示地址 [${imageId}]`);
                         img.src = localUrl;
@@ -677,9 +668,14 @@ export class FloorSlotRenderer {
         favBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (slotState.imageId) {
-                const nextFav = await imageStorage.toggleFavorite(slotState.imageId);
-                slotState.syncFavUI(nextFav);
-                Toast.info(nextFav ? '已加入收藏' : '已取消收藏');
+                const favResult = await imageStorage.toggleFavorite(slotState.imageId);
+                if (!favResult.ok) {
+                    Toast.error('操作失败：本地图像记录不存在');
+                    return;
+                }
+                slotState.favorited = favResult.favorited;
+                slotState.syncFavUI(favResult.favorited);
+                Toast.info(favResult.favorited ? '已加入收藏' : '已取消收藏');
             }
         });
         actionsContainer.appendChild(favBtn);
@@ -740,7 +736,7 @@ export class FloorSlotRenderer {
             e.stopPropagation();
             try {
                 const safePrefix = slotState.imageId ? slotState.imageId.slice(0, 8) : Date.now();
-                const ok = await downloadImageAsset({
+                const ok = await mediaAssetResolver.downloadAsset({
                     resolveBlob: resolveSlotBlob,
                     url: slotState.displayUrl,
                     fileNameBase: `st_draw_${safePrefix}`,
@@ -846,22 +842,20 @@ export class FloorSlotRenderer {
             if (!histId || histId === currentImageId) {
                 continue;
             }
-            let histUrl = urlPool.getUrl(histId);
             const record = await imageStorage.getImageRecord(histId).catch((err) => {
                 logger.debug(`[SlotRenderer] 读取历史图像记录失败 (${histId}):`, err);
                 return undefined;
             });
-            if (!histUrl) {
-                const blob = await imageStorage.getImageBlob(histId).catch((err) => {
+            const histUrl = await mediaAssetResolver
+                .resolveDisplayUrl({
+                    imageId: histId,
+                    preferredUrl: urlPool.getUrl(histId),
+                    scope: urlPool,
+                })
+                .catch((err) => {
                     logger.debug(`[SlotRenderer] 读取历史图像 Blob 失败 (${histId}):`, err);
                     return undefined;
-                });
-                if (blob && blob.size > 0) {
-                    histUrl = urlPool.createUrl(histId, blob);
-                } else if (record?.remotePath) {
-                    histUrl = record.remotePath;
-                }
-            }
+                }) || record?.remotePath;
             if (!histUrl) {
                 missingHistoryIds.add(histId);
                 continue;
@@ -926,18 +920,18 @@ export class FloorSlotRenderer {
               })
             : undefined;
         if (!currentUrl && currentImageId) {
-            currentUrl = urlPool.getUrl(currentImageId) || '';
-            if (!currentUrl) {
-                const currentBlob = await imageStorage.getImageBlob(currentImageId).catch((err) => {
-                    logger.debug(`[SlotRenderer] 读取当前图像 Blob 失败 (${currentImageId}):`, err);
-                    return undefined;
-                });
-                if (currentBlob && currentBlob.size > 0) {
-                    currentUrl = urlPool.createUrl(currentImageId, currentBlob);
-                } else if (currentRecord?.remotePath) {
-                    currentUrl = currentRecord.remotePath;
-                }
-            }
+            currentUrl =
+                (await mediaAssetResolver
+                    .resolveDisplayUrl({
+                        imageId: currentImageId,
+                        scope: urlPool,
+                    })
+                    .catch((err) => {
+                        logger.debug(`[SlotRenderer] 读取当前图像 Blob 失败 (${currentImageId}):`, err);
+                        return undefined;
+                    })) ||
+                currentRecord?.remotePath ||
+                '';
         }
         items.push({
             url: currentUrl,

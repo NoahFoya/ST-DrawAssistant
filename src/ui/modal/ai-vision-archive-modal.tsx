@@ -24,7 +24,6 @@ import {
     verifyUploadedImageFile,
 } from '../../util/browser-io';
 import { eventBus } from '../../util/event-bus';
-import { ICONS } from '../components/icons';
 import { Toast } from '../feedback/toast';
 import {
     BadgeView,
@@ -34,10 +33,9 @@ import {
     SegmentedControlView,
     SelectControl,
     TextareaControl,
-    mountModalPortal,
+    createSingletonModal,
     type ModalShellController,
 } from '../framework';
-import type { Disposable } from '../types';
 
 const VISION_UI = uiCatalog.aiAssistant.visionModal;
 
@@ -73,8 +71,6 @@ export interface AiVisionArchiveModalOptions {
     readonly store?: SettingsStore;
     readonly onClose?: () => void;
 }
-
-let activeVisionModal: Disposable | null = null;
 
 function isVisionConfigured(): boolean {
     const cfg = aiAssistantService.getChannelConfig('vision');
@@ -330,7 +326,7 @@ function AiVisionArchiveView(props: {
                     <ButtonControl
                         size="sm"
                         variant="primary"
-                        icon={ICONS.sparkles}
+                        icon="sparkles"
                         loading={running}
                         loadingText={VISION_UI.runningBtn}
                         disabled={!visionReady || !imageBlob}
@@ -396,7 +392,7 @@ function AiVisionArchiveView(props: {
                             <ButtonControl
                                 size="sm"
                                 variant="secondary"
-                                icon={ICONS.upload}
+                                icon="upload"
                                 label={VISION_UI.uploadTempBtn}
                                 disabled={running}
                                 onClick={() => fileInputRef.current?.click()}
@@ -463,36 +459,8 @@ function AiVisionArchiveView(props: {
 }
 
 /** 打开 AI 参考图识图建档 / 对照修正操作弹窗 */
-export function openAiVisionArchiveModal(
-    options: AiVisionArchiveModalOptions
-): Disposable {
-    if (typeof document === 'undefined' || !document.body) {
-        return { dispose: () => {} };
-    }
-    if (activeVisionModal) {
-        activeVisionModal.dispose();
-        activeVisionModal = null;
-    }
-
-    let disposed = false;
-    let portalDispose = () => {};
-    const dispose = () => {
-        if (disposed) return;
-        disposed = true;
-        portalDispose();
-        if (activeVisionModal?.dispose === dispose) {
-            activeVisionModal = null;
-        }
-        options.onClose?.();
-    };
-
-    const portal = mountModalPortal((handle) => {
-        portalDispose = handle.dispose;
-        return <AiVisionArchiveView options={options} onClose={dispose} />;
-    });
-    portalDispose = portal.dispose;
-
-    const handle: Disposable = { dispose };
-    activeVisionModal = handle;
-    return handle;
-}
+export const openAiVisionArchiveModal = createSingletonModal<AiVisionArchiveModalOptions>({
+    render: (options, controls) => (
+        <AiVisionArchiveView options={options} onClose={() => controls.close(true)} />
+    ),
+});

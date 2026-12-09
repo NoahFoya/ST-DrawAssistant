@@ -9,9 +9,10 @@
  * 4. 条目卡片列表：展示统一静态权重摘要、启用/停用开关、常驻/关键词触发切换、移除按钮及三列权重步进器。
  */
 
-import { render, type VNode } from 'preact';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { VNode } from 'preact';
+import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ActivationTriggerMode } from '@types';
+import { AnchoredPopover } from '../framework/anchored-popover';
 import {
     BadgeView,
     ButtonControl,
@@ -20,9 +21,7 @@ import {
     SegmentedControlView,
     SwitchControl,
 } from '../framework/controls';
-import { renderIcon } from '../components/icons';
-import { overlayStack } from '../framework/overlay-stack';
-import { computeAnchoredPosition, viewportService } from '../layout/viewport';
+import { Icon } from '../components/icon';
 import { collectKeywordRegexErrors } from '../../domain';
 import { DEFAULT_LORA_WEIGHTS, formatLoraWeightSummary } from '../../domain/lora/lora-syntax';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
@@ -289,9 +288,6 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
 
     const comboboxContainerElRef = useRef<HTMLDivElement | null>(null);
     const comboboxInputElRef = useRef<HTMLInputElement | null>(null);
-    const dropdownHostRef = useRef<HTMLDivElement | null>(null);
-    const isDropdownOpenRef = useRef(isDropdownOpen);
-    isDropdownOpenRef.current = isDropdownOpen;
 
     const getFilteredModels = useCallback((): string[] => {
         if (availableModels.length === 0) return [];
@@ -299,91 +295,6 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
         if (!kwLower) return [...availableModels];
         return availableModels.filter((m) => m.toLowerCase().includes(kwLower));
     }, [availableModels, filterKeyword]);
-
-    const positionDropdown = useCallback(() => {
-        const dropdownEl = dropdownHostRef.current?.firstElementChild as HTMLElement | null;
-        const inputEl = comboboxInputElRef.current;
-        if (
-            !isDropdownOpenRef.current ||
-            !inputEl ||
-            !dropdownEl ||
-            typeof window === 'undefined'
-        ) {
-            return;
-        }
-        const rect = inputEl.getBoundingClientRect();
-        const desiredWidth = Math.max(220, rect.width || 300);
-        const pos = computeAnchoredPosition({
-            anchorRect: rect,
-            floatingWidth: desiredWidth,
-            floatingHeight: 220,
-            preferredPlacement: 'bottom',
-            align: 'start',
-            gap: 4,
-            margin: 8,
-            maxWidth: desiredWidth,
-            maxHeight: 220,
-        });
-        dropdownEl.style.width = `${Math.min(desiredWidth, pos.maxWidth)}px`;
-        dropdownEl.style.maxHeight = `${pos.maxHeight}px`;
-        dropdownEl.style.left = `${pos.left}px`;
-        dropdownEl.style.top = `${pos.top}px`;
-    }, []);
-
-    useLayoutEffect(() => {
-        const onDocumentClick = (e: MouseEvent) => {
-            const targetNode = e.target as Node | null;
-            if (
-                isDropdownOpenRef.current &&
-                targetNode &&
-                !comboboxContainerElRef.current?.contains(targetNode) &&
-                !dropdownHostRef.current?.contains(targetNode)
-            ) {
-                setIsDropdownOpen(false);
-            }
-        };
-
-        const onScrollCapture = (e: Event) => {
-            if (!isDropdownOpenRef.current) return;
-            if (
-                e.target === dropdownHostRef.current ||
-                dropdownHostRef.current?.contains(e.target as Node)
-            ) {
-                return;
-            }
-            positionDropdown();
-        };
-
-        const onResize = () => {
-            if (isDropdownOpenRef.current) {
-                positionDropdown();
-            }
-        };
-
-        if (typeof document !== 'undefined') {
-            document.addEventListener('click', onDocumentClick);
-        }
-        if (typeof window !== 'undefined') {
-            window.addEventListener('scroll', onScrollCapture, true);
-        }
-        const unbindViewport = viewportService.subscribe(onResize);
-        const unbindEscape = overlayStack.registerEscapeGuard(() => {
-            if (!isDropdownOpenRef.current) return false;
-            setIsDropdownOpen(false);
-            return true;
-        });
-
-        return () => {
-            if (typeof document !== 'undefined') {
-                document.removeEventListener('click', onDocumentClick);
-            }
-            if (typeof window !== 'undefined') {
-                window.removeEventListener('scroll', onScrollCapture, true);
-            }
-            unbindViewport();
-            unbindEscape();
-        };
-    }, [positionDropdown]);
 
     const selectModelFromDropdown = useCallback(
         (modelName: string) => {
@@ -396,98 +307,8 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
         [availableModels]
     );
 
-    useLayoutEffect(() => {
-        if (typeof document === 'undefined') return;
-        let host = dropdownHostRef.current;
-        if (!host && isDropdownOpen) {
-            host = document.createElement('div');
-            document.body.appendChild(host);
-            dropdownHostRef.current = host;
-        }
-        if (!host) return;
-
-        if (!isDropdownOpen) {
-            render(
-                <div
-                    className="da-lora-combobox__dropdown st-da-root"
-                    role="listbox"
-                    style={{ display: 'none' }}
-                />,
-                host
-            );
-            return;
-        }
-
-        const matched = getFilteredModels();
-        const clampedHighlight = highlightedIndex >= matched.length ? 0 : highlightedIndex;
-
-        render(
-            <div
-                className="da-lora-combobox__dropdown st-da-root da-lora-combobox__dropdown--open"
-                role="listbox"
-                style={{ display: 'block' }}
-            >
-                {matched.length === 0 ? (
-                    <div className="da-lora-combobox__empty">
-                        {availableModels.length === 0
-                            ? '未同步服务端模型列表'
-                            : '无匹配的已同步 LoRA 模型'}
-                    </div>
-                ) : (
-                    matched.map((modelName, idx) => {
-                        const isActive =
-                            idx === clampedHighlight || modelName === selectedAddModelName;
-                        let selectedOnMousedown = false;
-                        return (
-                            <button
-                                key={modelName}
-                                type="button"
-                                role="option"
-                                className={`da-lora-combobox__option${isActive ? ' is-active' : ''}`}
-                                aria-selected={isActive ? 'true' : 'false'}
-                                onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    selectedOnMousedown = true;
-                                    selectModelFromDropdown(modelName);
-                                }}
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (!selectedOnMousedown) {
-                                        selectModelFromDropdown(modelName);
-                                    }
-                                    selectedOnMousedown = false;
-                                }}
-                            >
-                                {modelName}
-                            </button>
-                        );
-                    })
-                )}
-            </div>,
-            host
-        );
-
-        positionDropdown();
-    }, [
-        isDropdownOpen,
-        availableModels,
-        highlightedIndex,
-        selectedAddModelName,
-        getFilteredModels,
-        selectModelFromDropdown,
-        positionDropdown,
-    ]);
-
-    useEffect(() => {
-        return () => {
-            if (dropdownHostRef.current) {
-                render(null, dropdownHostRef.current);
-                dropdownHostRef.current.remove();
-                dropdownHostRef.current = null;
-            }
-        };
-    }, []);
+    const matchedModels = isDropdownOpen ? getFilteredModels() : [];
+    const clampedHighlight = highlightedIndex >= matchedModels.length ? 0 : highlightedIndex;
 
     const handleQuickAdd = () => {
         const modelName = selectedAddModelName.trim();
@@ -539,10 +360,9 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
         <>
             <div className="da-lora-add-bar">
                 <div className="da-lora-capability-note">
-                    <span
-                        className="da-lora-capability-note__icon"
-                        dangerouslySetInnerHTML={{ __html: renderIcon('info', 14) }}
-                    />
+                    <span className="da-lora-capability-note__icon">
+                        <Icon name="info" size={14} />
+                    </span>
                     <span className="da-lora-capability-note__text">
                         {loraCopy.capabilityNote}
                     </span>
@@ -641,8 +461,9 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
                                     setHighlightedIndex(0);
                                     comboboxInputElRef.current?.focus();
                                 }}
-                                dangerouslySetInnerHTML={{ __html: renderIcon('close', 12) }}
-                            />
+                            >
+                                <Icon name="close" size={12} />
+                            </button>
                             <button
                                 type="button"
                                 className="da-lora-combobox__toggle"
@@ -657,11 +478,63 @@ export function LoraManagerView(props: LoraManagerViewProps): VNode {
                                         comboboxInputElRef.current?.focus();
                                     }
                                 }}
-                                dangerouslySetInnerHTML={{
-                                    __html: renderIcon('chevronDown', 14),
-                                }}
-                            />
+                            >
+                                <Icon name="chevronDown" size={14} />
+                            </button>
                         </div>
+
+                        <AnchoredPopover
+                            isOpen={isDropdownOpen}
+                            anchorRef={comboboxInputElRef}
+                            exemptContainerRef={comboboxContainerElRef}
+                            className="da-lora-combobox__dropdown da-lora-combobox__dropdown--open"
+                            role="listbox"
+                            minWidth={220}
+                            maxHeight={220}
+                            matchAnchorWidth
+                            outsideEvents={['click']}
+                            captureOutside={false}
+                            onRequestClose={() => setIsDropdownOpen(false)}
+                        >
+                            {matchedModels.length === 0 ? (
+                                <div className="da-lora-combobox__empty">
+                                    {availableModels.length === 0
+                                        ? '未同步服务端模型列表'
+                                        : '无匹配的已同步 LoRA 模型'}
+                                </div>
+                            ) : (
+                                matchedModels.map((modelName, idx) => {
+                                    const isActive =
+                                        idx === clampedHighlight ||
+                                        modelName === selectedAddModelName;
+                                    let selectedOnMousedown = false;
+                                    return (
+                                        <button
+                                            key={modelName}
+                                            type="button"
+                                            role="option"
+                                            className={`da-lora-combobox__option${isActive ? ' is-active' : ''}`}
+                                            aria-selected={isActive ? 'true' : 'false'}
+                                            onMouseDown={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                selectedOnMousedown = true;
+                                                selectModelFromDropdown(modelName);
+                                            }}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (!selectedOnMousedown) {
+                                                    selectModelFromDropdown(modelName);
+                                                }
+                                                selectedOnMousedown = false;
+                                            }}
+                                        >
+                                            {modelName}
+                                        </button>
+                                    );
+                                })
+                            )}
+                        </AnchoredPopover>
                     </div>
 
                     <ButtonControl

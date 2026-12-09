@@ -296,6 +296,18 @@ export class PromptsState implements Disposable {
         }
     }
 
+    public navigateToSubTab(sub: string): void {
+        if (
+            sub === 'story' ||
+            sub === 'vocab' ||
+            sub === 'character' ||
+            sub === 'material' ||
+            sub === 'preview'
+        ) {
+            this.subTab.value = sub;
+        }
+    }
+
     public dispose(): void {
         if (this.disposed) return;
         this.disposed = true;

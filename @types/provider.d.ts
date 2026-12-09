@@ -172,6 +172,8 @@ export interface GenerationResult {
 export interface ProviderHealthResult {
     /** 连通状态 */
     readonly status: 'ok' | 'error';
+    /** 是否存在需用户留意的非阻断警告（如检测返回 401 但接口可达、或无 /models 时生图接口可达） */
+    readonly warning?: boolean;
     /** 响应耗时，单位毫秒 */
     readonly latencyMs?: number;
     /** 状态说明或版本信息 */

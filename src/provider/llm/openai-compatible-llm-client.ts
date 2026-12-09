@@ -15,21 +15,23 @@ import type {
 } from '../../domain';
 import {
     httpClient as defaultHttpClient,
+    parseJsonResponseSafely,
     type HttpClient,
 } from '../../util/http-client';
 import {
     buildBearerJsonHeaders,
     CloudModelListCache,
     normalizeVersionedApiBaseUrl,
+    resolveCloudPayloadErrorMessage,
 } from '../cloud-provider-utils';
 import {
     buildLlmModelCacheKey,
     executeLlmHttpRequest,
     fetchLlmModelsCached,
-    formatLlmPingResult,
     isUnsupportedFieldHttpError,
     normalizeLlmRequestError,
     resolveLlmTimeoutMs,
+    testLlmEndpointConnection,
     type LlmClient,
     type LlmClientContext,
 } from './llm-client';
@@ -227,7 +229,10 @@ export class OpenAICompatibleLlmClient implements LlmClient {
                 },
                 this.transport
             );
-            return (await response.json()) as OpenAIChatCompletionResponse;
+            return await parseJsonResponseSafely<OpenAIChatCompletionResponse>(
+                response,
+                CHANNEL_LABEL
+            );
         };
 
         try {
@@ -287,9 +292,18 @@ export class OpenAICompatibleLlmClient implements LlmClient {
                 }
             }
 
+            const payloadError = resolveCloudPayloadErrorMessage(data, true);
+            if (payloadError) {
+                throw new Error(`${CHANNEL_LABEL} 接口返回错误: ${payloadError}`);
+            }
             const choice = data?.choices?.[0];
             if (!choice) {
-                throw new Error(`${CHANNEL_LABEL} 响应中缺少 choices 内容`);
+                const fallbackError = resolveCloudPayloadErrorMessage(data, false);
+                throw new Error(
+                    fallbackError
+                        ? `${CHANNEL_LABEL} 接口返回错误: ${fallbackError}`
+                        : `${CHANNEL_LABEL} 响应中缺少 choices 内容`
+                );
             }
             const text = extractOpenAITextContent(choice.message?.content);
             return {
@@ -311,22 +325,18 @@ export class OpenAICompatibleLlmClient implements LlmClient {
 
     public async testConnection(signal?: AbortSignal): Promise<LlmConnectionTestResult> {
         const apiBase = this.getApiBaseUrl();
-        if (!apiBase) {
-            return {
-                ok: false,
-                latencyMs: 0,
-                message: '请先填写服务地址 (Base URL)',
-            };
-        }
-        const pingResult = await this.http.ping(`${apiBase}/models`, {
+        const apiKey = this.config.apiKey?.trim();
+        return testLlmEndpointConnection({
+            http: this.http,
+            rawBaseUrl: this.config.baseUrl || '',
             transport: this.transport,
-            timeoutMs: 8000,
-            headers: this.config.apiKey
-                ? { Authorization: `Bearer ${this.config.apiKey}` }
-                : undefined,
+            channelLabel: CHANNEL_LABEL,
+            modelsUrl: `${apiBase}/models`,
+            fallbackPostUrl: `${apiBase}/chat/completions`,
+            exampleUrl: 'https://api.openai.com/v1',
+            headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
             signal,
         });
-        return formatLlmPingResult(pingResult, CHANNEL_LABEL);
     }
 
     public async fetchModels(signal?: AbortSignal, forceRefresh = false): Promise<string[]> {
@@ -360,9 +370,13 @@ export class OpenAICompatibleLlmClient implements LlmClient {
                     },
                     this.transport
                 );
-                const raw = (await response.json()) as
-                    | { data?: Array<{ id?: string }> }
-                    | Array<{ id?: string }>;
+                const raw = await parseJsonResponseSafely<
+                    { data?: Array<{ id?: string }> } | Array<{ id?: string }>
+                >(response, CHANNEL_LABEL);
+                const payloadError = resolveCloudPayloadErrorMessage(raw, true);
+                if (payloadError) {
+                    throw new Error(`${CHANNEL_LABEL} 接口返回错误: ${payloadError}`);
+                }
                 const entries = Array.isArray(raw) ? raw : raw?.data ?? [];
                 const seen = new Set<string>();
                 const out: string[] = [];

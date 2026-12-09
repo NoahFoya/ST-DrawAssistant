@@ -13,17 +13,21 @@ import { h } from 'preact';
 import type { Disposable } from '../types';
 import { attachTagAutocomplete } from '../composite/tag-autocomplete';
 import { bindBackdropDismiss, overlayStack } from '../framework/overlay-stack';
-import { NumberInputControl, SegmentedControlView } from '../framework/controls';
-import { mountPreactControlSlot, type PreactControlSlotHandle } from '../framework/preact-adapter';
+import {
+    createControlSlot,
+    NumberInputControl,
+    SegmentedControlView,
+    type ControlSlotHandle,
+} from '../framework/controls';
 import { renderIcon } from '../components/icons';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { providerRegistry } from '../../provider/registry';
 import { settingsStore } from '../../store/settings-store';
-import { imageStorage } from '../../store/image-storage';
 import { logger } from '../../util/logger';
 import { browserStorage } from '../../util/storage-port';
 import { uiCatalog } from '../../config/ui-catalog';
+import { mediaAssetResolver, ScopedUrlPool } from './media-asset-resolver';
 
 const INPAINT_UI = uiCatalog.modals.inpaint;
 
@@ -94,6 +98,7 @@ function savePreferences(prefs: InpaintPreferences): void {
  */
 export class InpaintModal implements Disposable {
     private readonly options: InpaintModalOptions;
+    private readonly mediaPool = new ScopedUrlPool();
     private isDisposed = false;
     private isSubmitting = false;
     private isDrawing = false;
@@ -144,8 +149,8 @@ export class InpaintModal implements Disposable {
     private negPromptInput?: HTMLTextAreaElement;
 
     // 子组件挂载句柄
-    private brushSlot?: PreactControlSlotHandle;
-    private readonly controlSlots: PreactControlSlotHandle[] = [];
+    private brushSlot?: ControlSlotHandle;
+    private readonly controlSlots: ControlSlotHandle[] = [];
 
     private get isEraser(): boolean {
         return this.toolMode === 'eraser';
@@ -228,7 +233,7 @@ export class InpaintModal implements Disposable {
         toolGroupLeft.className = 'da-inpaint-tool-group';
 
         // 模式切换胶囊分段条
-        const toolSlot = mountPreactControlSlot(() =>
+        const toolSlot = createControlSlot(() =>
             h(SegmentedControlView, {
                 value: this.toolMode,
                 options: [
@@ -259,7 +264,7 @@ export class InpaintModal implements Disposable {
         brushLabel.textContent = INPAINT_UI.brushSizeLabel;
         brushControl.appendChild(brushLabel);
 
-        const brushSlot = mountPreactControlSlot(() =>
+        const brushSlot = createControlSlot(() =>
             h(NumberInputControl, {
                 min: 4,
                 max: 160,
@@ -426,7 +431,7 @@ export class InpaintModal implements Disposable {
         denoiseHeader.appendChild(denoiseNote);
         denoiseGroup.appendChild(denoiseHeader);
 
-        const denoiseSlot = mountPreactControlSlot(() =>
+        const denoiseSlot = createControlSlot(() =>
             h(NumberInputControl, {
                 min: 0.05,
                 max: 1.0,
@@ -458,7 +463,7 @@ export class InpaintModal implements Disposable {
         blurHeader.appendChild(blurNote);
         blurGroup.appendChild(blurHeader);
 
-        const blurSlot = mountPreactControlSlot(() =>
+        const blurSlot = createControlSlot(() =>
             h(NumberInputControl, {
                 min: 0,
                 max: 32,
@@ -715,13 +720,15 @@ export class InpaintModal implements Disposable {
             }
             fallbackAttempted = true;
             try {
-                const blob = await imageStorage.getImageBlob(this.options.imageId);
+                const objUrl = await mediaAssetResolver.recoverBrokenUrl({
+                    imageId: this.options.imageId,
+                    scope: this.mediaPool,
+                    isStillValid: () => !this.isDisposed,
+                });
                 if (this.isDisposed) {
                     return true;
                 }
-                if (blob && blob.size > 0) {
-                    const objUrl = URL.createObjectURL(blob);
-                    this.disposers.push(() => URL.revokeObjectURL(objUrl));
+                if (objUrl) {
                     img.src = objUrl;
                     return true;
                 }
@@ -1361,6 +1368,7 @@ export class InpaintModal implements Disposable {
             }
         }
         this.disposers.length = 0;
+        this.mediaPool.dispose();
 
         for (const slot of this.controlSlots) {
             slot.dispose();

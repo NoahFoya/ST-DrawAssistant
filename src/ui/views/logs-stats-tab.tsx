@@ -9,11 +9,8 @@
  */
 
 import type { VNode } from 'preact';
-import {
-    createPreactSettingsView,
-    CardView,
-    type StatefulSettingsView,
-} from '../framework';
+import { CardView } from '../framework';
+import type { StatefulSettingsTabDescriptor } from '../types';
 import {
     StatCard,
     StorageBar,
@@ -24,7 +21,7 @@ import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { uiCatalog } from '../../config/ui-catalog';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 
-function LogsStatsTab(props: { vm: LogsStatsState }): VNode {
+export function LogsStatsTab(props: { vm: LogsStatsState }): VNode {
     const { vm } = props;
     const statsData = vm.statsData.value;
     const storageData = vm.storageSummary.value;
@@ -70,16 +67,12 @@ function LogsStatsTab(props: { vm: LogsStatsState }): VNode {
     );
 }
 
-export function createLogsStatsTabView(): StatefulSettingsView<LogsStatsState> {
-    const vm = new LogsStatsState();
-    return createPreactSettingsView<LogsStatsState>({
+export function createLogsStatsTabDescriptor(): StatefulSettingsTabDescriptor<LogsStatsState> {
+    return {
         id: 'logs',
         title: getTabDisplayTitle('logs'),
-        className: 'da-tab-pane da-view-logs-stats',
-        state: vm,
-        render: () => <LogsStatsTab vm={vm} />,
-        onActivate: () => vm.activate(),
-        onDeactivate: () => vm.deactivate(),
-        onDispose: () => vm.dispose(),
-    });
+        className: 'da-view-logs-stats',
+        createState: () => new LogsStatsState(),
+        render: (vm) => <LogsStatsTab vm={vm} />,
+    };
 }

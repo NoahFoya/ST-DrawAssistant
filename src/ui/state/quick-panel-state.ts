@@ -6,7 +6,7 @@
  * 不持有任何 DOM 节点或浮层坐标计算逻辑，所有视图通过 signals 响应式读取。
  */
 
-import { signal } from '@preact/signals';
+import { effect, signal } from '@preact/signals';
 import type {
     ActivationTriggerMode,
     DrawingPresetData,
@@ -18,7 +18,6 @@ import type {
     ProviderStoredConfig,
     ProviderType,
     SessionMaterialState,
-    ThinkingDisplayMode,
 } from '@types';
 import type { Disposable } from '../types';
 import {
@@ -33,6 +32,8 @@ import {
 import { AssetSyncCoordinator } from '../../pipeline/asset-sync-coordinator';
 import { hostRegexService } from '../../pipeline/host-regex-service';
 import { eventBus } from '../../util/event-bus';
+import type { GeneralFormModel } from '../composite/general-schemas';
+import { GeneralSettingsActions } from './general-settings-actions';
 import { importGlobalPresetToSessionWithPrompt } from './materials-state';
 
 export type QuickPanelTabId = 'general' | 'provider' | 'prompts' | 'materials';
@@ -64,7 +65,14 @@ export class QuickPanelState implements Disposable {
     private activeServiceSyncAbort: AbortController | null = null;
 
     public constructor(options: QuickPanelStateOptions = {}) {
-        this.unlistenSettings = eventBus.on('settings:updated', () => {
+        let isInitialSettingsSync = true;
+        this.unlistenSettings = effect(() => {
+            // 读取响应式设置信号建立依赖追踪；首次建立订阅时不触发变更通知
+            void settingsStore.signals.settings.value;
+            if (isInitialSettingsSync) {
+                isInitialSettingsSync = false;
+                return;
+            }
             this.settingsSignal.value = settingsStore.getSettings();
             options.onSettingsUpdated?.();
         });
@@ -93,77 +101,11 @@ export class QuickPanelState implements Disposable {
         };
     }
 
-    public setEnabled(enabled: boolean): void {
-        settingsStore.set('enabled', enabled);
-    }
-
-    public setSetting<K extends keyof DrawAssistantSettings>(
+    public applyGeneralFieldChange<K extends keyof GeneralFormModel>(
         key: K,
-        value: DrawAssistantSettings[K]
+        value: GeneralFormModel[K]
     ): void {
-        settingsStore.set(key, value);
-    }
-
-    public setThinkingDisplayMode(mode: ThinkingDisplayMode): void {
-        settingsStore.set('thinkingDisplayMode', mode);
-        hostRegexService.syncToHost({ reloadChatOnDisplayChange: true });
-    }
-
-    private setHistoryCleanSetting(
-        key: 'cleanHistoryThinking' | 'cleanHistoryMarkup' | 'cleanHistoryArchive',
-        val: boolean
-    ): void {
-        settingsStore.set(key, val);
-        hostRegexService.syncToHost();
-    }
-
-    public setCleanHistoryThinking(val: boolean): void {
-        this.setHistoryCleanSetting('cleanHistoryThinking', val);
-    }
-
-    public setCleanHistoryMarkup(val: boolean): void {
-        this.setHistoryCleanSetting('cleanHistoryMarkup', val);
-    }
-
-    public setCleanHistoryArchive(val: boolean): void {
-        this.setHistoryCleanSetting('cleanHistoryArchive', val);
-    }
-
-    public updateUiImageDisplay(
-        patch: Partial<DrawAssistantSettings['ui']['imageDisplay']>
-    ): void {
-        const curUi = settingsStore.get('ui');
-        settingsStore.set('ui', {
-            ...curUi,
-            imageDisplay: {
-                ...curUi.imageDisplay,
-                ...patch,
-            },
-        });
-    }
-
-    public updateUiFloorHideOnDone(val: boolean): void {
-        const curUi = settingsStore.get('ui');
-        settingsStore.set('ui', {
-            ...curUi,
-            floorButton: { ...curUi.floorButton, hideOnDone: val },
-        });
-    }
-
-    public updateUiImageActionPanelEnabled(val: boolean): void {
-        const curUi = settingsStore.get('ui');
-        settingsStore.set('ui', {
-            ...curUi,
-            imageActionPanel: { ...curUi.imageActionPanel, enabled: val },
-        });
-    }
-
-    public updateUiLightboxEnabled(val: boolean): void {
-        const curUi = settingsStore.get('ui');
-        settingsStore.set('ui', {
-            ...curUi,
-            lightbox: { ...curUi.lightbox, enabled: val },
-        });
+        GeneralSettingsActions.applyFieldChange(key, value);
     }
 
     public setProviderConfig(

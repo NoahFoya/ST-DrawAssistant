@@ -6,12 +6,10 @@
  * 避免被父容器滚动或裁切边界阻挡。
  */
 
-import { render } from 'preact';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { renderIcon } from '../../components/icons';
-import { computeAnchoredPosition, getViewportRect } from '../../layout/viewport';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Icon } from '../../components/icon';
 import type { SelectOption } from '../../types';
-import { overlayStack } from '../overlay-stack';
+import { AnchoredPopover } from '../anchored-popover';
 
 export interface SearchableSelectControlProps {
     value: string;
@@ -38,7 +36,6 @@ export function SearchableSelectControl(props: SearchableSelectControlProps) {
 
     const containerRef = useRef<HTMLDivElement | null>(null);
     const triggerRef = useRef<HTMLDivElement | null>(null);
-    const portalHostRef = useRef<HTMLDivElement | null>(null);
     const searchInputRef = useRef<HTMLInputElement | null>(null);
 
     // 过滤去重后的非空基础选项
@@ -113,259 +110,23 @@ export function SearchableSelectControl(props: SearchableSelectControlProps) {
         }
     };
 
-    const repositionDropdown = () => {
-        const host = portalHostRef.current;
-        const trigger = triggerRef.current;
-        if (!host || !trigger) return;
-        const dropdown = host.firstElementChild as HTMLElement | null;
-        if (!dropdown) return;
-
-        const rect = trigger.getBoundingClientRect?.();
-        if (!rect) return;
-        const vp = getViewportRect();
-        const minWidth = Math.max(rect.width || 0, 220);
-        const dropdownRect = dropdown.getBoundingClientRect?.();
-        const estimatedHeight =
-            dropdownRect && dropdownRect.height > 0 ? dropdownRect.height : 220;
-
-        const pos = computeAnchoredPosition({
-            anchorRect: rect,
-            floatingWidth: minWidth,
-            floatingHeight: estimatedHeight,
-            preferredPlacement: 'bottom',
-            align: 'start',
-            gap: 4,
-            margin: 8,
-            viewport: vp,
-            maxWidth: minWidth,
-            maxHeight: 280,
-        });
-
-        dropdown.style.width = `${Math.min(minWidth, pos.maxWidth)}px`;
-        dropdown.style.left = `${pos.left}px`;
-        dropdown.style.maxHeight = `${pos.maxHeight}px`;
-        if (pos.placement === 'top') {
-            const layoutH = window.innerHeight || document.documentElement?.clientHeight || vp.height;
-            dropdown.style.top = 'auto';
-            dropdown.style.bottom = `${Math.max(8, layoutH - (rect.top || 0) + 4)}px`;
-        } else {
-            dropdown.style.bottom = 'auto';
-            dropdown.style.top = `${pos.top}px`;
-        }
-    };
-
-    // 打开/关闭时管理外部点击关闭、Escape 守卫、滚动重定位与聚焦
+    // 展开时重置高亮索引并聚焦检索框
     useEffect(() => {
         if (!isOpen || typeof document === 'undefined') return;
-
         setActiveIndex(0);
-        const onPointerDown = (e: PointerEvent) => {
-            const target = e.target as Node | null;
-            if (!target) return;
-            if (
-                containerRef.current?.contains(target) ||
-                portalHostRef.current?.contains(target)
-            ) {
-                return;
-            }
-            setIsOpen(false);
-            setQuery('');
-        };
-        const onReposition = () => repositionDropdown();
-
-        document.addEventListener('pointerdown', onPointerDown, true);
-        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-            window.addEventListener('resize', onReposition);
-            window.addEventListener('scroll', onReposition, true);
-        }
-        const removeEscape = overlayStack.registerEscapeGuard(() => {
-            setIsOpen(false);
-            setQuery('');
-            return true;
-        });
-
         const focusTimer = setTimeout(() => {
             try {
                 searchInputRef.current?.focus({ preventScroll: true });
             } catch {
                 searchInputRef.current?.focus();
             }
-            repositionDropdown();
         }, 0);
-
         return () => {
             clearTimeout(focusTimer);
-            removeEscape();
-            document.removeEventListener('pointerdown', onPointerDown, true);
-            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-                window.removeEventListener('resize', onReposition);
-                window.removeEventListener('scroll', onReposition, true);
-            }
         };
     }, [isOpen]);
 
-    // 将下拉菜单渲染到 body 挂载点，避免被父容器裁剪
-    useLayoutEffect(() => {
-        if (typeof document === 'undefined') return;
-
-        if (!isOpen) {
-            if (portalHostRef.current) {
-                render(null, portalHostRef.current);
-                portalHostRef.current.remove();
-                portalHostRef.current = null;
-            }
-            return;
-        }
-
-        if (!portalHostRef.current) {
-            const host = document.createElement('div');
-            document.body.appendChild(host);
-            portalHostRef.current = host;
-        }
-
-        const safeActiveIdx = Math.min(activeIndex, Math.max(0, displayItems.length - 1));
-
-        const dropdownNode = (
-            <div
-                className="da-searchable-select__dropdown st-da-root"
-                role="listbox"
-                data-da-floating-popover="true"
-                onPointerDown={(e) => e.stopPropagation()}
-            >
-                <div className="da-searchable-select__search-bar">
-                    <span
-                        className="da-searchable-select__search-icon"
-                        dangerouslySetInnerHTML={{ __html: renderIcon('search', 13) }}
-                    />
-                    <input
-                        ref={searchInputRef}
-                        type="text"
-                        className="da-searchable-select__search-input"
-                        placeholder={props.searchPlaceholder || '搜索选项...'}
-                        value={query}
-                        onInput={(e) => {
-                            setQuery((e.currentTarget as HTMLInputElement).value);
-                            setActiveIndex(0);
-                        }}
-                        onKeyDown={(e) => {
-                            if (e.key === 'ArrowDown') {
-                                e.preventDefault();
-                                if (displayItems.length > 0) {
-                                    setActiveIndex((prev) => (prev + 1) % displayItems.length);
-                                }
-                            } else if (e.key === 'ArrowUp') {
-                                e.preventDefault();
-                                if (displayItems.length > 0) {
-                                    setActiveIndex(
-                                        (prev) =>
-                                            (prev - 1 + displayItems.length) % displayItems.length
-                                    );
-                                }
-                            } else if (e.key === 'Enter') {
-                                e.preventDefault();
-                                const target = displayItems[safeActiveIdx];
-                                if (target && !target.disabled) {
-                                    commitSelection(target.value);
-                                }
-                            } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setIsOpen(false);
-                                setQuery('');
-                            }
-                        }}
-                    />
-                    {query.length > 0 && (
-                        <button
-                            type="button"
-                            className="da-searchable-select__clear"
-                            title="清空搜索"
-                            aria-label="清空搜索"
-                            onClick={() => {
-                                setQuery('');
-                                setActiveIndex(0);
-                                searchInputRef.current?.focus();
-                            }}
-                            dangerouslySetInnerHTML={{ __html: renderIcon('close', 11) }}
-                        />
-                    )}
-                </div>
-
-                <div className="da-searchable-select__list">
-                    {displayItems.length === 0 ? (
-                        <div className="da-searchable-select__empty">
-                            {props.emptyResultText || '无匹配选项'}
-                        </div>
-                    ) : (
-                        displayItems.map((item, idx) => {
-                            const isSelected = item.value === val;
-                            const isHighlighted = idx === safeActiveIdx;
-                            const optClass = [
-                                'da-searchable-select__option',
-                                item.isEmpty ? 'da-searchable-select__option--empty' : '',
-                                isSelected ? 'is-selected' : '',
-                                isHighlighted ? 'is-highlighted' : '',
-                            ]
-                                .filter(Boolean)
-                                .join(' ');
-                            return (
-                                <button
-                                    key={`${item.isEmpty ? '__empty__' : item.value}_${idx}`}
-                                    type="button"
-                                    role="option"
-                                    aria-selected={isSelected ? 'true' : 'false'}
-                                    disabled={item.disabled}
-                                    className={optClass}
-                                    onMouseDown={(e) => {
-                                        e.preventDefault();
-                                        if (!item.disabled) {
-                                            commitSelection(item.value);
-                                        }
-                                    }}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                    }}
-                                >
-                                    <span className="da-searchable-select__option-label">
-                                        {item.label}
-                                    </span>
-                                    {isSelected && (
-                                        <span
-                                            className="da-searchable-select__option-check"
-                                            dangerouslySetInnerHTML={{
-                                                __html: renderIcon('check', 13),
-                                            }}
-                                        />
-                                    )}
-                                </button>
-                            );
-                        })
-                    )}
-                </div>
-            </div>
-        );
-
-        render(dropdownNode, portalHostRef.current);
-        repositionDropdown();
-    }, [
-        isOpen,
-        query,
-        activeIndex,
-        val,
-        displayItems,
-        props.searchPlaceholder,
-        props.emptyResultText,
-    ]);
-
-    useEffect(() => {
-        return () => {
-            if (portalHostRef.current) {
-                render(null, portalHostRef.current);
-                portalHostRef.current.remove();
-                portalHostRef.current = null;
-            }
-        };
-    }, []);
+    const safeActiveIdx = Math.min(activeIndex, Math.max(0, displayItems.length - 1));
 
     const displayLabel = val
         ? selectedOption?.label || val
@@ -421,14 +182,139 @@ export function SearchableSelectControl(props: SearchableSelectControlProps) {
                             e.stopPropagation();
                             commitSelection('');
                         }}
-                        dangerouslySetInnerHTML={{ __html: renderIcon('close', 11) }}
-                    />
+                    >
+                        <Icon name="close" size={11} />
+                    </button>
                 )}
-                <span
-                    className="da-searchable-select__chevron"
-                    dangerouslySetInnerHTML={{ __html: renderIcon('chevronDown', 12) }}
-                />
+                <span className="da-searchable-select__chevron">
+                    <Icon name="chevronDown" size={12} />
+                </span>
             </div>
+
+            <AnchoredPopover
+                isOpen={isOpen}
+                anchorRef={triggerRef}
+                exemptContainerRef={containerRef}
+                className="da-searchable-select__dropdown"
+                role="listbox"
+                minWidth={220}
+                maxHeight={280}
+                matchAnchorWidth
+                flipUsingBottom
+                stopPointerDownPropagation
+                onRequestClose={() => {
+                    setIsOpen(false);
+                    setQuery('');
+                }}
+            >
+                <div className="da-searchable-select__search-bar">
+                    <span className="da-searchable-select__search-icon">
+                        <Icon name="search" size={13} />
+                    </span>
+                    <input
+                        ref={searchInputRef}
+                        type="text"
+                        className="da-searchable-select__search-input"
+                        placeholder={props.searchPlaceholder || '搜索选项...'}
+                        value={query}
+                        onInput={(e) => {
+                            setQuery((e.currentTarget as HTMLInputElement).value);
+                            setActiveIndex(0);
+                        }}
+                        onKeyDown={(e) => {
+                            if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                if (displayItems.length > 0) {
+                                    setActiveIndex((prev) => (prev + 1) % displayItems.length);
+                                }
+                            } else if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                if (displayItems.length > 0) {
+                                    setActiveIndex(
+                                        (prev) =>
+                                            (prev - 1 + displayItems.length) % displayItems.length
+                                    );
+                                }
+                            } else if (e.key === 'Enter') {
+                                e.preventDefault();
+                                const target = displayItems[safeActiveIdx];
+                                if (target && !target.disabled) {
+                                    commitSelection(target.value);
+                                }
+                            } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setIsOpen(false);
+                                setQuery('');
+                            }
+                        }}
+                    />
+                    {query.length > 0 && (
+                        <button
+                            type="button"
+                            className="da-searchable-select__clear"
+                            title="清空搜索"
+                            aria-label="清空搜索"
+                            onClick={() => {
+                                setQuery('');
+                                setActiveIndex(0);
+                                searchInputRef.current?.focus();
+                            }}
+                        >
+                            <Icon name="close" size={11} />
+                        </button>
+                    )}
+                </div>
+
+                <div className="da-searchable-select__list">
+                    {displayItems.length === 0 ? (
+                        <div className="da-searchable-select__empty">
+                            {props.emptyResultText || '无匹配选项'}
+                        </div>
+                    ) : (
+                        displayItems.map((item, idx) => {
+                            const isSelected = item.value === val;
+                            const isHighlighted = idx === safeActiveIdx;
+                            const optClass = [
+                                'da-searchable-select__option',
+                                item.isEmpty ? 'da-searchable-select__option--empty' : '',
+                                isSelected ? 'is-selected' : '',
+                                isHighlighted ? 'is-highlighted' : '',
+                            ]
+                                .filter(Boolean)
+                                .join(' ');
+                            return (
+                                <button
+                                    key={`${item.isEmpty ? '__empty__' : item.value}_${idx}`}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={isSelected ? 'true' : 'false'}
+                                    disabled={item.disabled}
+                                    className={optClass}
+                                    onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        if (!item.disabled) {
+                                            commitSelection(item.value);
+                                        }
+                                    }}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                    }}
+                                >
+                                    <span className="da-searchable-select__option-label">
+                                        {item.label}
+                                    </span>
+                                    {isSelected && (
+                                        <span className="da-searchable-select__option-check">
+                                            <Icon name="check" size={13} />
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })
+                    )}
+                </div>
+            </AnchoredPopover>
         </div>
     );
 }

@@ -413,35 +413,6 @@
     background: var(--da-bg-surface-subtle);
 }
 
-.da-action-panel__title {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    font-size: 14px;
-    color: var(--da-text-primary);
-}
-
-.da-action-panel__close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: var(--da-radius-sm, 6px);
-    color: var(--da-text-secondary);
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.da-action-panel__close:hover {
-    background: var(--da-bg-hover);
-    color: var(--da-text-primary);
-    border-color: var(--da-border-color);
-}
-
 /* 桌面端双栏主体：左侧（或单栏上方）为主编辑区，右侧（或单栏下方）为图像预览与重绘控制 */
 .da-action-panel__body {
     padding: 16px 18px;

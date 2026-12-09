@@ -29,7 +29,8 @@ import {
 import { ProviderTabState, CustomBodyJsonController } from '../state';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { uiCatalog } from '../../config/ui-catalog';
-import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
+import { ProviderTabLayout, createProviderTabDescriptor, type ProviderTabController } from './provider-tab-layout';
+import type { StatefulSettingsTabDescriptor } from '../types';
 import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
     OPENAI_API_BASE,
@@ -188,88 +189,110 @@ function OpenAITab(props: {
     );
 }
 
-export function createOpenAITabView() {
-    let customBodyJson: CustomBodyJsonController | null = null;
-
-    const openaiRules = getProviderServiceProfileRules('openai');
-    const vm = new ProviderTabState({
-        provider: 'openai',
-        defaultServerUrl: OPENAI_API_BASE,
-        defaultServiceId: OPENAI_OFFICIAL_SERVICE_ID,
-        serviceProfiles: {
-            defaultUrls: { ...(openaiRules?.defaultUrls || {}) },
-        },
-        idPrefix: 'openai_',
-        promptMessageForNew: '请输入新生图参数预设名称:',
-        defaultNewName: '新建预设',
-        defaultModels: OPENAI_MODEL_OPTIONS,
-        getDefaultModels: (conn) =>
-            resolveOpenAIDefaultModelOptions(conn.activePresetId, conn.serverUrl),
-        defaultDraftTemplate: () => ({
-            baseModel: 'gpt-image-1',
-            aspectRatio: 'auto',
-            width: 1024,
-            height: 1536,
-            quality: 'medium',
-            background: 'auto',
-            outputFormat: 'png',
-            promptPresetId: '',
-        }),
-        onPresetApplied: (_preset, draft) => {
-            customBodyJson?.syncFromDraft((draft.customBodyJson as string) || '');
-        },
-        canPerformAction: (action) => {
-            if ((action === 'save' || action === 'saveAs') && customBodyJson && !customBodyJson.isValid.value) {
-                return {
-                    allowed: false,
-                    message: '自定义请求体 JSON 语法格式不正确，无法保存预设。请检查括号与双引号',
-                };
-            }
-            return { allowed: true };
-        },
-        validateRequired: (cfg) => {
-            const missing: string[] = [];
-            const effectiveModel = (cfg.customModel && cfg.customModel.trim()) || cfg.baseModel;
-            if (!effectiveModel) missing.push('模型标识 (预置或自定义)');
-            const conn = vm?.connectionData.value;
-            const isSiliconFlow = isSiliconFlowService(conn?.activePresetId, conn?.serverUrl);
-            const supportsAutoSize =
-                resolveOpenAIModelCapabilities(effectiveModel).supportsAutoSize && !isSiliconFlow;
-            const isAutoSize =
-                supportsAutoSize && String(cfg.aspectRatio || '').trim().toLowerCase() === 'auto';
-            if (
-                !isAutoSize &&
-                (typeof cfg.width !== 'number' ||
-                    !Number.isFinite(cfg.width) ||
-                    cfg.width <= 0 ||
-                    typeof cfg.height !== 'number' ||
-                    !Number.isFinite(cfg.height) ||
-                    cfg.height <= 0)
-            ) {
-                missing.push('画幅尺寸 (宽/高)');
-            }
-            return missing;
-        },
-    });
-
-    customBodyJson = new CustomBodyJsonController(vm.presetController);
-
-    const tabCopy = uiCatalog.providers.tabs.openai;
-
-    const modelFields = createCloudModelFields({
-        defaultBaseModel: 'gpt-image-1',
-        getModelOptions: () => vm.effectiveModelOptions.value,
-        customModelPlaceholder: tabCopy.customModelPlaceholder,
-        customModelTooltip: tabCopy.customModelTooltip,
-        getPromptPresetOptions: () => vm.promptPresetOptions.value,
-    });
-
-    return createProviderTabView({
+export function createOpenAITabDescriptor(): StatefulSettingsTabDescriptor<ProviderTabController> {
+    return createProviderTabDescriptor({
         id: 'openai',
         title: getTabDisplayTitle('openai'),
-        className: 'da-tab-pane da-view-openai',
-        vm,
-        customBodyJson,
-        render: () => <OpenAITab vm={vm} modelFields={modelFields} customBodyJson={customBodyJson!} />,
+        className: 'da-view-openai',
+        setup: () => {
+            let customBodyJson: CustomBodyJsonController | null = null;
+
+            const openaiRules = getProviderServiceProfileRules('openai');
+            const vm = new ProviderTabState({
+                provider: 'openai',
+                defaultServerUrl: OPENAI_API_BASE,
+                defaultServiceId: OPENAI_OFFICIAL_SERVICE_ID,
+                serviceProfiles: {
+                    defaultUrls: { ...(openaiRules?.defaultUrls || {}) },
+                },
+                idPrefix: 'openai_',
+                promptMessageForNew: '请输入新生图参数预设名称:',
+                defaultNewName: '新建预设',
+                defaultModels: OPENAI_MODEL_OPTIONS,
+                getDefaultModels: (conn) =>
+                    resolveOpenAIDefaultModelOptions(conn.activePresetId, conn.serverUrl),
+                defaultDraftTemplate: () => ({
+                    baseModel: 'gpt-image-1',
+                    aspectRatio: 'auto',
+                    width: 1024,
+                    height: 1536,
+                    quality: 'medium',
+                    background: 'auto',
+                    outputFormat: 'png',
+                    promptPresetId: '',
+                }),
+                onPresetApplied: (_preset, draft) => {
+                    customBodyJson?.syncFromDraft((draft.customBodyJson as string) || '');
+                },
+                canPerformAction: (action) => {
+                    if (
+                        (action === 'save' || action === 'saveAs') &&
+                        customBodyJson &&
+                        !customBodyJson.isValid.value
+                    ) {
+                        return {
+                            allowed: false,
+                            message:
+                                '自定义请求体 JSON 语法格式不正确，无法保存预设。请检查括号与双引号',
+                        };
+                    }
+                    return { allowed: true };
+                },
+                validateRequired: (cfg) => {
+                    const missing: string[] = [];
+                    const effectiveModel =
+                        (cfg.customModel && cfg.customModel.trim()) || cfg.baseModel;
+                    if (!effectiveModel) missing.push('模型标识 (预置或自定义)');
+                    const conn = vm?.connectionData.value;
+                    const isSiliconFlow = isSiliconFlowService(
+                        conn?.activePresetId,
+                        conn?.serverUrl
+                    );
+                    const supportsAutoSize =
+                        resolveOpenAIModelCapabilities(effectiveModel).supportsAutoSize &&
+                        !isSiliconFlow;
+                    const isAutoSize =
+                        supportsAutoSize &&
+                        String(cfg.aspectRatio || '').trim().toLowerCase() === 'auto';
+                    if (
+                        !isAutoSize &&
+                        (typeof cfg.width !== 'number' ||
+                            !Number.isFinite(cfg.width) ||
+                            cfg.width <= 0 ||
+                            typeof cfg.height !== 'number' ||
+                            !Number.isFinite(cfg.height) ||
+                            cfg.height <= 0)
+                    ) {
+                        missing.push('画幅尺寸 (宽/高)');
+                    }
+                    return missing;
+                },
+            });
+
+            const jsonController = new CustomBodyJsonController(vm.presetController);
+            customBodyJson = jsonController;
+
+            const tabCopy = uiCatalog.providers.tabs.openai;
+
+            const modelFields = createCloudModelFields({
+                defaultBaseModel: 'gpt-image-1',
+                getModelOptions: () => vm.effectiveModelOptions.value,
+                customModelPlaceholder: tabCopy.customModelPlaceholder,
+                customModelTooltip: tabCopy.customModelTooltip,
+                getPromptPresetOptions: () => vm.promptPresetOptions.value,
+            });
+
+            return {
+                vm,
+                customBodyJson: jsonController,
+                render: () => (
+                    <OpenAITab
+                        vm={vm}
+                        modelFields={modelFields}
+                        customBodyJson={jsonController}
+                    />
+                ),
+            };
+        },
     });
 }

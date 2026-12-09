@@ -122,6 +122,12 @@ export class PresetsManagerState implements Disposable {
         this.subTab.value = nextTab;
     }
 
+    public navigateToSubTab(sub: string): void {
+        if (sub === 'overview' || sub === 'static') {
+            this.setSubTab(sub);
+        }
+    }
+
     public refreshEntries(): void {
         const nextEntries = collectUnifiedEntries(settingsStore.getSettings());
         this.allEntries.value = nextEntries;

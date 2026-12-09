@@ -13,7 +13,7 @@
 
 import type { VNode } from 'preact';
 import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
-import type { Disposable, SelectOption } from '../types';
+import type { SelectOption } from '../types';
 import type {
     PresetCategory,
     PresetItem,
@@ -30,10 +30,9 @@ import {
     ModalShell,
     SelectControl,
     TextInputControl,
-    mountModalPortal,
+    createSingletonModal,
     type ModalShellController,
 } from '../framework';
-import { overlayStack } from '../framework/overlay-stack';
 import { downloadJsonFile } from '../../util/browser-io';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 
@@ -88,9 +87,6 @@ export interface PromptExportFormatModalOptions {
     /** 弹窗关闭回调 */
     readonly onClose?: () => void;
 }
-
-let activeImportModal: Disposable | null = null;
-let activeExportModal: Disposable | null = null;
 
 function formatPositionSummary(entry: PromptInjectionEntry): string {
     const roleLabel = entry.role === 1 ? 'USER' : entry.role === 2 ? 'ASSISTANT' : 'SYSTEM';
@@ -402,77 +398,22 @@ function PromptExportFormatModalView(props: {
 /**
  * 打开酒馆原生世界书按条目勾选导入弹窗。
  */
-export function openWorldbookImportModal(options: WorldbookImportModalOptions): Disposable {
-    if (typeof document === 'undefined' || !options.parsed) {
-        return { dispose: () => {} };
-    }
-
-    if (activeImportModal) {
-        activeImportModal.dispose();
-        activeImportModal = null;
-    }
-
-    let isDisposed = false;
-    let portalDispose = () => {};
-
-    const dispose = () => {
-        if (isDisposed) return;
-        isDisposed = true;
-        portalDispose();
-        overlayStack.remove('worldbook-import-modal');
-        if (activeImportModal?.dispose === dispose) {
-            activeImportModal = null;
-        }
-        options.onClose?.();
-    };
-
-    const portal = mountModalPortal((handle) => {
-        portalDispose = handle.dispose;
-        return <WorldbookImportModalView options={options} onDisposeModal={dispose} />;
-    });
-    portalDispose = portal.dispose;
-
-    const handle: Disposable = { dispose };
-    activeImportModal = handle;
-    return handle;
-}
+export const openWorldbookImportModal = createSingletonModal<WorldbookImportModalOptions>({
+    canOpen: (options) => Boolean(options.parsed),
+    render: (options, controls) => (
+        <WorldbookImportModalView options={options} onDisposeModal={() => controls.close(true)} />
+    ),
+});
 
 /**
  * 打开提示词预设双格式导出选择对话框（支持导出为酒馆原生世界书 JSON 或插件预设 JSON）。
  */
-export function openPromptExportFormatModal(
-    options: PromptExportFormatModalOptions
-): Disposable {
-    if (typeof document === 'undefined' || !options.preset) {
-        return { dispose: () => {} };
-    }
-
-    if (activeExportModal) {
-        activeExportModal.dispose();
-        activeExportModal = null;
-    }
-
-    let isDisposed = false;
-    let portalDispose = () => {};
-
-    const dispose = () => {
-        if (isDisposed) return;
-        isDisposed = true;
-        portalDispose();
-        overlayStack.remove('prompt-export-format-modal');
-        if (activeExportModal?.dispose === dispose) {
-            activeExportModal = null;
-        }
-        options.onClose?.();
-    };
-
-    const portal = mountModalPortal((handle) => {
-        portalDispose = handle.dispose;
-        return <PromptExportFormatModalView options={options} onDisposeModal={dispose} />;
-    });
-    portalDispose = portal.dispose;
-
-    const handle: Disposable = { dispose };
-    activeExportModal = handle;
-    return handle;
-}
+export const openPromptExportFormatModal = createSingletonModal<PromptExportFormatModalOptions>({
+    canOpen: (options) => Boolean(options.preset),
+    render: (options, controls) => (
+        <PromptExportFormatModalView
+            options={options}
+            onDisposeModal={() => controls.close(true)}
+        />
+    ),
+});

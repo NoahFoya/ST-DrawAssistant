@@ -2,15 +2,15 @@
  * 设置模态外壳组件 (SettingsModal)。
  *
  * @remarks
- * 作为设置面板总控协调器，负责生命周期、视图缓存、浮层栈管理与未保存提示拦截：
+ * 作为设置面板总控协调器，负责声明式选项卡注册与懒创建、信号化壳层状态调度、浮层栈管理与未保存提示拦截：
  * 1. 健康检测与上下文引导策略委托至 `SettingsHealthMonitor` 与纯状态辅助函数；
- * 2. 外壳三段式 DOM（顶栏、侧边导航、内容区与底栏）委托至 Preact `SettingsModalView` 声明式渲染；
- * 3. 对外保留完整的选项卡注册、切换、快捷主题同步与响应式定位公共接口。
+ * 2. 外壳三段式 DOM（顶栏、侧边导航、声明式内容区与底栏）委托至 Preact `SettingsModalView`，通过 `@preact/signals` 细粒度响应式驱动；
+ * 3. 在 `open()`、`switchTab()` 与 `close()` 时成对驱动控制器 `activate()` / `deactivate()`，保障图库预览等临时资源及时释放。
  */
 
-import { h, render } from 'preact';
-import { effect } from '@preact/signals';
-import type { Disposable, UIComponent, SettingsView } from '../types';
+import { h, render, type ComponentChild } from 'preact';
+import { batch, signal } from '@preact/signals';
+import type { Disposable, SettingsTabDescriptor, TabController } from '../types';
 import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
 import { themeService } from '../theme/theme-service';
@@ -27,6 +27,7 @@ import {
     resolveGuideContextForTab,
     SettingsHealthMonitor,
     tryConsumeContextualGuide,
+    type SettingsThemeSelectorState,
 } from '../state/settings-health-monitor';
 import {
     openOnboardingGuideModal,
@@ -38,43 +39,37 @@ import {
     SETTINGS_NORMAL_TABS,
     SETTINGS_PROVIDER_DEFINITIONS,
     SettingsModalView,
+    type RenderedTabEntry,
 } from './settings-modal-view';
 import type { PresetEditTarget } from '../state/presets-manager-state';
 import { uiCatalog } from '../../config/ui-catalog';
 import type { ProviderType } from '@types';
 
-class PlaceholderTabView implements SettingsView {
-    public readonly element: HTMLElement;
+function PlaceholderTabPanel(props: {
+    readonly title: string;
+    readonly description?: string;
+}): ComponentChild {
+    return h(
+        'div',
+        { className: 'da-tab-placeholder' },
+        h('h3', { className: 'da-tab-placeholder__title' }, props.title),
+        h(
+            'p',
+            { className: 'da-tab-placeholder__desc' },
+            props.description ?? uiCatalog.settingsShell.placeholderDefaultDesc
+        )
+    );
+}
 
-    constructor(
-        public readonly id: string,
-        public readonly title: string,
-        description = uiCatalog.settingsShell.placeholderDefaultDesc
-    ) {
-        this.element = document.createElement('div');
-        this.element.className = 'da-tab-pane';
+interface RegisteredTabFactory {
+    readonly id: string;
+    readonly title: string;
+    readonly className?: string;
+    readonly instantiate: () => InstantiatedTab;
+}
 
-        const inner = document.createElement('div');
-        inner.className = 'da-tab-placeholder';
-
-        const heading = document.createElement('h3');
-        heading.className = 'da-tab-placeholder__title';
-        heading.textContent = title;
-
-        const desc = document.createElement('p');
-        desc.className = 'da-tab-placeholder__desc';
-        desc.textContent = description;
-
-        inner.appendChild(heading);
-        inner.appendChild(desc);
-        this.element.appendChild(inner);
-    }
-
-    public activate(): void {}
-    public deactivate(): void {}
-    public dispose(): void {
-        this.element.remove();
-    }
+interface InstantiatedTab extends RenderedTabEntry {
+    readonly controller?: TabController;
 }
 
 /** 主设置模态外壳配置项 */
@@ -89,24 +84,32 @@ export interface SettingsModalOptions {
     onClose?: () => void;
 }
 
-export type TabView = SettingsView | UIComponent;
-
 export class SettingsModal implements Disposable {
     private isOpenState = false;
-    private activeTabId = 'general';
-    private isServiceExpanded = false;
-    private hasUpdate = Boolean(updateService.getState().hasUpdate);
-    private renderGeneration = 0;
+    private isActiveTabActivated = false;
+
+    // 壳层响应式状态信号
+    private readonly activeTabIdSignal = signal('general');
+    private readonly activeProviderTypeSignal = signal<ProviderType>(this.getActiveProviderType());
+    private readonly isServiceExpandedSignal = signal(false);
+    private readonly isCompactMobileSignal = signal(
+        typeof window !== 'undefined' && isCompactMobileViewport()
+    );
+    private readonly hasUpdateSignal = signal(Boolean(updateService.getState().hasUpdate));
+    private readonly themeStateSignal = signal<SettingsThemeSelectorState>(
+        buildSettingsThemeSelectorState()
+    );
+    private readonly renderGenerationSignal = signal(0);
+    private readonly activeTabEntrySignal = signal<RenderedTabEntry | null>(null);
 
     // 宿主容器与 DOM 引用
     private portalHost: HTMLDivElement | null = null;
     private backdropElement: HTMLElement | null = null;
     private modalElement: HTMLElement | null = null;
 
-    // 视图实例与选项卡映射
-    private readonly viewsCache = new Map<string, TabView>();
-    private readonly registeredViewFactories = new Map<string, () => TabView>();
-    private activeView: TabView | null = null;
+    // 声明式选项卡注册表与控制器缓存
+    private readonly tabFactories = new Map<string, RegisteredTabFactory>();
+    private readonly tabInstances = new Map<string, InstantiatedTab>();
 
     // 生命周期、监听与防重入标志
     private readonly healthMonitor: SettingsHealthMonitor;
@@ -118,7 +121,6 @@ export class SettingsModal implements Disposable {
     private unlistenHealthUpdate: (() => void) | null = null;
     private unlistenOpenTab: (() => void) | null = null;
     private unlistenViewport: (() => void) | null = null;
-    private unwatchHealthSnapshot: (() => void) | null = null;
     private removeOverlayEntry: (() => void) | null = null;
     private activeGuideModal: OnboardingGuideModal | null = null;
     private activeChangelogModal: Disposable | null = null;
@@ -127,7 +129,7 @@ export class SettingsModal implements Disposable {
 
     constructor(private readonly options: SettingsModalOptions = {}) {
         if (options.defaultTab) {
-            this.activeTabId = options.defaultTab;
+            this.activeTabIdSignal.value = options.defaultTab;
         }
 
         this.healthMonitor = new SettingsHealthMonitor({
@@ -137,16 +139,8 @@ export class SettingsModal implements Disposable {
                 typeof document !== 'undefined' && document.visibilityState === 'hidden',
         });
 
-        this.unwatchHealthSnapshot = effect(() => {
-            void this.healthMonitor.snapshot.value;
-            if (this.isOpenState && this.portalHost) {
-                this.renderShell();
-            }
-        });
-
         this.unlistenUpdate = eventBus.on('update:status-changed', (state) => {
-            this.hasUpdate = Boolean(state.hasUpdate);
-            this.renderShell();
+            this.hasUpdateSignal.value = Boolean(state.hasUpdate);
         });
 
         this.unlistenHealthUpdate = eventBus.on('provider:health-updated', (payload) => {
@@ -165,8 +159,14 @@ export class SettingsModal implements Disposable {
         });
 
         this.unlistenSettings = eventBus.on('settings:updated', (data) => {
-            if (data.key === 'activeProvider' || data.keys?.includes('activeProvider')) {
+            const activeProviderChanged =
+                data.key === 'activeProvider' || data.keys?.includes('activeProvider');
+            const transportChanged =
+                data.key === 'transport' || data.keys?.includes('transport');
+
+            if (activeProviderChanged) {
                 const newActive = this.getActiveProviderType();
+                this.activeProviderTypeSignal.value = newActive;
                 this.assetSyncAbortController?.abort();
                 this.assetSyncAbortController = new AbortController();
                 void AssetSyncCoordinator.syncProviderAssets(newActive, {
@@ -177,9 +177,10 @@ export class SettingsModal implements Disposable {
                 if (this.isOpenState) {
                     this.healthMonitor.resetFailures();
                     void this.checkActiveProviderHealth();
-                } else {
-                    this.renderShell();
                 }
+            } else if (transportChanged && this.isOpenState) {
+                this.healthMonitor.resetFailures();
+                void this.checkActiveProviderHealth();
             }
             if (
                 data.key === 'activeThemePresetId' ||
@@ -187,46 +188,100 @@ export class SettingsModal implements Disposable {
                 data.keys?.includes('activeThemePresetId') ||
                 data.keys?.includes('presets')
             ) {
-                this.renderShell();
+                this.themeStateSignal.value = buildSettingsThemeSelectorState();
             }
             if (data.isReset) {
-                for (const [tabId, view] of this.viewsCache.entries()) {
-                    if (typeof (view as SettingsView).discardUnsavedChanges === 'function') {
-                        (view as SettingsView).discardUnsavedChanges?.();
-                    }
-                    if (tabId !== this.activeTabId) {
-                        view.dispose?.();
-                        this.viewsCache.delete(tabId);
-                    } else if (
-                        this.isOpenState &&
-                        'activate' in view &&
-                        typeof view.activate === 'function'
-                    ) {
-                        view.activate();
+                this.activeProviderTypeSignal.value = this.getActiveProviderType();
+                this.themeStateSignal.value = buildSettingsThemeSelectorState();
+                const currentActiveId = this.activeTabIdSignal.peek();
+                for (const [tabId, instance] of this.tabInstances.entries()) {
+                    instance.controller?.discardUnsavedChanges?.();
+                    if (tabId !== currentActiveId) {
+                        instance.controller?.dispose?.();
+                        this.tabInstances.delete(tabId);
+                    } else if (this.isOpenState && this.isActiveTabActivated) {
+                        this.safeActivate(instance.controller);
                     }
                 }
-                this.renderShell();
+                this.renderGenerationSignal.value = this.renderGenerationSignal.peek() + 1;
             }
         });
     }
 
-    public registerViewFactory(tabId: string, factory: () => TabView): void {
-        this.registeredViewFactories.set(tabId, factory);
+    /** 注册声明式设置选项卡描述符 */
+    public registerTab<TState extends TabController>(
+        descriptor: SettingsTabDescriptor<TState>
+    ): void {
+        const existingInstance = this.tabInstances.get(descriptor.id);
+        if (existingInstance) {
+            if (this.activeTabIdSignal.peek() === descriptor.id && this.isActiveTabActivated) {
+                this.safeDeactivate(existingInstance.controller);
+                this.isActiveTabActivated = false;
+            }
+            existingInstance.controller?.dispose?.();
+            this.tabInstances.delete(descriptor.id);
+        }
+
+        if ('createState' in descriptor) {
+            this.tabFactories.set(descriptor.id, {
+                id: descriptor.id,
+                title: descriptor.title,
+                className: descriptor.className,
+                instantiate: () => {
+                    const controller = descriptor.createState();
+                    return {
+                        id: descriptor.id,
+                        title: descriptor.title,
+                        className: descriptor.className,
+                        controller,
+                        render: () => descriptor.render(controller),
+                    };
+                },
+            });
+            return;
+        }
+
+        this.tabFactories.set(descriptor.id, {
+            id: descriptor.id,
+            title: descriptor.title,
+            className: descriptor.className,
+            instantiate: () => ({
+                id: descriptor.id,
+                title: descriptor.title,
+                className: descriptor.className,
+                controller: undefined,
+                render: () => descriptor.render(),
+            }),
+        });
     }
 
     public open(tabId?: string): void {
         if (this.isOpenState) {
-            if (tabId && tabId !== this.activeTabId) {
+            if (tabId && tabId !== this.activeTabIdSignal.peek()) {
                 void this.switchTab(tabId);
             }
             return;
         }
 
         this.isOpenState = true;
-        this.hasUpdate = Boolean(updateService.getState().hasUpdate);
         tooltipService.mount();
-        this.mountShellPortal();
 
+        const shouldShowChangelog = updateService.hasPendingChangelogNotice();
+        const targetTab =
+            tabId || this.activeTabIdSignal.peek() || this.options.defaultTab || 'general';
+        const resolvedTabId =
+            targetTab === 'provider-main' ? this.getActiveProviderType() : targetTab;
+
+        batch(() => {
+            this.hasUpdateSignal.value = Boolean(updateService.getState().hasUpdate);
+            this.activeProviderTypeSignal.value = this.getActiveProviderType();
+            this.themeStateSignal.value = buildSettingsThemeSelectorState();
+            this.isCompactMobileSignal.value =
+                typeof window !== 'undefined' && isCompactMobileViewport();
+            this.prepareTabTransitionState(resolvedTabId);
+        });
+
+        this.mountShellPortal();
         this.bindKeyboardEvents();
 
         if (typeof document !== 'undefined') {
@@ -241,16 +296,14 @@ export class SettingsModal implements Disposable {
         this.unlistenViewport?.();
         this.unlistenViewport = viewportService.subscribe(() => {
             if (this.isOpenState) {
-                this.renderShell();
+                this.isCompactMobileSignal.value =
+                    typeof window !== 'undefined' && isCompactMobileViewport();
             }
         });
 
-        const shouldShowChangelog = updateService.hasPendingChangelogNotice();
-        const targetTab = tabId || this.activeTabId || this.options.defaultTab || 'general';
-        void this.switchTab(targetTab, {
-            suppressGuide: shouldShowChangelog,
-            skipUnsavedCheck: true,
-        });
+        const currentInstance = this.tabInstances.get(resolvedTabId);
+        this.safeActivate(currentInstance?.controller);
+        this.isActiveTabActivated = true;
 
         this.healthMonitor.resetFailures();
         void this.checkActiveProviderHealth();
@@ -266,6 +319,8 @@ export class SettingsModal implements Disposable {
 
         if (shouldShowChangelog) {
             this.openChangelogPopup();
+        } else {
+            this.checkAndTriggerContextualGuide(resolvedTabId);
         }
     }
 
@@ -274,26 +329,26 @@ export class SettingsModal implements Disposable {
             return;
         }
 
-        const dirtyViews: Array<{ tabId: string; title: string; view: SettingsView }> = [];
-        for (const [tabId, view] of this.viewsCache.entries()) {
-            const sv = view as SettingsView;
-            if (typeof sv.hasUnsavedChanges === 'function' && sv.hasUnsavedChanges()) {
-                dirtyViews.push({
+        const dirtyTabs: Array<{ tabId: string; title: string; controller: TabController }> = [];
+        for (const [tabId, instance] of this.tabInstances.entries()) {
+            const ctrl = instance.controller;
+            if (ctrl && typeof ctrl.hasUnsavedChanges === 'function' && ctrl.hasUnsavedChanges()) {
+                dirtyTabs.push({
                     tabId,
-                    title: sv.title || this.getTabTitle(tabId),
-                    view: sv,
+                    title: instance.title || this.getTabTitle(tabId),
+                    controller: ctrl,
                 });
             }
         }
 
-        if (dirtyViews.length === 0) {
+        if (dirtyTabs.length === 0) {
             this.close();
             return;
         }
 
         this.isPromptingClose = true;
         try {
-            const tabNames = dirtyViews.map((item) => `「${item.title}」`).join('、');
+            const tabNames = dirtyTabs.map((item) => `「${item.title}」`).join('、');
             const choice = await ConfirmDialog.choose({
                 title: '存在未保存修改',
                 message: `${tabNames}存在未保存的预设修改，是否在关闭前保存？`,
@@ -308,14 +363,14 @@ export class SettingsModal implements Disposable {
             }
 
             if (choice === 'primary') {
-                for (const item of dirtyViews) {
-                    if (typeof item.view.saveUnsavedChanges === 'function') {
-                        const ok = await item.view.saveUnsavedChanges();
+                for (const item of dirtyTabs) {
+                    if (typeof item.controller.saveUnsavedChanges === 'function') {
+                        const ok = await item.controller.saveUnsavedChanges();
                         if (!this.isOpenState) {
                             return;
                         }
                         if (ok === false) {
-                            if (this.activeTabId !== item.tabId) {
+                            if (this.activeTabIdSignal.peek() !== item.tabId) {
                                 void this.switchTab(item.tabId, { skipUnsavedCheck: true });
                             }
                             return;
@@ -327,8 +382,8 @@ export class SettingsModal implements Disposable {
             }
 
             if (choice === 'secondary') {
-                for (const item of dirtyViews) {
-                    item.view.discardUnsavedChanges?.();
+                for (const item of dirtyTabs) {
+                    item.controller.discardUnsavedChanges?.();
                 }
                 this.close();
             }
@@ -350,7 +405,12 @@ export class SettingsModal implements Disposable {
         this.isPromptingClose = false;
         this.isPromptingSwitch = false;
 
-        this.safeDeactivate(this.activeView);
+        if (this.isActiveTabActivated) {
+            const currentId = this.activeTabIdSignal.peek();
+            this.safeDeactivate(this.tabInstances.get(currentId)?.controller);
+            this.isActiveTabActivated = false;
+        }
+
         this.healthMonitor.stop();
 
         if (this.onVisibilityChangeHandler && typeof document !== 'undefined') {
@@ -381,7 +441,7 @@ export class SettingsModal implements Disposable {
     }
 
     public getActiveTabId(): string {
-        return this.activeTabId;
+        return this.activeTabIdSignal.peek();
     }
 
     public getActiveProviderType(): ProviderType {
@@ -399,25 +459,30 @@ export class SettingsModal implements Disposable {
         const resolvedTabId =
             tabId === 'provider-main' ? this.getActiveProviderType() : tabId;
 
-        if (this.activeView && resolvedTabId === this.activeTabId) {
-            this.renderShell();
+        const currentTabId = this.activeTabIdSignal.peek();
+        if (
+            this.isActiveTabActivated &&
+            this.activeTabEntrySignal.peek() &&
+            resolvedTabId === currentTabId
+        ) {
             return true;
         }
+
+        const currentInstance = this.tabInstances.get(currentTabId);
+        const currentController = currentInstance?.controller;
 
         if (!options?.skipUnsavedCheck) {
             if (this.isPromptingSwitch || this.isPromptingClose) {
                 return false;
             }
 
-            const currentView = this.activeView as SettingsView | null;
-            const currentTabId = this.activeTabId;
             if (
-                currentView &&
-                typeof currentView.hasUnsavedChanges === 'function' &&
-                currentView.hasUnsavedChanges()
+                currentController &&
+                typeof currentController.hasUnsavedChanges === 'function' &&
+                currentController.hasUnsavedChanges()
             ) {
                 const wasOpenBeforeAwait = this.isOpenState;
-                const currentTitle = currentView.title || this.getTabTitle(currentTabId);
+                const currentTitle = currentInstance?.title || this.getTabTitle(currentTabId);
                 this.isPromptingSwitch = true;
                 try {
                     const choice = await ConfirmDialog.choose({
@@ -431,8 +496,7 @@ export class SettingsModal implements Disposable {
 
                     if (
                         (wasOpenBeforeAwait && !this.isOpenState) ||
-                        this.activeView !== currentView ||
-                        this.activeTabId !== currentTabId
+                        this.activeTabIdSignal.peek() !== currentTabId
                     ) {
                         return false;
                     }
@@ -442,14 +506,14 @@ export class SettingsModal implements Disposable {
                     }
 
                     if (choice === 'primary') {
-                        if (typeof currentView.saveUnsavedChanges === 'function') {
-                            const ok = await currentView.saveUnsavedChanges();
+                        if (typeof currentController.saveUnsavedChanges === 'function') {
+                            const ok = await currentController.saveUnsavedChanges();
                             if ((wasOpenBeforeAwait && !this.isOpenState) || ok === false) {
                                 return false;
                             }
                         }
                     } else if (choice === 'secondary') {
-                        currentView.discardUnsavedChanges?.();
+                        currentController.discardUnsavedChanges?.();
                     }
                 } finally {
                     this.isPromptingSwitch = false;
@@ -467,50 +531,67 @@ export class SettingsModal implements Disposable {
             return false;
         }
         if (target.subTab) {
-            const cachedView = this.viewsCache.get(target.tabId);
-            if (
-                cachedView &&
-                'navigateToSubTab' in cachedView &&
-                typeof cachedView.navigateToSubTab === 'function'
-            ) {
-                cachedView.navigateToSubTab(target.subTab);
-            }
+            const controller = this.tabInstances.get(target.tabId)?.controller;
+            controller?.navigateToSubTab?.(target.subTab);
         }
         return true;
+    }
+
+    private prepareTabTransitionState(resolvedTabId: string): RenderedTabEntry {
+        const isProviderTab = SETTINGS_PROVIDER_DEFINITIONS.some((p) => p.id === resolvedTabId);
+        if (isProviderTab && resolvedTabId !== this.getActiveProviderType()) {
+            this.isServiceExpandedSignal.value = true;
+        } else if (
+            !isProviderTab &&
+            isCompactMobileViewport() &&
+            this.isServiceExpandedSignal.peek()
+        ) {
+            this.isServiceExpandedSignal.value = false;
+        }
+
+        const cachedInstance = this.tabInstances.get(resolvedTabId);
+        let targetEntry: RenderedTabEntry;
+        if (cachedInstance) {
+            targetEntry = cachedInstance;
+        } else {
+            const factory = this.tabFactories.get(resolvedTabId);
+            if (factory) {
+                const instance = factory.instantiate();
+                this.tabInstances.set(resolvedTabId, instance);
+                targetEntry = instance;
+            } else {
+                const placeholderTitle = this.getTabTitle(resolvedTabId);
+                targetEntry = {
+                    id: resolvedTabId,
+                    title: placeholderTitle,
+                    render: () => h(PlaceholderTabPanel, { title: placeholderTitle }),
+                };
+            }
+        }
+
+        this.activeTabIdSignal.value = resolvedTabId;
+        this.activeTabEntrySignal.value = targetEntry;
+        this.renderGenerationSignal.value = this.renderGenerationSignal.peek() + 1;
+        return targetEntry;
     }
 
     private performTabTransition(
         resolvedTabId: string,
         options?: { readonly suppressGuide?: boolean }
     ): void {
-        const isProviderTab = SETTINGS_PROVIDER_DEFINITIONS.some((p) => p.id === resolvedTabId);
-        if (isProviderTab && resolvedTabId !== this.getActiveProviderType()) {
-            this.isServiceExpanded = true;
-        } else if (!isProviderTab && isCompactMobileViewport() && this.isServiceExpanded) {
-            this.isServiceExpanded = false;
+        if (this.isActiveTabActivated) {
+            const prevTabId = this.activeTabIdSignal.peek();
+            this.safeDeactivate(this.tabInstances.get(prevTabId)?.controller);
+            this.isActiveTabActivated = false;
         }
 
-        this.safeDeactivate(this.activeView);
-        this.activeTabId = resolvedTabId;
+        batch(() => {
+            this.prepareTabTransitionState(resolvedTabId);
+        });
 
-        let targetView = this.viewsCache.get(resolvedTabId);
-        if (!targetView) {
-            const factory = this.registeredViewFactories.get(resolvedTabId);
-            if (factory) {
-                targetView = factory();
-            } else {
-                targetView = new PlaceholderTabView(
-                    resolvedTabId,
-                    this.getTabTitle(resolvedTabId)
-                );
-            }
-            this.viewsCache.set(resolvedTabId, targetView);
-        }
-
-        this.activeView = targetView;
-        this.renderGeneration += 1;
-        this.renderShell();
-        this.safeActivate(targetView);
+        const nextController = this.tabInstances.get(resolvedTabId)?.controller;
+        this.safeActivate(nextController);
+        this.isActiveTabActivated = true;
 
         if (!options?.suppressGuide) {
             this.checkAndTriggerContextualGuide(resolvedTabId);
@@ -518,17 +599,17 @@ export class SettingsModal implements Disposable {
     }
 
     public toggleProviderExpanded(force?: boolean): void {
-        this.isServiceExpanded =
-            typeof force === 'boolean' ? force : !this.isServiceExpanded;
-        this.renderShell();
+        this.isServiceExpandedSignal.value =
+            typeof force === 'boolean' ? force : !this.isServiceExpandedSignal.peek();
     }
 
     public isProviderExpanded(): boolean {
-        return this.isServiceExpanded;
+        return this.isServiceExpandedSignal.peek();
     }
 
-    public getView(tabId: string): UIComponent | undefined {
-        return this.viewsCache.get(tabId);
+    /** 获取已实例化的选项卡控制器 */
+    public getTabState<T extends TabController = TabController>(tabId: string): T | undefined {
+        return this.tabInstances.get(tabId)?.controller as T | undefined;
     }
 
     public getBackdropElement(): HTMLElement | null {
@@ -547,10 +628,6 @@ export class SettingsModal implements Disposable {
         this.close();
         this.healthMonitor.stop();
 
-        if (this.unwatchHealthSnapshot) {
-            this.unwatchHealthSnapshot();
-            this.unwatchHealthSnapshot = null;
-        }
         if (this.unlistenSettings) {
             this.unlistenSettings();
             this.unlistenSettings = null;
@@ -572,21 +649,21 @@ export class SettingsModal implements Disposable {
             this.unlistenViewport = null;
         }
 
-        for (const [tabId, view] of this.viewsCache.entries()) {
+        for (const [tabId, instance] of this.tabInstances.entries()) {
             try {
-                view.dispose?.();
+                instance.controller?.dispose?.();
             } catch (err) {
-                logger.error(`选项卡视图 [${tabId}] 释放资源失败:`, err);
+                logger.error(`选项卡控制器 [${tabId}] 释放资源失败:`, err);
             }
         }
-        this.viewsCache.clear();
-        this.registeredViewFactories.clear();
+        this.tabInstances.clear();
+        this.tabFactories.clear();
+        this.activeTabEntrySignal.value = null;
         this.unmountShellPortal();
-        this.activeView = null;
     }
 
     private mountShellPortal(): void {
-        if (typeof document === 'undefined') {
+        if (typeof document === 'undefined' || !this.isOpenState) {
             return;
         }
         if (!this.portalHost) {
@@ -598,35 +675,18 @@ export class SettingsModal implements Disposable {
         if (parent && this.portalHost.parentElement !== parent) {
             parent.appendChild(this.portalHost);
         }
-        this.renderShell();
-    }
-
-    private unmountShellPortal(): void {
-        if (this.portalHost) {
-            render(null, this.portalHost);
-            this.portalHost.remove();
-            this.portalHost = null;
-        }
-        this.backdropElement = null;
-        this.modalElement = null;
-    }
-
-    private renderShell(): void {
-        if (!this.isOpenState || !this.portalHost) {
-            return;
-        }
 
         render(
             h(SettingsModalView, {
-                activeTabId: this.activeTabId,
-                activeProviderType: this.getActiveProviderType(),
-                isServiceExpanded: this.isServiceExpanded,
-                isCompactMobile: typeof window !== 'undefined' && isCompactMobileViewport(),
-                hasUpdate: this.hasUpdate,
-                themeState: buildSettingsThemeSelectorState(),
-                healthStatus: this.healthMonitor.snapshot.value,
-                activeView: this.activeView,
-                renderGeneration: this.renderGeneration,
+                activeTabId: this.activeTabIdSignal,
+                activeProviderType: this.activeProviderTypeSignal,
+                isServiceExpanded: this.isServiceExpandedSignal,
+                isCompactMobile: this.isCompactMobileSignal,
+                hasUpdate: this.hasUpdateSignal,
+                themeState: this.themeStateSignal,
+                healthStatus: this.healthMonitor.snapshot,
+                activeTabEntry: this.activeTabEntrySignal,
+                renderGeneration: this.renderGenerationSignal,
                 onSwitchTab: (tabId) => {
                     void this.switchTab(tabId);
                 },
@@ -654,6 +714,16 @@ export class SettingsModal implements Disposable {
         );
     }
 
+    private unmountShellPortal(): void {
+        if (this.portalHost) {
+            render(null, this.portalHost);
+            this.portalHost.remove();
+            this.portalHost = null;
+        }
+        this.backdropElement = null;
+        this.modalElement = null;
+    }
+
     private async handleThemeSelectChange(
         newTheme: string,
         selectEl: HTMLSelectElement
@@ -663,8 +733,8 @@ export class SettingsModal implements Disposable {
             selectEl.value = prevTheme;
             return;
         }
-        const themeView = this.viewsCache.get('theme') as SettingsView | undefined;
-        if (themeView?.hasUnsavedChanges?.()) {
+        const themeController = this.tabInstances.get('theme')?.controller;
+        if (themeController?.hasUnsavedChanges?.()) {
             this.isPromptingSwitch = true;
             try {
                 const confirmed = await ConfirmDialog.confirm({
@@ -681,15 +751,16 @@ export class SettingsModal implements Disposable {
                     selectEl.value = prevTheme;
                     return;
                 }
-                themeView.discardUnsavedChanges?.();
+                themeController.discardUnsavedChanges?.();
             } finally {
                 this.isPromptingSwitch = false;
             }
         }
         settingsStore.set('activeThemePresetId', newTheme);
         themeService.applyCurrentTheme();
-        if (this.activeView === themeView) {
-            themeView?.activate?.();
+        this.themeStateSignal.value = buildSettingsThemeSelectorState();
+        if (this.activeTabIdSignal.peek() === 'theme' && this.isActiveTabActivated) {
+            this.safeActivate(themeController);
         }
     }
 
@@ -753,7 +824,7 @@ export class SettingsModal implements Disposable {
             return;
         }
         const resolved = resolveGuideContextForTab(
-            this.activeTabId,
+            this.activeTabIdSignal.peek(),
             this.getActiveProviderType()
         );
         this.activeGuideModal = openOnboardingGuideModal({
@@ -808,21 +879,21 @@ export class SettingsModal implements Disposable {
         return '功能配置';
     }
 
-    private safeActivate(view: TabView | null): void {
-        if (!view || !('activate' in view) || typeof view.activate !== 'function') return;
+    private safeActivate(controller?: TabController): void {
+        if (!controller || typeof controller.activate !== 'function') return;
         try {
-            view.activate();
+            controller.activate();
         } catch (err) {
-            logger.error('激活选项卡视图异常:', err);
+            logger.error('激活选项卡控制器异常:', err);
         }
     }
 
-    private safeDeactivate(view: TabView | null): void {
-        if (!view || !('deactivate' in view) || typeof view.deactivate !== 'function') return;
+    private safeDeactivate(controller?: TabController): void {
+        if (!controller || typeof controller.deactivate !== 'function') return;
         try {
-            view.deactivate();
+            controller.deactivate();
         } catch (err) {
-            logger.error('停用选项卡视图异常:', err);
+            logger.error('停用选项卡控制器异常:', err);
         }
     }
 }

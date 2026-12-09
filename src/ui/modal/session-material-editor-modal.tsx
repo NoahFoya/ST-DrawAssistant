@@ -28,13 +28,12 @@ import {
 } from '../../pipeline/material-definitions';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
-import { ICONS } from '../components/icons';
 import { openAiVisionArchiveModal } from './ai-vision-archive-modal';
 import {
     ButtonControl,
     ModalShell,
     SelectControl,
-    mountModalPortal,
+    createSingletonModal,
     type ModalShellController,
 } from '../framework';
 import { settingsStore } from '../../store';
@@ -45,14 +44,13 @@ import {
     releaseAvatarDraftHold,
 } from '../state/material-avatar-service';
 import { evaluateMaterialDirtyFields } from '../state/materials-state';
-import type { Disposable } from '../types';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
-
-const SESSION_EDITOR_UI = uiCatalog.modals.sessionMaterialEditor;
 import {
     BoundOutfitsSelectorCard,
     MaterialProfileEditor,
 } from '../views/materials/material-profile-editor';
+
+const SESSION_EDITOR_UI = uiCatalog.modals.sessionMaterialEditor;
 
 export interface SessionMaterialEditorModalOptions {
     readonly kind: 'character' | 'outfit';
@@ -75,8 +73,6 @@ export interface SessionMaterialEditorModalOptions {
     ) => Promise<boolean> | boolean;
     readonly onClose?: () => void;
 }
-
-let activeSessionEditor: Disposable | null = null;
 
 function buildInitialData(
     kind: 'character' | 'outfit',
@@ -519,7 +515,7 @@ function SessionMaterialEditorView(props: {
                 <ButtonControl
                     size="sm"
                     variant="secondary"
-                    icon={ICONS.sparkles}
+                    icon="sparkles"
                     label="AI 对照修正"
                     disabled={isSaving}
                     onClick={() => {
@@ -659,43 +655,12 @@ function SessionMaterialEditorView(props: {
 /**
  * 打开当前会话角色/服装独立编辑模态弹窗。
  */
-export function openSessionMaterialEditorModal(
-    options: SessionMaterialEditorModalOptions
-): Disposable {
-    if (typeof document === 'undefined') {
-        return { dispose: () => {} };
-    }
-
-    if (activeSessionEditor) {
-        activeSessionEditor.dispose();
-        activeSessionEditor = null;
-    }
-
-    let isDisposed = false;
-    let portalDispose = () => {};
-
-    const dispose = () => {
-        if (isDisposed) return;
-        isDisposed = true;
-        portalDispose();
-        if (activeSessionEditor?.dispose === dispose) {
-            activeSessionEditor = null;
-        }
-        options.onClose?.();
-    };
-
-    const portal = mountModalPortal((handle) => {
-        portalDispose = handle.dispose;
-        return (
+export const openSessionMaterialEditorModal =
+    createSingletonModal<SessionMaterialEditorModalOptions>({
+        render: (options, controls) => (
             <SessionMaterialEditorView
                 options={options}
-                onClose={dispose}
+                onClose={() => controls.close(true)}
             />
-        );
+        ),
     });
-    portalDispose = portal.dispose;
-
-    const handle: Disposable = { dispose };
-    activeSessionEditor = handle;
-    return handle;
-}

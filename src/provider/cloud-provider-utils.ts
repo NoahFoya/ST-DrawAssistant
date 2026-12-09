@@ -2,15 +2,23 @@
  * 云端图像服务 Provider 共用工具函数。
  */
 
-import type { DrawingPresetData, TransportMode } from '@types';
+import type { DrawingPresetData, ProviderHealthResult, TransportMode } from '@types';
 import {
+    computeRemainingTimeoutMs,
+    extractBriefErrorDetail,
     HttpError,
     resolveHttpErrorMessage,
+    type HttpClient,
     type HttpRequestOptions,
+    type PingResult,
 } from '../util/http-client';
 import { logger } from '../util/logger';
 import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
-import type { InFlightAssetSlot } from './base-provider';
+import {
+    classifyHttpProbeResult,
+    DEFAULT_REACHABLE_ERROR_STATUSES,
+    type InFlightAssetSlot,
+} from './base-provider';
 
 /**
  * 计算 API Key 的 FNV-1a 短指纹，用于在内存缓存键中区分不同凭据而不保存明文。
@@ -41,6 +49,27 @@ export function toCloudGenerationError(
         return new Error(`${rateLimitPrefix}: ${detail}`);
     }
     return new Error(`${failurePrefix}: ${detail}`);
+}
+
+/** 提取并抛出隐藏在 HTTP 200 JSON 响应体中的网关错误（仅在明确含错或缺少有效结果时触发） */
+export function resolveCloudPayloadErrorMessage(
+    payload: unknown,
+    onlyInspectErrorField = false
+): string | undefined {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return undefined;
+    }
+    const record = payload as Record<string, unknown>;
+    if (record.error !== undefined && record.error !== null && record.error !== false) {
+        return extractBriefErrorDetail({ error: record.error });
+    }
+    if (onlyInspectErrorField) {
+        return undefined;
+    }
+    if (!record.detail && !record.msg && !record.errors && !record.error_msg && !record.message) {
+        return undefined;
+    }
+    return extractBriefErrorDetail(record);
 }
 
 /**
@@ -261,22 +290,7 @@ export async function shareInFlightSlot<T>(
     });
 }
 
-/** 根据任务已耗时计算后续网络步骤的剩余超时预算，超时则直接报错中断 */
-function computeRemainingTimeoutMs(
-    startTime: number,
-    maxTimeoutMs: number,
-    serviceLabel: string
-): number {
-    const elapsedMs = Math.max(0, Date.now() - startTime);
-    const remainingMs = maxTimeoutMs - elapsedMs;
-    if (remainingMs <= 0) {
-        const timeoutSec = Math.max(1, Math.round(maxTimeoutMs / 1000));
-        const cleanLabel = serviceLabel.trim();
-        const prefix = /[A-Za-z0-9]$/.test(cleanLabel) ? `${cleanLabel} ` : cleanLabel;
-        throw new Error(`${prefix}生图响应超时 (${timeoutSec}s)`);
-    }
-    return remainingMs;
-}
+export { computeRemainingTimeoutMs };
 
 /**
  * 计算并下载响应返回的二次外链图像 URL（继承整体任务剩余超时预算，禁止重置整段超时）。
@@ -455,4 +469,93 @@ export async function fetchCloudModelsWithCache(options: {
         },
         options.signal
     );
+}
+
+const CLOUD_MODELS_FALLBACK_STATUSES = new Set([404, 405, 501]);
+
+/** 云端生图服务健康检查配置 */
+export interface CloudEndpointHealthOptions {
+    readonly httpClient: Pick<HttpClient, 'ping'>;
+    readonly modelsUrl: string;
+    readonly fallbackPostUrl: string;
+    readonly transport: TransportMode;
+    readonly signal?: AbortSignal;
+    readonly headers?: Record<string, string>;
+    readonly postHeaders?: Record<string, string>;
+    readonly okMessage: (latencyMs: number) => string;
+    readonly fallbackWarningMessage?: (latencyMs: number) => string;
+    readonly authMessagePrefix: string;
+    readonly formatFailure: (pingResult: PingResult, authPrefix?: string) => ProviderHealthResult;
+}
+
+/**
+ * 云端生图服务连通性检查：
+ * 先执行 GET /models；若服务未开放 /models（404/405/501 且非传输故障），
+ * 直接向已知 POST 生图接口地址发送一次轻量空体请求。
+ */
+export async function checkCloudEndpointHealth(
+    options: CloudEndpointHealthOptions
+): Promise<ProviderHealthResult> {
+    const startedAt = Date.now();
+    const modelsPing = await options.httpClient.ping(options.modelsUrl, {
+        transport: options.transport,
+        signal: options.signal,
+        timeoutMs: 5000,
+        headers: options.headers,
+    });
+    if (options.signal?.aborted) {
+        return { status: 'error', message: '连接测试已取消' };
+    }
+
+    const primaryOutcome = classifyHttpProbeResult(modelsPing, {
+        reachableStatuses: new Set<number>(),
+        fallbackStatuses: CLOUD_MODELS_FALLBACK_STATUSES,
+        okMessage: options.okMessage,
+        authMessagePrefix: options.authMessagePrefix,
+        formatFailure: options.formatFailure,
+    });
+    if (primaryOutcome.kind !== 'try_fallback') {
+        return primaryOutcome.result;
+    }
+
+    if (modelsPing.status === undefined || !CLOUD_MODELS_FALLBACK_STATUSES.has(modelsPing.status)) {
+        return options.formatFailure(modelsPing, options.authMessagePrefix);
+    }
+
+    const remainingMs = Math.max(1500, 5000 - (Date.now() - startedAt));
+    const fallbackPing = await options.httpClient.ping(options.fallbackPostUrl, {
+        method: 'POST',
+        headers: options.postHeaders ?? {
+            ...(options.headers ?? {}),
+            'Content-Type': 'application/json',
+        },
+        body: '{}',
+        transport: options.transport,
+        signal: options.signal,
+        timeoutMs: remainingMs,
+    });
+    if (options.signal?.aborted) {
+        return { status: 'error', message: '连接测试已取消' };
+    }
+
+    const totalLatencyMs = Date.now() - startedAt;
+    const fallbackOutcome = classifyHttpProbeResult(fallbackPing, {
+        reachableStatuses: DEFAULT_REACHABLE_ERROR_STATUSES,
+        okWarning: true,
+        okMessage:
+            options.fallbackWarningMessage ??
+            ((ms) => `服务生图接口可达 (${ms}ms)（服务端未开放 /models，请手动填写模型 ID）`),
+        authMessagePrefix: options.authMessagePrefix,
+        formatFailure: options.formatFailure,
+    });
+    if (fallbackOutcome.kind === 'try_fallback') {
+        return {
+            ...options.formatFailure(fallbackOutcome.ping, options.authMessagePrefix),
+            latencyMs: totalLatencyMs,
+        };
+    }
+    return {
+        ...fallbackOutcome.result,
+        latencyMs: totalLatencyMs,
+    };
 }

@@ -1,5 +1,5 @@
 /**
- * 词库选项卡视图 (LexiconTab / createLexiconTabView)。
+ * 词库选项卡视图 (LexiconTab / createLexiconTabDescriptor)。
  *
  * @remarks
  * 纯本地联想词库管理界面（无预设管理器、无酒馆上下文注入设置）：
@@ -13,16 +13,14 @@
 import type { VNode } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { LocalLexiconFileMeta, LocalCustomWordItem } from '@types';
-import type { Disposable } from '../types';
+import type { Disposable, StatefulSettingsTabDescriptor } from '../types';
 import {
-    createPreactSettingsView,
     CardView,
     SwitchControl,
     ButtonControl,
     SegmentedControlView,
     TextInputControl,
     TextareaControl,
-    type StatefulSettingsView,
 } from '../framework';
 import type { LocalLexiconStorage } from '../../store/local-lexicon-storage';
 import { Toast } from '../feedback/toast';
@@ -36,19 +34,12 @@ const LEXICON_UI = uiCatalog.promptsAndMaterials.lexiconTab;
 
 export type { LexiconSubTab };
 
-interface LexiconLifecycleBridge {
-    onActivate?: () => void;
-    onDeactivate?: () => void;
-    onDispose?: () => void;
-}
-
-interface LexiconTabProps {
+export interface LexiconTabProps {
     state: LexiconState;
-    lifecycleBridge?: LexiconLifecycleBridge;
 }
 
-function LexiconTab(props: LexiconTabProps): VNode {
-    const { state, lifecycleBridge } = props;
+export function LexiconTab(props: LexiconTabProps): VNode {
+    const { state } = props;
     const containerRef = useRef<HTMLDivElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const touchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -288,33 +279,13 @@ function LexiconTab(props: LexiconTabProps): VNode {
     useLayoutEffect(() => {
         isUnmountedRef.current = false;
         bindGlobalKeyDown();
-        if (lifecycleBridge) {
-            lifecycleBridge.onActivate = () => {
-                bindGlobalKeyDown();
-            };
-            lifecycleBridge.onDeactivate = () => {
-                unbindGlobalKeyDown();
-                closeContextMenu();
-            };
-            lifecycleBridge.onDispose = () => {
-                isUnmountedRef.current = true;
-                unbindGlobalKeyDown();
-                closeContextMenu();
-                clearPendingTimers();
-            };
-        }
         return () => {
             isUnmountedRef.current = true;
             unbindGlobalKeyDown();
             closeContextMenu();
             clearPendingTimers();
-            if (lifecycleBridge) {
-                lifecycleBridge.onActivate = undefined;
-                lifecycleBridge.onDeactivate = undefined;
-                lifecycleBridge.onDispose = undefined;
-            }
         };
-    }, [state, lifecycleBridge]);
+    }, [state]);
 
     const renderFilesSubPanel = (): VNode => {
         const files = state.filesMeta.value;
@@ -1106,32 +1077,14 @@ function LexiconTab(props: LexiconTabProps): VNode {
     );
 }
 
-export function createLexiconTabView(
+export function createLexiconTabDescriptor(
     storageInstance?: LocalLexiconStorage
-): StatefulSettingsView<LexiconState> {
-    const state = new LexiconState(storageInstance);
-    const lifecycleBridge: LexiconLifecycleBridge = {};
-    return createPreactSettingsView<LexiconState>({
+): StatefulSettingsTabDescriptor<LexiconState> {
+    return {
         id: 'lexicon',
         title: getTabDisplayTitle('lexicon'),
-        className: 'da-tab-pane da-view-lexicon',
-        state,
-        render: () => <LexiconTab state={state} lifecycleBridge={lifecycleBridge} />,
-        onActivate: () => {
-            state.activate();
-            lifecycleBridge.onActivate?.();
-        },
-        onDeactivate: () => {
-            lifecycleBridge.onDeactivate?.();
-        },
-        onDispose: () => {
-            lifecycleBridge.onDispose?.();
-            state.dispose();
-        },
-        onNavigateSubTab: (sub) => {
-            if (sub === 'files' || sub === 'custom') {
-                state.subTab.value = sub;
-            }
-        },
-    });
+        className: 'da-view-lexicon',
+        createState: () => new LexiconState(storageInstance),
+        render: (state) => <LexiconTab state={state} />,
+    };
 }

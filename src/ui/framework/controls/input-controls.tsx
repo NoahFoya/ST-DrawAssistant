@@ -6,9 +6,10 @@
  * 多行文本域 (`TextareaControl`) 与通用动作按钮 (`ButtonControl`)。
  */
 
-import type { Ref } from 'preact';
+import type { Ref, VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { renderIcon } from '../../components/icons';
+import { Icon } from '../../components/icon';
+import type { IconName } from '../../components/icons';
 import type { ButtonSize, ButtonVariant } from '../../types';
 
 function inferStepPrecision(step: number): number {
@@ -105,10 +106,11 @@ export function NumberInputControl(props: NumberInputControlProps) {
                         props.onChange?.(clampNum(currentValue - step));
                     }
                 }}
-                dangerouslySetInnerHTML={{
-                    __html: `<svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5H8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-                }}
-            />
+            >
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                    <path d="M2 5H8" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+                </svg>
+            </button>
             <input
                 type="number"
                 className={`da-input da-number-input__field${isInvalid ? ' is-invalid' : ''}`}
@@ -157,10 +159,11 @@ export function NumberInputControl(props: NumberInputControlProps) {
                         props.onChange?.(clampNum(currentValue + step));
                     }
                 }}
-                dangerouslySetInnerHTML={{
-                    __html: `<svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M5 2V8M2 5H8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-                }}
-            />
+            >
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+                    <path d="M5 2V8M2 5H8" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+                </svg>
+            </button>
             {props.unit && <span className="da-number-input__unit">{props.unit}</span>}
         </div>
     );
@@ -178,7 +181,7 @@ export interface TextInputControlProps {
     /** 是否支持密码显隐切换按钮（仅当 type="password" 时生效，默认 true） */
     showPasswordToggle?: boolean;
     debounceMs?: number;
-    prefixIcon?: string;
+    prefixIcon?: IconName | VNode;
     dirty?: boolean;
     invalid?: boolean;
     ariaInvalid?: boolean;
@@ -255,10 +258,13 @@ export function TextInputControl(props: TextInputControlProps) {
     return (
         <div className={wrapperClasses}>
             {props.prefixIcon && (
-                <span
-                    className="da-input__prefix"
-                    dangerouslySetInnerHTML={{ __html: props.prefixIcon }}
-                />
+                <span className="da-input__prefix">
+                    {typeof props.prefixIcon === 'string' ? (
+                        <Icon name={props.prefixIcon} size={14} />
+                    ) : (
+                        props.prefixIcon
+                    )}
+                </span>
             )}
             <input
                 ref={props.inputRef}
@@ -300,10 +306,11 @@ export function TextInputControl(props: TextInputControlProps) {
                             props.onChange?.('');
                         }
                     }}
-                    dangerouslySetInnerHTML={{
-                        __html: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M9 3L3 9M3 3L9 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-                    }}
-                />
+                >
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                        <path d="M9 3L3 9M3 3L9 9" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+                    </svg>
+                </button>
             )}
             {wantsPasswordToggle && (
                 <button
@@ -322,10 +329,9 @@ export function TextInputControl(props: TextInputControlProps) {
                             setIsPasswordVisible((prev) => !prev);
                         }
                     }}
-                    dangerouslySetInnerHTML={{
-                        __html: renderIcon(isPasswordVisible ? 'eyeOff' : 'eye', 13),
-                    }}
-                />
+                >
+                    <Icon name={isPasswordVisible ? 'eyeOff' : 'eye'} size={13} />
+                </button>
             )}
         </div>
     );
@@ -392,7 +398,7 @@ export interface ButtonControlProps {
     label?: string;
     variant?: ButtonVariant;
     size?: ButtonSize;
-    icon?: string;
+    icon?: IconName | VNode;
     iconPosition?: 'left' | 'right';
     disabled?: boolean;
     loading?: boolean;
@@ -455,8 +461,13 @@ export function ButtonControl(props: ButtonControlProps) {
         <span
             className="da-btn__icon"
             style={{ display: props.icon && !isLoading ? '' : 'none' }}
-            dangerouslySetInnerHTML={props.icon ? { __html: props.icon } : undefined}
-        />
+        >
+            {props.icon && !isLoading
+                ? typeof props.icon === 'string'
+                    ? <Icon name={props.icon} size={14} />
+                    : props.icon
+                : null}
+        </span>
     );
 
     const labelNode = (

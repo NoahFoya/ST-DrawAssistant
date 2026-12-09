@@ -811,7 +811,9 @@ export class GenerationOrchestrator {
                 }
                 isTimedOut = true;
                 logger.warn(`任务执行超时 (${Math.round(timeoutMs / 1000)}s): ${taskId}`);
-                controller.abort();
+                controller.abort(
+                    new DOMException(`Task timed out after ${timeoutMs}ms`, 'TimeoutError')
+                );
             }, timeoutMs);
             this._timeoutTimers.set(taskId, timeoutTimer);
 

@@ -8,90 +8,105 @@
  * 3. 底部按需挂载的工作流管理器 (WorkflowCard) 与提示词预设卡片 (PromptPresetCard)。
  */
 
-import type { ComponentChildren, VNode } from 'preact';
-import type { SettingsView } from '../types';
+import type { ComponentChildren } from 'preact';
+import type { StatefulSettingsTabDescriptor, TabController } from '../types';
 import { ConnectionCard, type ProviderPreset } from '../composite/connection-card';
 import { PromptPresetCard } from '../composite/prompt-preset-card';
 import { WorkflowCard } from '../composite/workflow-card';
-import { createPreactSettingsView, type StatefulSettingsView } from '../framework';
 import { scrollChildIntoContainerView } from '../layout/viewport';
 import { openBlueprintModal } from '../modal/blueprint-modal';
 import type { ProviderTabState, CustomBodyJsonController } from '../state';
 
-export interface ProviderTabViewOptions {
-    id: string;
-    title: string;
-    className: string;
-    vm: ProviderTabState;
-    customBodyJson?: CustomBodyJsonController;
-    onDispose?: () => void;
-    render: () => ComponentChildren;
+export interface ProviderTabSetup {
+    readonly vm: ProviderTabState;
+    readonly customBodyJson?: CustomBodyJsonController;
+    readonly onDispose?: () => void;
+    readonly render: () => ComponentChildren;
+}
+
+export interface ProviderTabDescriptorOptions {
+    readonly id: string;
+    readonly title: string;
+    readonly className?: string;
+    readonly setup: () => ProviderTabSetup;
+}
+
+export interface ProviderTabController extends TabController {
+    readonly state: ProviderTabState;
+    readonly renderContent: () => ComponentChildren;
 }
 
 /**
- * 生图服务选项卡共享适配器：统一托管 ProviderTabState 生命周期、未保存校验与可选 CustomBodyJson 校验。
+ * 生图服务选项卡声明式工厂：统一托管 ProviderTabState 生命周期、未保存校验与可选 CustomBodyJson 校验。
  */
-export function createProviderTabView(
-    options: ProviderTabViewOptions
-): StatefulSettingsView<ProviderTabState> & SettingsView {
-    const { vm, customBodyJson } = options;
-    const view = createPreactSettingsView<ProviderTabState>({
+export function createProviderTabDescriptor(
+    options: ProviderTabDescriptorOptions
+): StatefulSettingsTabDescriptor<ProviderTabController> {
+    return {
         id: options.id,
         title: options.title,
         className: options.className,
-        state: vm,
-        render: options.render,
-        onActivate: () => {
-            vm.activate();
-            customBodyJson?.syncOnActivate();
-        },
-        onDeactivate: () => vm.deactivate(),
-        onDispose: () => {
-            vm.dispose();
-            options.onDispose?.();
-        },
-        hasUnsavedChanges: () =>
-            vm.hasUnsavedChanges() || Boolean(customBodyJson && !customBodyJson.isValid.value),
-        saveUnsavedChanges: async () => {
-            if (customBodyJson && !customBodyJson.validateBeforeSave()) {
-                return false;
-            }
-            return await vm.saveUnsavedChanges();
-        },
-        discardUnsavedChanges: () => {
-            vm.discardUnsavedChanges();
-            customBodyJson?.syncFromDraft();
-        },
-        onNavigateSubTab: (subTab) => {
-            let selector: string | null = null;
-            if (subTab.startsWith('prompt:')) {
-                if (vm.focusPromptPreset(subTab.slice('prompt:'.length))) {
-                    selector = '.da-prompt-preset-card';
-                }
-            } else if (subTab.startsWith('workflow:')) {
-                if (vm.focusWorkflowPreset(subTab.slice('workflow:'.length))) {
-                    selector = '.da-workflow-card';
-                }
-            }
-            if (!selector || typeof window === 'undefined') {
-                return;
-            }
-            const scrollToTarget = () => {
-                const targetEl = view.element.querySelector(selector!) as HTMLElement | null;
-                if (!targetEl) return;
-                const scrollContainer =
-                    (view.element.closest('.da-modal-content') as HTMLElement | null) ??
-                    view.element.parentElement;
-                scrollChildIntoContainerView(scrollContainer, targetEl, 'smooth', 16);
+        createState: () => {
+            const { vm, customBodyJson, onDispose, render } = options.setup();
+            return {
+                state: vm,
+                renderContent: () => render(),
+                activate: () => {
+                    vm.activate();
+                    customBodyJson?.syncOnActivate();
+                },
+                deactivate: () => vm.deactivate(),
+                dispose: () => {
+                    vm.dispose();
+                    onDispose?.();
+                },
+                hasUnsavedChanges: () =>
+                    vm.hasUnsavedChanges() || Boolean(customBodyJson && !customBodyJson.isValid.value),
+                saveUnsavedChanges: async () => {
+                    if (customBodyJson && !customBodyJson.validateBeforeSave()) {
+                        return false;
+                    }
+                    return await vm.saveUnsavedChanges();
+                },
+                discardUnsavedChanges: () => {
+                    vm.discardUnsavedChanges();
+                    customBodyJson?.syncFromDraft();
+                },
+                navigateToSubTab: (subTab) => {
+                    let selector: string | null = null;
+                    if (subTab.startsWith('prompt:')) {
+                        if (vm.focusPromptPreset(subTab.slice('prompt:'.length))) {
+                            selector = '.da-prompt-preset-card';
+                        }
+                    } else if (subTab.startsWith('workflow:')) {
+                        if (vm.focusWorkflowPreset(subTab.slice('workflow:'.length))) {
+                            selector = '.da-workflow-card';
+                        }
+                    }
+                    if (!selector || typeof document === 'undefined') {
+                        return;
+                    }
+                    const scrollToTarget = () => {
+                        const paneEl = document.querySelector<HTMLElement>(
+                            '.da-settings-modal-backdrop .da-modal-content .da-tab-pane'
+                        );
+                        const targetEl = paneEl?.querySelector<HTMLElement>(selector) ?? null;
+                        if (!paneEl || !targetEl) return;
+                        const scrollContainer =
+                            (paneEl.closest('.da-modal-content') as HTMLElement | null) ??
+                            paneEl.parentElement;
+                        scrollChildIntoContainerView(scrollContainer, targetEl, 'smooth', 16);
+                    };
+                    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+                        window.requestAnimationFrame(() => scrollToTarget());
+                    } else {
+                        scrollToTarget();
+                    }
+                },
             };
-            if (typeof window.requestAnimationFrame === 'function') {
-                window.requestAnimationFrame(() => scrollToTarget());
-            } else {
-                scrollToTarget();
-            }
         },
-    });
-    return view;
+        render: (ctrl) => ctrl.renderContent(),
+    };
 }
 
 export interface ProviderTabLayoutProps {
@@ -127,7 +142,7 @@ export interface ProviderTabLayoutProps {
     children?: ComponentChildren;
 }
 
-export function ProviderTabLayout(props: ProviderTabLayoutProps): VNode {
+export function ProviderTabLayout(props: ProviderTabLayoutProps): ComponentChildren {
     const { vm } = props;
     const promptPresets = vm.promptCardPresets.value;
     const activePromptId = vm.editingPromptPresetId.value;

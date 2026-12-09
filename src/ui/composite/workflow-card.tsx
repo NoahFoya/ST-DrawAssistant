@@ -17,7 +17,7 @@ import {
     mountModalPortal,
     type ModalShellController,
 } from '../framework/modal-shell';
-import { renderIcon } from '../components/icons';
+import { Icon } from '../components/icon';
 import {
     PresetToolbar,
     type PresetToolbarItem,
@@ -518,10 +518,9 @@ export function WorkflowCard(props: WorkflowCardProps): VNode {
                 className="da-workflow-weilin-notice"
                 style={{ display: showWeilinNotice ? 'flex' : 'none' }}
             >
-                <span
-                    className="da-workflow-weilin-notice__icon"
-                    dangerouslySetInnerHTML={{ __html: renderIcon('info', 16) }}
-                />
+                <span className="da-workflow-weilin-notice__icon">
+                    <Icon name="info" size={16} />
+                </span>
                 <div className="da-workflow-weilin-notice__body">
                     <span className="da-workflow-weilin-notice__text">
                         {wfCopy.weilinNoticePrefix}

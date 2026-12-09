@@ -76,6 +76,12 @@ export class LexiconState implements Disposable {
         }
     }
 
+    public navigateToSubTab(sub: string): void {
+        if (sub === 'files' || sub === 'custom') {
+            this.subTab.value = sub;
+        }
+    }
+
     public dispose(): void {
         if (this.disposed) return;
         this.disposed = true;

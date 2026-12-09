@@ -6,7 +6,7 @@
  * 包括插件设置、各生图服务、提示词、素材管理、本地词库、预设管理、本地图库、主题外观、悬浮球、运行日志及关于面板。
  */
 
-export type { SettingsView } from '../types';
+export type { SettingsTabDescriptor, TabController } from '../types';
 export * from './general-tab';
 export * from './comfyui-tab';
 export * from './sdwebui-tab';

@@ -25,9 +25,11 @@ import {
     base64ToBlob,
     ensureValidImageBlob,
     HttpError,
+    parseJsonResponseSafely,
 } from '../../util/http-client';
 import {
     buildBearerJsonHeaders,
+    checkCloudEndpointHealth,
     CloudModelListCache,
     fetchCloudModelsWithCache,
     fetchSecondaryImageBlob,
@@ -36,6 +38,7 @@ import {
     normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
     resolveCloudModelId,
+    resolveCloudPayloadErrorMessage,
     resolveImageMimeFromOutputFormat,
     toCloudGenerationError,
 } from '../cloud-provider-utils';
@@ -126,7 +129,7 @@ export class OpenAIProvider extends BaseGenerationProvider {
     public getV1BaseUrl(): string {
         return normalizeVersionedApiBaseUrl(
             this.getServerUrl(),
-            /\/images\/generations$/i,
+            /\/(?:images\/(?:generations|edits)|models)$/i,
             'v1'
         );
     }
@@ -139,32 +142,37 @@ export class OpenAIProvider extends BaseGenerationProvider {
      * 检查 OpenAI 兼容服务连通性。
      *
      * @remarks
-     * 请求 GET ${v1Base}/models 验证服务可达性；该接口在大多数兼容实现中均存在。
+     * 优先请求 GET ${v1Base}/models 验证；若网关未提供 /models (404/405/501)，直接对 /images/generations 发轻量 POST 检查。
      *
      * @param signal 中止信号
      */
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 OpenAI 兼容服务地址',
+            label: 'OpenAI 兼容服务',
+            example: 'https://api.openai.com/v1',
+        });
+        if (!urlCheck.ok) {
+            return { status: 'error', message: urlCheck.message };
+        }
+
         const v1Base = this.getV1BaseUrl();
         const config = this._getConfig();
         const transport = this.getTransport();
-        const probeUrl = `${v1Base}/models`;
 
-        const pingResult = await this._httpClient.ping(probeUrl, {
+        return checkCloudEndpointHealth({
+            httpClient: this._httpClient,
+            modelsUrl: `${v1Base}/models`,
+            fallbackPostUrl: `${v1Base}/images/generations`,
             transport,
             signal,
-            timeoutMs: 5000,
             headers: config?.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : undefined,
+            okMessage: (ms) => `OpenAI 兼容服务响应正常 (${ms}ms)`,
+            fallbackWarningMessage: (ms) =>
+                `OpenAI 兼容生图接口可达 (${ms}ms)（服务端未开放 /models，请手动填写模型 ID）`,
+            authMessagePrefix: 'OpenAI 兼容服务 API Key 无效或无权访问',
+            formatFailure: (res, prefix) => this.formatPingFailure(res, prefix),
         });
-
-        if (pingResult.ok) {
-            return {
-                status: 'ok',
-                latencyMs: pingResult.latencyMs,
-                message: `OpenAI 兼容服务响应正常 (${pingResult.latencyMs}ms)`,
-            };
-        }
-
-        return this.formatPingFailure(pingResult, 'OpenAI 兼容服务 API Key 无效或无权访问');
     }
 
     /**
@@ -211,9 +219,9 @@ export class OpenAIProvider extends BaseGenerationProvider {
                     },
                     transport
                 );
-                const data = (await response.json()) as
-                    | { data?: Array<{ id?: string }> }
-                    | Array<{ id?: string }>;
+                const data = await parseJsonResponseSafely<
+                    { data?: Array<{ id?: string }> } | Array<{ id?: string }>
+                >(response, 'OpenAI 兼容服务');
                 // 支持 { data: [...] } 与扁平数组两种响应格式
                 const rawModels = Array.isArray(data) ? data : data.data ?? [];
                 return filterOpenAIImageModels(rawModels);
@@ -238,6 +246,15 @@ export class OpenAIProvider extends BaseGenerationProvider {
     ): Promise<GenerationResult> {
         if (signal?.aborted) {
             throw new DOMException('Aborted', 'AbortError');
+        }
+
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 OpenAI 兼容服务地址',
+            label: 'OpenAI 兼容服务',
+            example: 'https://api.openai.com/v1',
+        });
+        if (!urlCheck.ok) {
+            throw new Error(urlCheck.message);
         }
 
         const startTime = Date.now();
@@ -381,10 +398,16 @@ export class OpenAIProvider extends BaseGenerationProvider {
             throw err;
         }
 
-        const responseData = (await response.json()) as {
+        const responseData = await parseJsonResponseSafely<{
             data?: Array<{ b64_json?: string; url?: string }>;
             images?: Array<{ b64_json?: string; url?: string } | string>;
-        };
+            error?: unknown;
+        }>(response, 'OpenAI 兼容服务');
+
+        const earlyGatewayErr = resolveCloudPayloadErrorMessage(responseData, true);
+        if (earlyGatewayErr) {
+            throw new Error(`OpenAI 兼容服务生图失败: ${earlyGatewayErr}`);
+        }
 
         const rawFirst = responseData.data?.[0] ?? responseData.images?.[0];
         const firstImage =
@@ -394,6 +417,10 @@ export class OpenAIProvider extends BaseGenerationProvider {
                     : { b64_json: rawFirst }
                 : rawFirst;
         if (!firstImage) {
+            const payloadErr = resolveCloudPayloadErrorMessage(responseData, false);
+            if (payloadErr) {
+                throw new Error(`OpenAI 兼容服务生图失败: ${payloadErr}`);
+            }
             throw new Error('OpenAI 兼容服务返回结果中未包含图像数据');
         }
 

@@ -14,9 +14,9 @@ import type { StorageSummaryData } from '../composite/storage-bar';
 import { StorageMaintenanceService, GALLERY_QUERY_LIMIT } from './storage-maintenance';
 import { imageStorage } from '../../store/image-storage';
 import { settingsStore } from '../../store/settings-store';
+import { ScopedUrlPool } from '../../store/url-pool';
 import { eventBus } from '../../util/event-bus';
 import {
-    createBlobObjectUrl,
     downloadJsonFile,
     revokeBlobObjectUrl,
 } from '../../util/browser-io';
@@ -82,11 +82,22 @@ export interface GalleryLightboxItem {
 }
 
 /**
- * 图库状态向 UI 视图请求弹窗能力的回调端口（避免 State 层反向耦合 DOM 弹窗单例）。
+ * 图库状态向 UI 视图请求弹窗与媒体解析能力的回调端口（避免 State 层反向耦合 DOM 弹窗单例）。
  */
 export interface GalleryModalPorts {
     readonly openImageActionPanel?: (context: GalleryImageActionContext) => void;
     readonly openLightbox?: (items: GalleryLightboxItem[], startIndex: number) => void;
+    readonly resolveDisplayUrl?: (
+        scope: ScopedUrlPool,
+        imageId: string,
+        isStillValid: () => boolean
+    ) => Promise<string | undefined>;
+    readonly recoverBrokenUrl?: (
+        scope: ScopedUrlPool,
+        imageId: string,
+        brokenUrl: string | undefined,
+        isStillValid: () => boolean
+    ) => Promise<string | undefined>;
 }
 
 export class GalleryState implements Disposable {
@@ -126,17 +137,18 @@ export class GalleryState implements Disposable {
     /** 当前页切片记录列表 */
     public readonly pageRecords: ReadonlySignal<StoredImageRecord[]>;
 
-    private readonly allocatedBlobUrls = new Set<string>();
+    private readonly pageUrlPool = new ScopedUrlPool();
     private readonly lightboxHeldUrls = new Set<string>();
     private readonly autoRecoveryAttemptedIds = new Set<string>();
     private readonly dismissedTaskIds = new Set<string>();
     private readonly gallerySubmitSpecs = new Map<string, SubmitTaskOptions>();
-    private readonly temporaryPreviewUrls = new Map<string, string>();
+    private readonly temporaryPreviewUrls = new ScopedUrlPool();
     private readonly disposers: (() => void)[] = [];
     private taskTickTimer: ReturnType<typeof setInterval> | null = null;
     private renderSeq = 0;
     private refreshSeq = 0;
     private regenOpenSeq = 0;
+    private lightboxOpenSeq = 0;
     private isActive = false;
     private isDisposed = false;
 
@@ -259,7 +271,7 @@ export class GalleryState implements Disposable {
             return this.filteredRecords.value.slice(startIndex, startIndex + this.pageSize);
         });
 
-        // 监听全局收藏状态变更并实时同步视图模型列表
+        // 监听全局收藏状态变更并实时同步视图模型列表（同时在筛选态下校准页码与当前页资源）
         const unsubFav = eventBus.on('image:favorite-changed', ({ imageId, favorited }) => {
             if (this.isDisposed) return;
             const hasItem = this.allRecords.value.some((r) => r.imageId === imageId);
@@ -267,6 +279,10 @@ export class GalleryState implements Disposable {
             this.allRecords.value = this.allRecords.value.map((r) =>
                 r.imageId === imageId ? { ...r, favorited } : r
             );
+            this.clampCurrentPage();
+            if (this.favoriteFilter.value !== 'all' && this.isActive) {
+                void this.resolveCurrentPageUrls();
+            }
             void StorageMaintenanceService.computeStorageSummary(this.allRecords.value).then((summary) => {
                 if (this.isDisposed) return;
                 this.storageSummary.value = summary;
@@ -276,7 +292,10 @@ export class GalleryState implements Disposable {
         // 监听全局图片删除、任务状态变更与生成完成事件（后台持久化后同步刷新图库状态）
         const unsubDeleted = eventBus.on('image:deleted', ({ imageId }) => {
             if (this.isDisposed) return;
-            this.removeRecordFromMemory(imageId);
+            const hadRecord = this.removeRecordFromMemory(imageId);
+            if (hadRecord && this.isActive) {
+                void this.resolveCurrentPageUrls();
+            }
         });
         const unsubTaskStatus = eventBus.on('task:status', (payload) => {
             if (this.isDisposed || !payload?.task || payload.task.destination !== 'gallery') {
@@ -314,11 +333,61 @@ export class GalleryState implements Disposable {
     }
 
     /**
-     * 页签切出时停用活跃监听，避免后台任务就绪时触发无谓查询。
+     * 页签切出时停用活跃监听并释放重绘临时预览池，避免后台任务触发无谓查询或驻留冗余 URL。
      */
     public deactivate(): void {
         this.isActive = false;
         this.stopTaskTickTimer();
+        this.temporaryPreviewUrls.dispose();
+    }
+
+    private clampCurrentPage(): void {
+        if (this.currentPage.value > this.totalPages.value) {
+            this.currentPage.value = this.totalPages.value;
+        }
+    }
+
+    private async acquireIntoScope(
+        scope: ScopedUrlPool,
+        imageId: string,
+        isStillValid: () => boolean
+    ): Promise<string | undefined> {
+        if (this.modalPorts.resolveDisplayUrl) {
+            return this.modalPorts.resolveDisplayUrl(scope, imageId, isStillValid);
+        }
+        const existing = scope.get(imageId);
+        if (existing) {
+            return existing;
+        }
+        const blob = await imageStorage.getImageBlob(imageId);
+        if (!isStillValid() || !blob || blob.size === 0) {
+            return undefined;
+        }
+        return scope.get(imageId) ?? scope.acquire(imageId, blob);
+    }
+
+    private async recoverIntoScope(
+        scope: ScopedUrlPool,
+        imageId: string,
+        brokenUrl: string | undefined,
+        isStillValid: () => boolean
+    ): Promise<string | undefined> {
+        if (this.modalPorts.recoverBrokenUrl) {
+            return this.modalPorts.recoverBrokenUrl(scope, imageId, brokenUrl, isStillValid);
+        }
+        const existing = scope.get(imageId);
+        if (existing && existing !== brokenUrl) {
+            return existing;
+        }
+        const blob = await imageStorage.getImageBlob(imageId);
+        if (!isStillValid() || !blob || blob.size === 0) {
+            return undefined;
+        }
+        const latest = scope.get(imageId);
+        if (latest && latest !== brokenUrl) {
+            return latest;
+        }
+        return scope.acquire(imageId, blob);
     }
 
     private stopTaskTickTimer(): void {
@@ -375,15 +444,11 @@ export class GalleryState implements Disposable {
             this.temporaryPreviewUrls.get(record.imageId);
         if (!displayUrl) {
             try {
-                const blob = await imageStorage.getImageBlob(record.imageId);
-                if (this.isDisposed || seq !== this.regenOpenSeq) return;
-                if (blob && blob.size > 0) {
-                    const nextTempUrl = createBlobObjectUrl(blob);
-                    if (nextTempUrl) {
-                        displayUrl = nextTempUrl;
-                        this.temporaryPreviewUrls.set(record.imageId, displayUrl);
-                    }
-                }
+                displayUrl = await this.acquireIntoScope(
+                    this.temporaryPreviewUrls,
+                    record.imageId,
+                    () => !this.isDisposed && seq === this.regenOpenSeq
+                );
             } catch (err) {
                 logger.debug(`[GalleryState] 生成重绘临时预览失败 (${record.imageId}):`, err);
             }
@@ -568,10 +633,11 @@ export class GalleryState implements Disposable {
         }
     }
 
-    private removeRecordFromMemory(imageId: string): void {
+    private removeRecordFromMemory(imageId: string): boolean {
         const hadRecord = this.allRecords.value.some((r) => r.imageId === imageId);
         if (hadRecord) {
             this.allRecords.value = this.allRecords.value.filter((r) => r.imageId !== imageId);
+            this.clampCurrentPage();
         }
 
         if (this.selectedIds.value.has(imageId)) {
@@ -580,19 +646,18 @@ export class GalleryState implements Disposable {
             this.selectedIds.value = nextSel;
         }
 
-        const tempUrl = this.temporaryPreviewUrls.get(imageId);
-        if (tempUrl) {
-            this.revokeUrlForce(tempUrl);
-            this.temporaryPreviewUrls.delete(imageId);
-        }
+        this.temporaryPreviewUrls.release(imageId);
 
         const currentMap = this.pageUrlMap.value;
         const oldUrl = currentMap.get(imageId);
+        const releasedFromPool = this.pageUrlPool.release(imageId);
+        if (oldUrl && !releasedFromPool) {
+            this.releaseUnpooledUrl(oldUrl);
+        } else if (oldUrl) {
+            this.lightboxHeldUrls.delete(oldUrl);
+        }
         if (oldUrl || currentMap.has(imageId)) {
             const nextUrlMap = new Map(currentMap);
-            if (oldUrl) {
-                this.revokeUrlForce(oldUrl);
-            }
             nextUrlMap.delete(imageId);
             this.pageUrlMap.value = nextUrlMap;
         }
@@ -605,6 +670,7 @@ export class GalleryState implements Disposable {
                 }
             );
         }
+        return hadRecord;
     }
 
     /**
@@ -640,37 +706,31 @@ export class GalleryState implements Disposable {
     }
 
     /**
-     * 为当前页记录异步解析本地 Blob URL（独立于楼层会话 urlPool，防止切会话时误释放图库资源）。
+     * 为当前页记录异步解析本地 Blob URL（托管于图库独立作用域 URL 池）。
      */
     public async resolveCurrentPageUrls(): Promise<void> {
         if (this.isDisposed) return;
         const seq = ++this.renderSeq;
         const items = this.pageRecords.value;
         const nextMap = new Map<string, string>();
-        const newUrls: string[] = [];
+        const isCurrentRender = () => !this.isDisposed && seq === this.renderSeq;
 
         for (const record of items) {
             let displayUrl: string | undefined = record.remotePath || undefined;
 
             if (!displayUrl) {
                 try {
-                    const blob = await imageStorage.getImageBlob(record.imageId);
-                    if (blob && blob.size > 0) {
-                        const created = createBlobObjectUrl(blob);
-                        if (created) {
-                            displayUrl = created;
-                            newUrls.push(created);
-                        }
-                    }
+                    displayUrl = await this.acquireIntoScope(
+                        this.pageUrlPool,
+                        record.imageId,
+                        isCurrentRender
+                    );
                 } catch (err) {
                     logger.debug(`[GalleryState] 读取图库图像预览失败 (${record.imageId}):`, err);
                 }
             }
 
-            if (this.isDisposed || seq !== this.renderSeq) {
-                for (const u of newUrls) {
-                    revokeBlobObjectUrl(u);
-                }
+            if (!isCurrentRender()) {
                 return;
             }
 
@@ -679,10 +739,9 @@ export class GalleryState implements Disposable {
             }
         }
 
-        this.revokeAllocatedUrls();
-        for (const u of newUrls) {
-            this.allocatedBlobUrls.add(u);
-        }
+        this.pageUrlPool.releaseMatching(
+            (key, url) => nextMap.get(key) !== url && !this.lightboxHeldUrls.has(url)
+        );
         this.pageUrlMap.value = nextMap;
     }
 
@@ -730,29 +789,32 @@ export class GalleryState implements Disposable {
         }
 
         try {
-            const blob = await imageStorage.getImageBlob(imageId);
+            const prevUrl = this.pageUrlMap.value.get(imageId);
+            if (prevUrl) {
+                this.lightboxHeldUrls.delete(prevUrl);
+            }
+            const freshUrl = await this.recoverIntoScope(
+                this.pageUrlPool,
+                imageId,
+                prevUrl,
+                () => !this.isDisposed
+            );
             if (this.isDisposed) {
                 return false;
             }
-            if (!blob || blob.size === 0) {
+            if (!freshUrl) {
                 markFailed();
                 if (!silent) {
                     Toast.warning('本地存储中未找到有效图像数据');
                 }
                 return false;
             }
-
-            const prevUrl = this.pageUrlMap.value.get(imageId);
-            if (prevUrl) {
-                this.revokeUrlForce(prevUrl);
+            if (prevUrl && prevUrl !== freshUrl) {
+                // 若 prevUrl 非作用域池签发，补充回收外部注入的旧引用
+                if (!this.pageUrlPool.hasUrl(prevUrl)) {
+                    revokeBlobObjectUrl(prevUrl);
+                }
             }
-
-            const freshUrl = createBlobObjectUrl(blob);
-            if (!freshUrl) {
-                markFailed();
-                return false;
-            }
-            this.allocatedBlobUrls.add(freshUrl);
             clearFailed();
             const nextMap = new Map(this.pageUrlMap.value);
             nextMap.set(imageId, freshUrl);
@@ -846,31 +908,20 @@ export class GalleryState implements Disposable {
     }
 
     /**
-     * 切换单张图片标星收藏状态。
+     * 切换单张图片标星收藏状态，返回持久化的更新结果是否成功。
      *
      * @param imageId 目标图片唯一标识符
-     * @param fav 目标标星状态
      */
-    public async toggleFavorite(imageId: string, _fav?: boolean): Promise<void> {
-        if (this.isDisposed) return;
-        let changed = false;
-        const off = eventBus.on('image:favorite-changed', (payload) => {
-            if (payload.imageId === imageId) {
-                changed = true;
-            }
-        });
-        let nextFav = false;
-        try {
-            nextFav = await imageStorage.toggleFavorite(imageId);
-        } finally {
-            off();
-        }
-        if (this.isDisposed) return;
-        if (!changed) {
+    public async toggleFavorite(imageId: string, _fav?: boolean): Promise<boolean> {
+        if (this.isDisposed) return false;
+        const result = await imageStorage.toggleFavorite(imageId);
+        if (this.isDisposed) return result.ok;
+        if (!result.ok) {
             Toast.error('操作失败：本地图像记录不存在');
-            return;
+            return false;
         }
-        Toast.success(nextFav ? '已加入收藏' : '已取消收藏');
+        Toast.success(result.favorited ? '已加入收藏' : '已取消收藏');
+        return true;
     }
 
     /**
@@ -980,14 +1031,13 @@ export class GalleryState implements Disposable {
             await imageStorage.deleteImage(rec.imageId);
             if (this.isDisposed) return;
             nextSel.delete(rec.imageId);
-            const tempUrl = this.temporaryPreviewUrls.get(rec.imageId);
-            if (tempUrl) {
-                this.revokeUrlForce(tempUrl);
-                this.temporaryPreviewUrls.delete(rec.imageId);
-            }
+            this.temporaryPreviewUrls.release(rec.imageId);
             const oldUrl = nextUrlMap.get(rec.imageId);
-            if (oldUrl) {
-                this.revokeUrlForce(oldUrl);
+            const releasedFromPool = this.pageUrlPool.release(rec.imageId);
+            if (oldUrl && !releasedFromPool) {
+                this.releaseUnpooledUrl(oldUrl);
+            } else if (oldUrl) {
+                this.lightboxHeldUrls.delete(oldUrl);
             }
             nextUrlMap.delete(rec.imageId);
         }
@@ -1002,14 +1052,19 @@ export class GalleryState implements Disposable {
      * 打开全屏大图预览灯箱。
      */
     public async openLightboxForRecord(focusedImageId: string): Promise<void> {
+        const seq = ++this.lightboxOpenSeq;
         const lightboxItems: GalleryLightboxItem[] = [];
         let startIndex = 0;
         const filtered = this.filteredRecords.value;
+        const activePageUrls = new Set(this.pageUrlMap.value.values());
 
-        // 释放上一轮仅由灯箱持有的过期 Blob URL，再为本轮灯箱会话锁定当前展示 URL
+        // 释放上一轮仅由灯箱锁定、当前页已不展示的旧 Blob URL
         for (const heldUrl of this.lightboxHeldUrls) {
-            if (!this.allocatedBlobUrls.has(heldUrl)) {
-                revokeBlobObjectUrl(heldUrl);
+            if (!activePageUrls.has(heldUrl)) {
+                const released = this.pageUrlPool.releaseMatching((_, url) => url === heldUrl);
+                if (released === 0) {
+                    revokeBlobObjectUrl(heldUrl);
+                }
             }
         }
         this.lightboxHeldUrls.clear();
@@ -1018,17 +1073,17 @@ export class GalleryState implements Disposable {
             const r = filtered[i];
             let url = this.getDisplayUrl(r);
             if (!url && r.imageId === focusedImageId) {
-                const blob = await imageStorage.getImageBlob(r.imageId);
-                if (this.isDisposed) return;
-                if (blob && blob.size > 0) {
-                    const created = createBlobObjectUrl(blob);
-                    if (created) {
-                        url = created;
-                        this.allocatedBlobUrls.add(created);
-                        const nextMap = new Map(this.pageUrlMap.value);
-                        nextMap.set(r.imageId, created);
-                        this.pageUrlMap.value = nextMap;
-                    }
+                const resolved = await this.acquireIntoScope(
+                    this.pageUrlPool,
+                    r.imageId,
+                    () => !this.isDisposed && seq === this.lightboxOpenSeq
+                );
+                if (this.isDisposed || seq !== this.lightboxOpenSeq) return;
+                if (resolved) {
+                    url = resolved;
+                    const nextMap = new Map(this.pageUrlMap.value);
+                    nextMap.set(r.imageId, resolved);
+                    this.pageUrlMap.value = nextMap;
                 }
             }
 
@@ -1045,18 +1100,6 @@ export class GalleryState implements Disposable {
                     onEdit: () => {
                         void this.openRegenerateForRecord(r, resolvedRecordUrl);
                     },
-                    onFavoriteChange: (newFav) => {
-                        if (this.isDisposed) return;
-                        this.allRecords.value = this.allRecords.value.map((rec) =>
-                            rec.imageId === r.imageId ? { ...rec, favorited: newFav } : rec
-                        );
-                        void StorageMaintenanceService.computeStorageSummary(this.allRecords.value).then(
-                            (summary) => {
-                                if (this.isDisposed) return;
-                                this.storageSummary.value = summary;
-                            }
-                        );
-                    },
                 });
                 if (r.imageId === focusedImageId) {
                     startIndex = lightboxItems.length - 1;
@@ -1064,7 +1107,7 @@ export class GalleryState implements Disposable {
             }
         }
 
-        if (this.isDisposed) return;
+        if (this.isDisposed || seq !== this.lightboxOpenSeq) return;
 
         if (lightboxItems.length > 0) {
             const openLightbox = this.modalPorts.openLightbox;
@@ -1077,20 +1120,9 @@ export class GalleryState implements Disposable {
         }
     }
 
-    private revokeUrlForce(url: string): void {
-        this.allocatedBlobUrls.delete(url);
+    private releaseUnpooledUrl(url: string): void {
         this.lightboxHeldUrls.delete(url);
         revokeBlobObjectUrl(url);
-    }
-
-    private revokeAllocatedUrls(): void {
-        for (const url of Array.from(this.allocatedBlobUrls)) {
-            this.allocatedBlobUrls.delete(url);
-            if (this.lightboxHeldUrls.has(url)) {
-                continue;
-            }
-            revokeBlobObjectUrl(url);
-        }
     }
 
     public dispose(): void {
@@ -1100,16 +1132,16 @@ export class GalleryState implements Disposable {
         this.renderSeq += 1;
         this.refreshSeq += 1;
         this.regenOpenSeq += 1;
-        for (const url of this.temporaryPreviewUrls.values()) {
-            revokeBlobObjectUrl(url);
-        }
-        this.temporaryPreviewUrls.clear();
+        this.lightboxOpenSeq += 1;
+        this.temporaryPreviewUrls.dispose();
         this.gallerySubmitSpecs.clear();
-        for (const url of this.lightboxHeldUrls) {
-            revokeBlobObjectUrl(url);
+        for (const heldUrl of this.lightboxHeldUrls) {
+            if (!this.pageUrlPool.hasUrl(heldUrl)) {
+                revokeBlobObjectUrl(heldUrl);
+            }
         }
         this.lightboxHeldUrls.clear();
-        this.revokeAllocatedUrls();
+        this.pageUrlPool.dispose();
         this.pageUrlMap.value = new Map();
         for (const disposer of this.disposers) {
             try {

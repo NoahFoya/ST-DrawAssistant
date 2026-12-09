@@ -10,11 +10,10 @@
 
 import type { VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { imageStorage } from '../../store/image-storage';
-import { downloadImageAsset } from '../../util/browser-io';
-import { renderIcon } from '../components/icons';
+import { Icon } from '../components/icon';
 import { copyResolvedImageWithToast } from '../feedback/image-clipboard';
 import { Toast } from '../feedback/toast';
+import { mediaAssetResolver } from '../media/media-asset-resolver';
 
 /** 媒体条目生命周期状态 */
 export type MediaCardStatus = 'generating' | 'ready' | 'failed';
@@ -51,8 +50,11 @@ export interface MediaCardProps {
     onInfo?: (item: MediaCardItemData) => void;
     /** 点击卡片编辑并重新生成回调 */
     onRegenerate?: (item: MediaCardItemData) => void;
-    /** 切换标星收藏回调 */
-    onToggleFavorite?: (favorite: boolean, item: MediaCardItemData) => void;
+    /** 切换标星收藏回调；若异步返回 false 将自动回滚乐观标星态 */
+    onToggleFavorite?: (
+        favorite: boolean,
+        item: MediaCardItemData
+    ) => Promise<boolean | void> | boolean | void;
     /** 生成中卡片点击取消回调 */
     onCancel?: (item: MediaCardItemData) => void;
     /** 失败卡片点击重试回调 */
@@ -159,65 +161,78 @@ export function MediaCard(props: MediaCardProps): VNode {
                         type="button"
                         className={`da-media-card__action-btn da-media-card__action-btn--fav${effectiveFav ? ' is-active' : ''}`}
                         title={effectiveFav ? '取消收藏' : '加入收藏'}
-                        dangerouslySetInnerHTML={{
-                            __html: renderIcon(effectiveFav ? 'starFilled' : 'star', 14),
-                        }}
                         onClick={(e) => {
                             e.stopPropagation();
+                            const prevOverride = favOverride;
                             const nextFav = !effectiveFav;
                             setFavOverride(nextFav);
-                            props.onToggleFavorite?.(nextFav, {
-                                ...effectiveItem,
-                                isFavorite: nextFav,
-                            });
+                            void Promise.resolve(
+                                props.onToggleFavorite?.(nextFav, {
+                                    ...effectiveItem,
+                                    isFavorite: nextFav,
+                                })
+                            )
+                                .then((ok) => {
+                                    if (mountedRef.current && ok === false) {
+                                        setFavOverride(prevOverride);
+                                    }
+                                })
+                                .catch(() => {
+                                    if (mountedRef.current) {
+                                        setFavOverride(prevOverride);
+                                    }
+                                });
                         }}
-                    />
+                    >
+                        <Icon name={effectiveFav ? 'starFilled' : 'star'} size={14} />
+                    </button>
                     {props.onInfo && (
                         <button
                             type="button"
                             className="da-media-card__action-btn da-media-card__action-btn--info"
                             title="查看生成元信息"
-                            dangerouslySetInnerHTML={{ __html: renderIcon('info', 14) }}
                             onClick={(e) => {
                                 e.stopPropagation();
                                 props.onInfo?.(effectiveItem);
                             }}
-                        />
+                        >
+                            <Icon name="info" size={14} />
+                        </button>
                     )}
                     {props.onRegenerate && (
                         <button
                             type="button"
                             className="da-media-card__action-btn da-media-card__action-btn--regen"
                             title="编辑并重新生成"
-                            dangerouslySetInnerHTML={{ __html: renderIcon('refresh', 14) }}
                             onClick={(e) => {
                                 e.stopPropagation();
                                 props.onRegenerate?.(effectiveItem);
                             }}
-                        />
+                        >
+                            <Icon name="refresh" size={14} />
+                        </button>
                     )}
                     <button
                         type="button"
                         className="da-media-card__action-btn da-media-card__action-btn--copy"
                         title="复制图片"
-                        dangerouslySetInnerHTML={{ __html: renderIcon('copy', 14) }}
                         onClick={(e) => {
                             e.stopPropagation();
                             void copyResolvedImageWithToast(() =>
-                                imageStorage.resolveImageBlob(effectiveItem.id, effectiveItem.url)
+                                mediaAssetResolver.resolveBlob(effectiveItem.id, effectiveItem.url)
                             );
                         }}
-                    />
+                    >
+                        <Icon name="copy" size={14} />
+                    </button>
                     <button
                         type="button"
                         className="da-media-card__action-btn da-media-card__action-btn--download"
                         title="下载图片"
-                        dangerouslySetInnerHTML={{ __html: renderIcon('download', 14) }}
                         onClick={async (e) => {
                             e.stopPropagation();
-                            const ok = await downloadImageAsset({
-                                resolveBlob: () =>
-                                    imageStorage.resolveImageBlob(effectiveItem.id, effectiveItem.url),
+                            const ok = await mediaAssetResolver.downloadAsset({
+                                imageId: effectiveItem.id,
                                 url: props.item.url,
                                 fileNameBase: `st_draw_${props.item.id.slice(0, 8)}_${Date.now()}`,
                             });
@@ -225,7 +240,9 @@ export function MediaCard(props: MediaCardProps): VNode {
                                 Toast.error('下载失败，未找到可用图像资源');
                             }
                         }}
-                    />
+                    >
+                        <Icon name="download" size={14} />
+                    </button>
                 </div>
             )}
 
@@ -265,7 +282,9 @@ export function MediaCard(props: MediaCardProps): VNode {
 
             {effectiveStatus === 'failed' && (
                 <div className="da-media-card__state-box">
-                    <div dangerouslySetInnerHTML={{ __html: renderIcon('warning', 22) }} />
+                    <div>
+                        <Icon name="warning" size={22} />
+                    </div>
                     <div className="da-media-card__state-text">
                         {effectiveItem.errorMessage || '生图失败'}
                     </div>

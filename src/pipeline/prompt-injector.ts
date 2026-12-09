@@ -57,13 +57,6 @@ import { getHostActiveChatId, getHostContext } from '../host';
 import { logger } from '../util/logger';
 import { isPlainObject } from '../util/object-safety';
 
-export {
-    DEFAULT_FORMAT_TEMPLATES,
-    matchKeywordToken,
-    renderArchiveRowTemplate,
-    renderMacroRowTemplate,
-};
-
 /** 宿主扩展提示词注入键名前缀 */
 const PROMPT_EXTENSION_KEY_PREFIX = 'st_da_inj_';
 

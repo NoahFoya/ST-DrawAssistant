@@ -10,14 +10,12 @@
 
 import type { VNode } from 'preact';
 import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
-import type { Disposable } from '../types';
 import {
     ButtonControl,
     ModalShell,
-    mountModalPortal,
+    createSingletonModal,
     type ModalShellController,
 } from '../framework';
-import { overlayStack } from '../framework/overlay-stack';
 import {
     LoraManagerView,
     validateLoraKeywordRules,
@@ -55,8 +53,6 @@ export interface LoraModalOptions {
     /** 关闭或取消回调 */
     readonly onClose?: () => void;
 }
-
-let activeLoraModalInstance: Disposable | null = null;
 
 function LoraModalView(props: {
     options: LoraModalOptions;
@@ -191,46 +187,15 @@ function LoraModalView(props: {
  * @param options 配置选项
  * @returns 资源释放句柄
  */
-export function openLoraModal(options: LoraModalOptions): Disposable {
-    if (typeof document === 'undefined') {
-        return { dispose: () => {} };
-    }
-
-    if (activeLoraModalInstance) {
-        activeLoraModalInstance.dispose();
-        activeLoraModalInstance = null;
-    }
-
-    let isDisposed = false;
-    let portalDispose = () => {};
-
-    const dispose = (triggerOnClose = true) => {
-        if (isDisposed) return;
-        isDisposed = true;
+export const openLoraModal = createSingletonModal<LoraModalOptions>({
+    onDispose: () => {
         ConfirmDialog.dispose();
-        portalDispose();
-        overlayStack.remove('lora-modal');
-        if (activeLoraModalInstance === instance) {
-            activeLoraModalInstance = null;
-        }
-        if (triggerOnClose) {
-            options.onClose?.();
-        }
-    };
-
-    const portal = mountModalPortal((handle) => {
-        portalDispose = handle.dispose;
-        return (
-            <LoraModalView
-                options={options}
-                onCancelClose={() => dispose(true)}
-                onForceDispose={() => dispose(false)}
-            />
-        );
-    });
-    portalDispose = portal.dispose;
-
-    const instance: Disposable = { dispose: () => dispose(true) };
-    activeLoraModalInstance = instance;
-    return instance;
-}
+    },
+    render: (options, controls) => (
+        <LoraModalView
+            options={options}
+            onCancelClose={() => controls.close(true)}
+            onForceDispose={() => controls.close(false)}
+        />
+    ),
+});

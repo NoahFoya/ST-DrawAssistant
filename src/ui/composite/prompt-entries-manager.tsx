@@ -20,7 +20,7 @@ import type {
 import { bindDelegatedTagAutocomplete } from './tag-autocomplete';
 import { collectKeywordRegexErrors } from '../../domain';
 import { createScopedId } from '../../util/format';
-import { ICONS } from '../components/icons';
+import { Icon } from '../components/icon';
 import {
     ButtonControl,
     SelectControl,
@@ -331,7 +331,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                         <ButtonControl
                             variant="primary"
                             size="md"
-                            icon={ICONS.plus}
+                            icon="plus"
                             label={ENTRIES_UI.toolbar.addLabel}
                             tooltip={ENTRIES_UI.toolbar.addTooltip}
                             className="da-wi-btn--add"
@@ -340,7 +340,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                         <ButtonControl
                             variant="secondary"
                             size="md"
-                            icon={ICONS.chevronsUpDown}
+                            icon="chevronsUpDown"
                             tooltip={ENTRIES_UI.toolbar.expandAllTooltip}
                             ariaLabel={ENTRIES_UI.toolbar.expandAllTooltip}
                             className="da-btn--icon da-wi-btn--icon"
@@ -349,7 +349,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                         <ButtonControl
                             variant="secondary"
                             size="md"
-                            icon={ICONS.toggleRight}
+                            icon="toggleRight"
                             tooltip={ENTRIES_UI.toolbar.toggleAllTooltip}
                             ariaLabel={ENTRIES_UI.toolbar.toggleAllTooltip}
                             className="da-btn--icon da-wi-btn--icon"
@@ -360,7 +360,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                     <div className="da-wi-toolbar__right">
                         <TextInputControl
                             value={searchQuery}
-                            prefixIcon={ICONS.search}
+                            prefixIcon="search"
                             clearable
                             placeholder={ENTRIES_UI.toolbar.searchPlaceholder}
                             className="da-wi-search-wrapper"
@@ -448,7 +448,9 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                             }
                                             onClick={() => toggleExpand(entry.id)}
                                         >
-                                            <span dangerouslySetInnerHTML={{ __html: ICONS.chevronDown }} />
+                                            <span>
+                                                <Icon name="chevronDown" size={14} />
+                                            </span>
                                         </button>
 
                                         {/* 启停状态胶囊 */}
@@ -604,7 +606,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                             <ButtonControl
                                                 variant="ghost"
                                                 size="sm"
-                                                icon={ICONS.copy}
+                                                icon="copy"
                                                 tooltip={ENTRIES_UI.row.duplicateTooltip}
                                                 ariaLabel={ENTRIES_UI.row.duplicateTooltip}
                                                 className="da-btn--icon"
@@ -613,7 +615,7 @@ export function PromptEntriesManager(props: PromptEntriesManagerProps): VNode {
                                             <ButtonControl
                                                 variant="ghost"
                                                 size="sm"
-                                                icon={ICONS.trash}
+                                                icon="trash"
                                                 tooltip={ENTRIES_UI.row.deleteTooltip}
                                                 ariaLabel={ENTRIES_UI.row.deleteTooltip}
                                                 className="da-btn--icon da-btn--danger"

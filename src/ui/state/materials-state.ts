@@ -501,6 +501,18 @@ export class MaterialsState implements Disposable {
         this.formatController.discardDraft();
     }
 
+    public navigateToSubTab(sub: string): void {
+        if (
+            sub === 'characters' ||
+            sub === 'outfits' ||
+            sub === 'activation' ||
+            sub === 'extraction' ||
+            sub === 'format'
+        ) {
+            this.subTab.value = sub;
+        }
+    }
+
     public dispose(): void {
         if (this.disposed) return;
         this.discardUnsavedChanges();

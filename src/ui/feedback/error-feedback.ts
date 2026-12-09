@@ -21,6 +21,10 @@ export interface ConnectionErrorLogContext {
     readonly scope: string;
     /** 生图服务类型 */
     readonly providerType?: ProviderType;
+    /** 自定义渠道显示标签（如 AI 助手子通道） */
+    readonly serviceLabel?: string;
+    /** 生效的连接通道（未传时读取全局 transport 设置） */
+    readonly transport?: TransportMode;
     /** 请求目标地址 */
     readonly url?: string;
     /** 结构化错误描述 */
@@ -36,6 +40,10 @@ export interface ConnectionDiagnosticsOptions {
     readonly message: string;
     /** 所属生图服务类型 */
     readonly providerType?: ProviderType;
+    /** 自定义服务或通道显示名称 */
+    readonly serviceLabel?: string;
+    /** 生效的连接通道（未传时读取全局 transport 设置） */
+    readonly transport?: TransportMode;
     /** 可选的「重新检测」触发回调；传入时渲染双按钮确认弹窗 */
     readonly onRetry?: () => void;
 }
@@ -68,9 +76,12 @@ export function reportRuntimeError(
  */
 export function logConnectionFailure(ctx: ConnectionErrorLogContext): void {
     const provider =
-        ctx.providerType ?? (settingsStore.get('activeProvider') as ProviderType | undefined) ?? 'unknown';
+        ctx.serviceLabel ??
+        ctx.providerType ??
+        (settingsStore.get('activeProvider') as ProviderType | undefined) ??
+        'unknown';
     const targetUrl = ctx.url || '(未填写/使用默认地址)';
-    const transport = (settingsStore.get('transport') || 'direct') as TransportMode;
+    const transport = ctx.transport ?? ((settingsStore.get('transport') || 'direct') as TransportMode);
     const summary = `[${ctx.scope}][${provider}] (${transport}) [${targetUrl}] 连接失败: ${ctx.message}`;
     if (ctx.rawError !== undefined) {
         logger.error(summary, ctx.rawError);
@@ -85,10 +96,15 @@ export function logConnectionFailure(ctx: ConnectionErrorLogContext): void {
 export async function showConnectionDiagnosticsModal(
     options: ConnectionDiagnosticsOptions
 ): Promise<boolean> {
-    const transport = (settingsStore.get('transport') || 'direct') as TransportMode;
+    const transport =
+        options.transport ?? ((settingsStore.get('transport') || 'direct') as TransportMode);
     const hostRuntime = detectHostRuntime();
     const providerType =
-        options.providerType ?? (settingsStore.get('activeProvider') as ProviderType | undefined);
+        options.providerType ??
+        (options.serviceLabel
+            ? undefined
+            : (settingsStore.get('activeProvider') as ProviderType | undefined));
+    const serviceDisplayName = options.serviceLabel || providerType || 'unknown';
     const tips = buildTransportTroubleshootingLines({
         transport,
         providerType,
@@ -98,10 +114,10 @@ export async function showConnectionDiagnosticsModal(
     const formattedMsg = [
         `【请求地址】\n${options.url || '(未填写/使用默认地址)'}`,
         `\n【当前通道】\n${transportLabel} · ${hostRuntime.hostLabel}`,
-        `\n【错误详情】\n${options.message}`,
+        `\n【详细信息】\n${options.message}`,
         `\n【排查建议】\n${tips.join('\n')}`,
     ].join('\n');
-    const copyText = `服务类型: ${providerType || 'unknown'}\n连接方式: ${transportLabel}\n宿主环境: ${hostRuntime.hostLabel}\n服务地址: ${options.url}\n错误信息: ${options.message}`;
+    const copyText = `服务类型: ${serviceDisplayName}\n连接方式: ${transportLabel}\n宿主环境: ${hostRuntime.hostLabel}\n服务地址: ${options.url}\n错误信息: ${options.message}`;
 
     if (options.onRetry) {
         const retry = await ConfirmDialog.confirm({

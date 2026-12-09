@@ -27,7 +27,8 @@ import { COMFY_DEFAULT_SAMPLERS, COMFY_DEFAULT_SCHEDULERS } from '../../domain';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { uiCatalog } from '../../config/ui-catalog';
 import { ProviderTabState } from '../state';
-import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
+import { ProviderTabLayout, createProviderTabDescriptor, type ProviderTabController } from './provider-tab-layout';
+import type { StatefulSettingsTabDescriptor } from '../types';
 
 function ComfyUITab(props: {
     vm: ProviderTabState;
@@ -144,67 +145,77 @@ function ComfyUITab(props: {
     );
 }
 
-export function createComfyUITabView() {
-    const vm = new ProviderTabState({
-        provider: 'comfyui',
-        defaultServerUrl: 'http://127.0.0.1:8188',
-        idPrefix: 'comfyui_preset_',
-        promptMessageForNew: '请输入新生图参数预设名称:',
-        defaultNewName: '新建预设',
-        defaultSamplers: [...COMFY_DEFAULT_SAMPLERS],
-        defaultSchedulers: [...COMFY_DEFAULT_SCHEDULERS],
-        defaultDraftTemplate: () => ({
-            width: 832,
-            height: 1216,
-            samplerName: 'euler_ancestral',
-            scheduler: 'normal',
-            steps: 28,
-            cfgScale: 6,
-            seed: -1,
-        }),
-        checkWorkflowBindings: true,
-        validateRequired: (cfg) => {
-            const missing: string[] = [];
-            if (!cfg.baseModel) missing.push('主模型');
-            if (!cfg.txt2imgWorkflowId) missing.push('文生图工作流');
-            if (!cfg.width || !cfg.height) missing.push('画幅尺寸 (宽/高)');
-            if (!cfg.samplerName) missing.push('采样算法');
-            if (cfg.steps === undefined || cfg.steps === null || Number.isNaN(cfg.steps)) {
-                missing.push('采样步数');
-            }
-            if (
-                cfg.cfgScale === undefined ||
-                cfg.cfgScale === null ||
-                Number.isNaN(cfg.cfgScale)
-            ) {
-                missing.push('提示词引导系数 (CFG)');
-            }
-            return missing;
-        },
-    });
-
-    const tabCopy = uiCatalog.providers.tabs.comfyui;
-
-    const workflowFields = createComfyWorkflowFields({
-        getTxt2ImgOptions: () => vm.txt2imgWorkflowOptions.value,
-        getInpaintOptions: () => vm.inpaintPresetOptions.value,
-        getPromptPresetOptions: () => vm.promptPresetOptions.value,
-        txt2imgPlaceholder: tabCopy.txt2imgPlaceholder,
-        promptPresetTooltip: tabCopy.promptPresetTooltip,
-    });
-
-    const modelFields = createComfyModelFields({
-        getModelOptions: () => vm.effectiveModelOptions.value,
-        getClipOptions: () => vm.effectiveClipOptions.value,
-        getVaeOptions: () => vm.effectiveVaeOptions.value,
-        modelPlaceholder: tabCopy.modelPlaceholder,
-    });
-
-    return createProviderTabView({
+export function createComfyUITabDescriptor(): StatefulSettingsTabDescriptor<ProviderTabController> {
+    return createProviderTabDescriptor({
         id: 'comfyui',
         title: getTabDisplayTitle('comfyui'),
-        className: 'da-tab-pane da-view-comfyui',
-        vm,
-        render: () => <ComfyUITab vm={vm} workflowFields={workflowFields} modelFields={modelFields} />,
+        className: 'da-view-comfyui',
+        setup: () => {
+            const vm = new ProviderTabState({
+                provider: 'comfyui',
+                defaultServerUrl: 'http://127.0.0.1:8188',
+                idPrefix: 'comfyui_preset_',
+                promptMessageForNew: '请输入新生图参数预设名称:',
+                defaultNewName: '新建预设',
+                defaultSamplers: [...COMFY_DEFAULT_SAMPLERS],
+                defaultSchedulers: [...COMFY_DEFAULT_SCHEDULERS],
+                defaultDraftTemplate: () => ({
+                    width: 832,
+                    height: 1216,
+                    samplerName: 'euler_ancestral',
+                    scheduler: 'normal',
+                    steps: 28,
+                    cfgScale: 6,
+                    seed: -1,
+                }),
+                checkWorkflowBindings: true,
+                validateRequired: (cfg) => {
+                    const missing: string[] = [];
+                    if (!cfg.baseModel) missing.push('主模型');
+                    if (!cfg.txt2imgWorkflowId) missing.push('文生图工作流');
+                    if (!cfg.width || !cfg.height) missing.push('画幅尺寸 (宽/高)');
+                    if (!cfg.samplerName) missing.push('采样算法');
+                    if (cfg.steps === undefined || cfg.steps === null || Number.isNaN(cfg.steps)) {
+                        missing.push('采样步数');
+                    }
+                    if (
+                        cfg.cfgScale === undefined ||
+                        cfg.cfgScale === null ||
+                        Number.isNaN(cfg.cfgScale)
+                    ) {
+                        missing.push('提示词引导系数 (CFG)');
+                    }
+                    return missing;
+                },
+            });
+
+            const tabCopy = uiCatalog.providers.tabs.comfyui;
+
+            const workflowFields = createComfyWorkflowFields({
+                getTxt2ImgOptions: () => vm.txt2imgWorkflowOptions.value,
+                getInpaintOptions: () => vm.inpaintPresetOptions.value,
+                getPromptPresetOptions: () => vm.promptPresetOptions.value,
+                txt2imgPlaceholder: tabCopy.txt2imgPlaceholder,
+                promptPresetTooltip: tabCopy.promptPresetTooltip,
+            });
+
+            const modelFields = createComfyModelFields({
+                getModelOptions: () => vm.effectiveModelOptions.value,
+                getClipOptions: () => vm.effectiveClipOptions.value,
+                getVaeOptions: () => vm.effectiveVaeOptions.value,
+                modelPlaceholder: tabCopy.modelPlaceholder,
+            });
+
+            return {
+                vm,
+                render: () => (
+                    <ComfyUITab
+                        vm={vm}
+                        workflowFields={workflowFields}
+                        modelFields={modelFields}
+                    />
+                ),
+            };
+        },
     });
 }

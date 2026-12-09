@@ -8,6 +8,7 @@
  * - 监听 `settings:updated` 同步配置快照并在销毁时中止全部在途请求。
  */
 
+import type { TransportMode } from '@types';
 import { computed, signal } from '@preact/signals';
 import {
     generatePromptEntryId,
@@ -37,6 +38,7 @@ import {
 } from '../../store';
 import { eventBus } from '../../util/event-bus';
 import { logger } from '../../util/logger';
+import { logConnectionFailure } from '../feedback/error-feedback';
 import { Toast } from '../feedback/toast';
 import type { Disposable } from '../types';
 
@@ -44,8 +46,12 @@ export type AiAssistantSubTab = 'models' | 'prompts' | 'tracking';
 
 export interface ChannelTestFeedback {
     readonly status: 'idle' | 'testing' | 'ok' | 'error';
+    readonly warning?: boolean;
     readonly latencyMs?: number;
     readonly message?: string;
+    readonly transport?: TransportMode;
+    readonly targetUrl?: string;
+    readonly serviceLabel?: string;
 }
 
 const DEFAULT_OPENAI_URL = 'https://api.openai.com/v1';
@@ -132,6 +138,12 @@ export class AiAssistantState implements Disposable {
         aiAssistantService.abortAll();
     }
 
+    public navigateToSubTab(sub: string): void {
+        if (sub === 'models' || sub === 'prompts' || sub === 'tracking') {
+            this.subTab.value = sub;
+        }
+    }
+
     public dispose(): void {
         if (this.disposed) return;
         this.disposed = true;
@@ -192,6 +204,10 @@ export class AiAssistantState implements Disposable {
     /** 执行指定能力通道的服务连通性测试 */
     public async testChannelConnection(capability: LlmCapability): Promise<void> {
         const channelLabel = capability === 'vision' ? '多模态视觉' : '纯文本';
+        const serviceLabel = `AI 助手 · ${channelLabel}`;
+        const channel = this.aiSettingsSignal.peek().channels[capability];
+        const resolvedTransport = aiAssistantService.resolveTransport(channel.transport);
+        const targetUrl = (channel.baseUrl || '').trim();
         this.setFeedback(capability, { status: 'testing' });
 
         try {
@@ -202,17 +218,38 @@ export class AiAssistantState implements Disposable {
             if (res.ok) {
                 this.setFeedback(capability, {
                     status: 'ok',
+                    warning: res.warning,
                     latencyMs: res.latencyMs,
                     message: res.message,
+                    transport: resolvedTransport,
+                    targetUrl,
+                    serviceLabel,
                 });
-                Toast.success(`${channelLabel}通道连接成功 (${res.latencyMs}ms)`);
+                if (res.warning) {
+                    Toast.warning(
+                        res.message || `${channelLabel}通道基本可达 (${res.latencyMs}ms)`
+                    );
+                } else {
+                    Toast.success(`${channelLabel}通道连接成功 (${res.latencyMs}ms)`);
+                }
             } else {
+                const errMsg = res.message || '连接失败';
+                logConnectionFailure({
+                    scope: 'AiAssistant',
+                    serviceLabel,
+                    transport: resolvedTransport,
+                    url: targetUrl,
+                    message: errMsg,
+                });
                 this.setFeedback(capability, {
                     status: 'error',
                     latencyMs: res.latencyMs,
-                    message: res.message,
+                    message: errMsg,
+                    transport: resolvedTransport,
+                    targetUrl,
+                    serviceLabel,
                 });
-                Toast.error(`${channelLabel}通道连接失败: ${res.message}`);
+                Toast.error(`${channelLabel}通道连接失败: ${errMsg}`);
             }
         } catch (err: unknown) {
             if (this.disposed) return;
@@ -221,8 +258,21 @@ export class AiAssistantState implements Disposable {
                 return;
             }
             const msg = err instanceof Error ? err.message : String(err || '连接测试失败');
-            logger.warn(`[AiAssistantState] ${capability} 测试连接异常:`, msg);
-            this.setFeedback(capability, { status: 'error', message: msg });
+            logConnectionFailure({
+                scope: 'AiAssistant',
+                serviceLabel,
+                transport: resolvedTransport,
+                url: targetUrl,
+                message: msg,
+                rawError: err,
+            });
+            this.setFeedback(capability, {
+                status: 'error',
+                message: msg,
+                transport: resolvedTransport,
+                targetUrl,
+                serviceLabel,
+            });
             Toast.error(`${channelLabel}通道连接失败: ${msg}`);
         }
     }

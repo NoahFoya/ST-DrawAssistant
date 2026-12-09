@@ -24,7 +24,9 @@ import {
 } from '../base-provider';
 import {
     buildBearerJsonHeaders,
+    checkCloudEndpointHealth,
     CloudModelListCache,
+    computeRemainingTimeoutMs,
     fetchCloudModelsWithCache,
     fetchSecondaryImageBlob,
     hashKeyFingerprint,
@@ -32,6 +34,7 @@ import {
     normalizeVersionedApiBaseUrl,
     parseCustomBodyObject,
     resolveCloudModelId,
+    resolveCloudPayloadErrorMessage,
     resolveImageMimeFromOutputFormat,
     toCloudGenerationError,
 } from '../cloud-provider-utils';
@@ -47,7 +50,8 @@ import {
     base64ToBlob,
     ensureValidImageBlob,
     HttpError,
-    imageInputToBase64,
+    parseJsonResponseSafely,
+    resolveValidatedSourceImage,
 } from '../../util/http-client';
 
 const GROK_DEFAULT_MODEL = 'grok-imagine-image';
@@ -80,7 +84,7 @@ export class GrokProvider extends BaseGenerationProvider {
     public getV1BaseUrl(): string {
         return normalizeVersionedApiBaseUrl(
             this.getServerUrl(),
-            /\/images\/(?:generations|edits)$/i,
+            /\/(?:images\/(?:generations|edits)|models)$/i,
             'v1'
         );
     }
@@ -90,27 +94,32 @@ export class GrokProvider extends BaseGenerationProvider {
     }
 
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 xAI Grok 服务地址',
+            label: 'xAI Grok',
+            example: GROK_API_BASE,
+        });
+        if (!urlCheck.ok) {
+            return { status: 'error', message: urlCheck.message };
+        }
+
         const v1Base = this.getV1BaseUrl();
         const config = this._getConfig();
         const transport = this.getTransport();
-        const probeUrl = `${v1Base}/models`;
 
-        const pingResult = await this._httpClient.ping(probeUrl, {
+        return checkCloudEndpointHealth({
+            httpClient: this._httpClient,
+            modelsUrl: `${v1Base}/models`,
+            fallbackPostUrl: `${v1Base}/images/generations`,
             transport,
             signal,
-            timeoutMs: 5000,
             headers: config?.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : undefined,
+            okMessage: (ms) => `xAI Grok 服务响应正常 (${ms}ms)`,
+            fallbackWarningMessage: (ms) =>
+                `xAI Grok 生图接口可达 (${ms}ms)（服务端未开放 /models，请手动填写模型 ID）`,
+            authMessagePrefix: 'xAI Grok API Key 无效或无权访问',
+            formatFailure: (res, prefix) => this.formatPingFailure(res, prefix),
         });
-
-        if (pingResult.ok) {
-            return {
-                status: 'ok',
-                latencyMs: pingResult.latencyMs,
-                message: `xAI Grok 服务响应正常 (${pingResult.latencyMs}ms)`,
-            };
-        }
-
-        return this.formatPingFailure(pingResult, 'xAI Grok API Key 无效或无权访问');
     }
 
     public async fetchModels(signal?: AbortSignal, forceRefresh = false): Promise<string[]> {
@@ -145,9 +154,9 @@ export class GrokProvider extends BaseGenerationProvider {
                     },
                     transport
                 );
-                const data = (await response.json()) as
-                    | { data?: Array<{ id?: string }> }
-                    | Array<{ id?: string }>;
+                const data = await parseJsonResponseSafely<
+                    { data?: Array<{ id?: string }> } | Array<{ id?: string }>
+                >(response, 'xAI Grok');
                 const rawModels = Array.isArray(data) ? data : data.data ?? [];
                 return filterGrokImageModels(rawModels);
             },
@@ -160,6 +169,15 @@ export class GrokProvider extends BaseGenerationProvider {
     ): Promise<GenerationResult> {
         if (signal?.aborted) {
             throw new DOMException('Aborted', 'AbortError');
+        }
+
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 xAI Grok 服务地址',
+            label: 'xAI Grok',
+            example: GROK_API_BASE,
+        });
+        if (!urlCheck.ok) {
+            throw new Error(urlCheck.message);
         }
 
         const startTime = Date.now();
@@ -218,17 +236,13 @@ export class GrokProvider extends BaseGenerationProvider {
         }
 
         if (request.sourceImage) {
-            const b64 = await imageInputToBase64(request.sourceImage, {
+            const validated = await resolveValidatedSourceImage(request.sourceImage, {
                 signal,
                 timeoutMs: maxTimeoutMs,
                 transport,
             });
-            const mimeType =
-                request.sourceImage instanceof Blob && request.sourceImage.type
-                    ? request.sourceImage.type
-                    : 'image/png';
             requestBody['image'] = {
-                url: `data:${mimeType};base64,${b64}`,
+                url: `data:${validated.mimeType};base64,${validated.base64}`,
                 type: 'image_url',
             };
         }
@@ -246,6 +260,9 @@ export class GrokProvider extends BaseGenerationProvider {
         const generateUrl = isEdit
             ? `${v1Base}/images/edits`
             : `${v1Base}/images/generations`;
+        const postTimeoutMs = request.sourceImage
+            ? computeRemainingTimeoutMs(startTime, maxTimeoutMs, 'xAI Grok')
+            : maxTimeoutMs;
 
         let response: Response;
         try {
@@ -255,7 +272,7 @@ export class GrokProvider extends BaseGenerationProvider {
                     method: 'POST',
                     headers: this._buildHeaders(config?.apiKey),
                     body: JSON.stringify(requestBody),
-                    timeoutMs: maxTimeoutMs,
+                    timeoutMs: postTimeoutMs,
                     signal,
                     retries: 0,
                 },
@@ -272,11 +289,29 @@ export class GrokProvider extends BaseGenerationProvider {
             throw err;
         }
 
-        const responseData = (await response.json()) as {
+        const responseData = await parseJsonResponseSafely<{
             data?: Array<{ b64_json?: string; url?: string }>;
-        };
-        const firstImage = responseData.data?.[0];
+            images?: Array<{ b64_json?: string; url?: string } | string>;
+            error?: unknown;
+        }>(response, 'xAI Grok');
+
+        const earlyGatewayErr = resolveCloudPayloadErrorMessage(responseData, true);
+        if (earlyGatewayErr) {
+            throw new Error(`xAI Grok 原生生图失败: ${earlyGatewayErr}`);
+        }
+
+        const rawFirst = responseData.data?.[0] ?? responseData.images?.[0];
+        const firstImage =
+            typeof rawFirst === 'string'
+                ? rawFirst.startsWith('http')
+                    ? { url: rawFirst }
+                    : { b64_json: rawFirst }
+                : rawFirst;
         if (!firstImage) {
+            const payloadErr = resolveCloudPayloadErrorMessage(responseData, false);
+            if (payloadErr) {
+                throw new Error(`xAI Grok 原生生图失败: ${payloadErr}`);
+            }
             throw new Error('xAI Grok 返回结果中未包含图像数据');
         }
 

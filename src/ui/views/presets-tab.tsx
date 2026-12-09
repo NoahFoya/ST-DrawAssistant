@@ -1,5 +1,5 @@
 /**
- * 独立预设管理选项卡视图 (PresetsTab / createPresetsTabView)。
+ * 独立预设管理选项卡视图 (PresetsTab / createPresetsTabDescriptor)。
  *
  * @remarks
  * 提供总览与内置预设库两个子页签的统一预设管理中心：
@@ -10,21 +10,19 @@
 import type { VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PresetCategory, ProviderType } from '@types';
-import { ICONS } from '../components/icons';
 import { StaticPresetManagerCard } from '../composite';
+import { ICONS } from '../components/icons';
 import {
     BadgeView,
     ButtonControl,
     CardView,
     CheckboxControl,
-    createPreactSettingsView,
     SegmentedControlView,
     SelectControl,
     TextInputControl,
-    type StatefulSettingsView,
 } from '../framework';
 import { openFloatingSurface } from '../layout/floating-sheet';
-import type { Disposable } from '../types';
+import type { Disposable, StatefulSettingsTabDescriptor } from '../types';
 import {
     PRESET_CATEGORY_FILTER_OPTIONS,
     PRESET_PROVIDER_FILTER_OPTIONS,
@@ -127,7 +125,7 @@ function PresetOverviewRow(props: {
                 <ButtonControl
                     variant="ghost"
                     size="sm"
-                    icon={ICONS.more}
+                    icon="more"
                     tooltip={OVERVIEW_UI.row.moreActionsTooltip}
                     ariaLabel={`更多操作: ${entry.name}`}
                     ariaHaspopup="menu"
@@ -436,22 +434,14 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
     );
 }
 
-export function createPresetsTabView(
+export function createPresetsTabDescriptor(
     options: PresetsManagerStateOptions = {}
-): StatefulSettingsView<PresetsManagerState> {
-    const state = new PresetsManagerState(options);
-    return createPreactSettingsView<PresetsManagerState>({
+): StatefulSettingsTabDescriptor<PresetsManagerState> {
+    return {
         id: 'presets',
         title: getTabDisplayTitle('presets'),
-        className: 'da-tab-pane da-view-presets',
-        state,
-        render: () => <PresetsTab state={state} />,
-        onActivate: () => state.activate(),
-        onDispose: () => state.dispose(),
-        onNavigateSubTab: (sub) => {
-            if (sub === 'overview' || sub === 'static') {
-                state.setSubTab(sub);
-            }
-        },
-    });
+        className: 'da-view-presets',
+        createState: () => new PresetsManagerState(options),
+        render: (state) => <PresetsTab state={state} />,
+    };
 }

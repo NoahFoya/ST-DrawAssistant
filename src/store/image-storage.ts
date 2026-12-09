@@ -14,7 +14,12 @@
  */
 
 import localforage from 'localforage';
-import type { ImageStorageService, StoredImageRecord, ImageQueryOptions } from '@types';
+import type {
+    ImageStorageService,
+    StoredImageRecord,
+    ImageQueryOptions,
+    ToggleFavoriteResult,
+} from '@types';
 import { logger } from '../util/logger';
 import { eventBus } from '../util/event-bus';
 import { isQuotaExceededError } from '../util/object-safety';
@@ -169,14 +174,14 @@ export class ImageStorage implements ImageStorageService {
      * 切换指定图像资产的标星收藏状态。
      *
      * @param imageId 图像全局唯一标识符
-     * @returns 更新后的标星收藏状态（true 为已收藏，false 为未收藏）
+     * @returns 包含记录是否存在的执行结果与最新标星收藏状态
      */
-    public async toggleFavorite(imageId: string): Promise<boolean> {
+    public async toggleFavorite(imageId: string): Promise<ToggleFavoriteResult> {
         return this._enqueueRecordMutation(imageId, async () => {
             const existing = await this._metaStore.getItem<StoredImageRecord>(imageId);
             if (!existing) {
                 logger.warn(`toggleFavorite: 未找到 imageId=${imageId} 的元数据记录`);
-                return false;
+                return { ok: false, favorited: false };
             }
             const newFavorited = !existing.favorited;
             const updated: StoredImageRecord = { ...existing, favorited: newFavorited };
@@ -185,7 +190,7 @@ export class ImageStorage implements ImageStorageService {
                 this._indexMap.set(imageId, updated);
             }
             eventBus.emit('image:favorite-changed', { imageId, favorited: newFavorited });
-            return newFavorited;
+            return { ok: true, favorited: newFavorited };
         });
     }
 

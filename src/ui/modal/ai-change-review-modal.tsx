@@ -20,10 +20,9 @@ import {
     ButtonControl,
     CheckboxControl,
     ModalShell,
-    mountModalPortal,
+    createSingletonModal,
     type ModalShellController,
 } from '../framework';
-import type { Disposable } from '../types';
 
 export interface AiChangeReviewModalOptions {
     readonly summary: string;
@@ -36,8 +35,6 @@ export interface AiChangeReviewModalOptions {
     readonly onApplySelected?: (selectedOps: ValidatedDnaTrackingOp[]) => Promise<void> | void;
     readonly onClose?: () => void;
 }
-
-let activeReviewModal: Disposable | null = null;
 
 function AiChangeReviewView(props: {
     readonly options: AiChangeReviewModalOptions;
@@ -198,41 +195,9 @@ function AiChangeReviewView(props: {
 }
 
 /** 打开 AI 角色追踪变更审阅确认弹窗 */
-export function openAiChangeReviewModal(
-    options: AiChangeReviewModalOptions
-): Disposable {
-    if (
-        typeof document === 'undefined' ||
-        !document.body ||
-        !Array.isArray(options.previews) ||
-        options.previews.length === 0
-    ) {
-        return { dispose: () => {} };
-    }
-    if (activeReviewModal) {
-        activeReviewModal.dispose();
-        activeReviewModal = null;
-    }
-
-    let disposed = false;
-    let portalDispose = () => {};
-    const dispose = () => {
-        if (disposed) return;
-        disposed = true;
-        portalDispose();
-        if (activeReviewModal?.dispose === dispose) {
-            activeReviewModal = null;
-        }
-        options.onClose?.();
-    };
-
-    const portal = mountModalPortal((handle) => {
-        portalDispose = handle.dispose;
-        return <AiChangeReviewView options={options} onClose={dispose} />;
-    });
-    portalDispose = portal.dispose;
-
-    const handle: Disposable = { dispose };
-    activeReviewModal = handle;
-    return handle;
-}
+export const openAiChangeReviewModal = createSingletonModal<AiChangeReviewModalOptions>({
+    canOpen: (options) => Array.isArray(options.previews) && options.previews.length > 0,
+    render: (options, controls) => (
+        <AiChangeReviewView options={options} onClose={() => controls.close(true)} />
+    ),
+});

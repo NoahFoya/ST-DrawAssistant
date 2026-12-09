@@ -1,5 +1,5 @@
 /**
- * 关于选项卡视图 (AboutTab / createAboutTabView)。
+ * 关于选项卡视图 (AboutTab / createAboutTabDescriptor)。
  *
  * @remarks
  * 基于 Preact JSX 与 AboutState 构建：
@@ -11,12 +11,8 @@
 
 import { useRef } from 'preact/hooks';
 import type { VNode } from 'preact';
-import {
-    createPreactSettingsView,
-    ButtonControl,
-    TextInputControl,
-    type StatefulSettingsView,
-} from '../framework';
+import { ButtonControl, TextInputControl } from '../framework';
+import type { StatefulSettingsTabDescriptor } from '../types';
 import { openChangelogModal } from '../modal/changelog-modal';
 import { EXTENSION_TITLE, EXTENSION_VERSION } from '../../config/constants';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
@@ -524,22 +520,19 @@ export function AboutTab(props: { state: AboutState }): VNode {
         );
 }
 
-export function createAboutTabView(): StatefulSettingsView<AboutState> {
-    const state = new AboutState({
-        onReloadPage: () => {
-            if (typeof window !== 'undefined') {
-                window.location.reload();
-            }
-        },
-    });
-    return createPreactSettingsView<AboutState>({
+export function createAboutTabDescriptor(): StatefulSettingsTabDescriptor<AboutState> {
+    return {
         id: 'about',
         title: getTabDisplayTitle('about'),
-        className: 'da-tab-pane da-view-about',
-        state,
-        render: () => <AboutTab state={state} />,
-        onActivate: () => state.activate(),
-        onDeactivate: () => state.deactivate(),
-        onDispose: () => state.dispose(),
-    });
+        className: 'da-view-about',
+        createState: () =>
+            new AboutState({
+                onReloadPage: () => {
+                    if (typeof window !== 'undefined') {
+                        window.location.reload();
+                    }
+                },
+            }),
+        render: (state) => <AboutTab state={state} />,
+    };
 }

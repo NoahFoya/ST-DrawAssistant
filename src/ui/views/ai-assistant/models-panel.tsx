@@ -26,6 +26,7 @@ import {
     SwitchControl,
     TextInputControl,
 } from '../../framework';
+import { showConnectionDiagnosticsModal } from '../../feedback/error-feedback';
 import type { AiAssistantState, ChannelTestFeedback } from '../../state/ai-assistant-state';
 
 const PANEL_UI = uiCatalog.aiAssistant.modelsPanel;
@@ -34,12 +35,23 @@ const FIELDS_UI = PANEL_UI.fields;
 function buildBadgeInfo(
     channel: LlmChannelConfig,
     feedback: ChannelTestFeedback
-): { variant: 'neutral' | 'info' | 'success' | 'danger'; text: string; dot: boolean } {
+): {
+    variant: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+    text: string;
+    dot: boolean;
+} {
     if (feedback.status === 'testing') {
         return { variant: 'info', text: PANEL_UI.actions.testing, dot: true };
     }
     if (feedback.status === 'ok') {
         const latency = feedback.latencyMs !== undefined ? ` (${feedback.latencyMs}ms)` : '';
+        if (feedback.warning) {
+            return {
+                variant: 'warning',
+                text: `${PANEL_UI.badges.okWarning}${latency}`,
+                dot: true,
+            };
+        }
         return { variant: 'success', text: `${PANEL_UI.badges.ok}${latency}`, dot: true };
     }
     if (feedback.status === 'error') {
@@ -59,6 +71,7 @@ function ChannelConfigCard(props: {
     readonly onUpdate: (patch: Partial<LlmChannelConfig>) => void;
     readonly onTestConnection: () => void;
     readonly onFetchModels: () => void;
+    readonly onOpenDiagnostics: () => void;
 }): VNode {
     const {
         capability,
@@ -68,6 +81,7 @@ function ChannelConfigCard(props: {
         onUpdate,
         onTestConnection,
         onFetchModels,
+        onOpenDiagnostics,
     } = props;
 
     const channelCopy = PANEL_UI.channels[capability];
@@ -102,7 +116,26 @@ function ChannelConfigCard(props: {
             title={channelCopy.title}
             subtitle={channelCopy.subtitle}
             className="da-ai-channel-card"
-            titleBadges={<BadgeView variant={badge.variant} text={badge.text} dot={badge.dot} />}
+            titleBadges={
+                <BadgeView
+                    variant={badge.variant}
+                    text={badge.text}
+                    dot={badge.dot}
+                    title={
+                        feedback.status === 'error'
+                            ? PANEL_UI.actions.viewDiagnostics
+                            : feedback.status === 'ok' && feedback.warning && feedback.message
+                              ? `${feedback.message}（点击查看详情）`
+                              : undefined
+                    }
+                    onClick={
+                        feedback.status === 'error' ||
+                        (feedback.status === 'ok' && feedback.warning && feedback.message)
+                            ? onOpenDiagnostics
+                            : undefined
+                    }
+                />
+            }
             actions={
                 <div className="da-ai-channel-actions">
                     <ButtonControl
@@ -280,7 +313,19 @@ function ChannelConfigCard(props: {
             </FormFieldView>
 
             {feedback.status === 'error' && feedback.message && (
-                <div className="da-ai-channel-error" role="status">
+                <div
+                    className="da-ai-channel-error is-clickable"
+                    role="button"
+                    tabIndex={0}
+                    title={PANEL_UI.actions.viewDiagnostics}
+                    onClick={onOpenDiagnostics}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onOpenDiagnostics();
+                        }
+                    }}
+                >
                     {feedback.message}
                 </div>
             )}
@@ -296,18 +341,32 @@ export function ModelsPanel(props: { readonly state: AiAssistantState }): VNode 
 
     return (
         <div className="da-ai-models-panel">
-            {(['text', 'vision'] as const).map((capability) => (
-                <ChannelConfigCard
-                    key={capability}
-                    capability={capability}
-                    channel={settings.channels[capability]}
-                    feedback={feedbacks[capability]}
-                    isFetchingModels={fetching[capability]}
-                    onUpdate={(patch) => state.updateChannel(capability, patch)}
-                    onTestConnection={() => void state.testChannelConnection(capability)}
-                    onFetchModels={() => void state.fetchChannelModels(capability)}
-                />
-            ))}
+            {(['text', 'vision'] as const).map((capability) => {
+                const channel = settings.channels[capability];
+                const feedback = feedbacks[capability];
+                const channelCopy = PANEL_UI.channels[capability];
+                return (
+                    <ChannelConfigCard
+                        key={capability}
+                        capability={capability}
+                        channel={channel}
+                        feedback={feedback}
+                        isFetchingModels={fetching[capability]}
+                        onUpdate={(patch) => state.updateChannel(capability, patch)}
+                        onTestConnection={() => void state.testChannelConnection(capability)}
+                        onFetchModels={() => void state.fetchChannelModels(capability)}
+                        onOpenDiagnostics={() => {
+                            void showConnectionDiagnosticsModal({
+                                url: feedback.targetUrl || channel.baseUrl || '',
+                                message: feedback.message || '连接异常',
+                                transport: feedback.transport,
+                                serviceLabel: feedback.serviceLabel || channelCopy.title,
+                                onRetry: () => void state.testChannelConnection(capability),
+                            });
+                        }}
+                    />
+                );
+            })}
         </div>
     );
 }

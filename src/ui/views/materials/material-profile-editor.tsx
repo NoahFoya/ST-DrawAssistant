@@ -27,9 +27,6 @@ import {
     matchesOutfitId,
 } from '../../../pipeline/material-definitions';
 import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
-
-const PROFILE_EDITOR_UI = uiCatalog.promptsAndMaterials.materialsTab.profileEditor;
-import { ICONS } from '../../components/icons';
 import { bindDelegatedTagAutocomplete } from '../../composite/tag-autocomplete';
 import {
     ButtonControl,
@@ -44,6 +41,8 @@ import {
     MaterialPartsManager,
     OUTFIT_PART_GROUPS,
 } from './material-types';
+
+const PROFILE_EDITOR_UI = uiCatalog.promptsAndMaterials.materialsTab.profileEditor;
 
 export interface MaterialProfileDraftFields {
     readonly name: string;
@@ -524,7 +523,7 @@ export function BoundOutfitsSelectorCard(props: BoundOutfitsSelectorCardProps): 
                                         variant="danger"
                                         size="sm"
                                         className="da-btn--icon"
-                                        icon={ICONS.trash}
+                                        icon="trash"
                                         tooltip={PROFILE_EDITOR_UI.boundOutfitsCard.removeTooltip}
                                         ariaLabel={PROFILE_EDITOR_UI.boundOutfitsCard.removeTooltip}
                                         onClick={() => onRemoveOutfit(refId)}

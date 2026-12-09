@@ -25,8 +25,8 @@ import {
     inspectPromptMacros,
 } from '../../pipeline/macro-resolver';
 import { eventBus } from '../../util/event-bus';
-import { overlayStack } from '../framework/overlay-stack';
-import { computeAnchoredPosition, viewportService } from '../layout/viewport';
+import { bindAnchoredPopoverBehavior } from '../framework/anchored-popover';
+import { computeAnchoredPosition } from '../layout/viewport';
 
 /** 编辑框联想工作模式 */
 export type TagAutocompleteMode = 'lexicon-only' | 'prompt-with-macro';
@@ -321,6 +321,7 @@ export class TagAutocomplete implements Disposable {
         const popup = document.createElement('div');
         popup.className = 'da-autocomplete-popup st-da-root';
         popup.setAttribute('role', 'listbox');
+        popup.dataset.daFloatingPopover = 'true';
         document.body.appendChild(popup);
         this._popupEl = popup;
     }
@@ -456,56 +457,16 @@ export class TagAutocomplete implements Disposable {
         this.target.addEventListener('keydown', onKeyDown, true);
         this.target.addEventListener('blur', onBlur);
 
-        const onDocMouseDown = (e: MouseEvent) => {
-            if (!this._isOpen) return;
-            const clickTarget = e.target as Node | null;
-            if (
-                clickTarget &&
-                !this.target.contains(clickTarget) &&
-                !this._popupEl?.contains(clickTarget)
-            ) {
-                this.closePopup();
-            }
-        };
-
-        if (typeof document !== 'undefined') {
-            document.addEventListener('mousedown', onDocMouseDown, true);
-            this._disposers.push(() => {
-                document.removeEventListener('mousedown', onDocMouseDown, true);
-            });
-        }
-
-        const onScrollCapture = (e: Event) => {
-            if (!this._isOpen) return;
-            // 忽略浮层内部列表自身滚动，防止触控滑动选词时误收起
-            if (e.target === this._popupEl || this._popupEl?.contains(e.target as Node)) {
-                return;
-            }
-            this._positionPopup();
-        };
-
-        const unbindViewport = viewportService.subscribe(() => {
-            if (this._isOpen) {
-                this._positionPopup();
-            }
+        const popoverBinding = bindAnchoredPopoverBehavior({
+            isOpen: () => this._isOpen,
+            getAnchorContainers: () => [this.target],
+            getPopoverElement: () => this._popupEl,
+            onRequestClose: () => this.closePopup(),
+            onReposition: () => this._positionPopup(),
+            outsideEvents: ['mousedown'],
+            captureOutside: true,
         });
-
-        if (typeof window !== 'undefined') {
-            window.addEventListener('scroll', onScrollCapture, true);
-            this._disposers.push(() => {
-                window.removeEventListener('scroll', onScrollCapture, true);
-            });
-        }
-        this._disposers.push(
-            unbindViewport,
-            overlayStack.registerEscapeGuard(() => {
-                if (!this._isOpen) {
-                    return false;
-                }
-                this.closePopup();
-                return true;
-            }),
-        );
+        this._disposers.push(() => popoverBinding.dispose());
 
         this._disposers.push(() => {
             this.target.removeEventListener('compositionstart', onCompositionStart);

@@ -9,7 +9,6 @@
  * - `controls/searchable-select.tsx`：支持键盘检索与浮层重定位的下拉选择器。
  */
 
-import './preact-adapter';
 import type {
     BadgeVariant,
     ButtonSize,

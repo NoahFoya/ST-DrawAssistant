@@ -157,6 +157,7 @@ export interface LlmConnectionTestResult {
     readonly ok: boolean;
     readonly latencyMs: number;
     readonly message: string;
+    readonly warning?: boolean;
     readonly isAuthError?: boolean;
     readonly isTransportDiagnostic?: boolean;
 }

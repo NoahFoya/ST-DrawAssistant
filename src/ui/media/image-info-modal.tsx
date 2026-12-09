@@ -19,15 +19,12 @@ import {
     type ModalPortalHandle,
     type ModalShellController,
 } from '../framework';
-import { overlayStack } from '../framework/overlay-stack';
 import { Toast } from '../feedback/toast';
 import { providerRegistry } from '../../provider/registry';
-import { imageStorage } from '../../store/image-storage';
-import { UrlPool } from '../../store/url-pool';
-import { copyTextToClipboard, downloadImageAsset } from '../../util/browser-io';
+import { copyTextToClipboard } from '../../util/browser-io';
 import { formatBytes } from '../../util/format';
 import { dataUrlToBlob } from '../../util/http-client';
-import { ICONS } from '../components/icons';
+import { mediaAssetResolver, ScopedUrlPool } from './media-asset-resolver';
 import { openAiVisionArchiveModal } from '../modal/ai-vision-archive-modal';
 import { DEFAULT_LORA_WEIGHTS } from '../../domain/lora/lora-syntax';
 import { formatNovelAIUcPresetLabel } from '../../domain';
@@ -396,11 +393,11 @@ function buildParamSections(
 
 function ImageInfoModalView(props: {
     options: ImageInfoModalOpenOptions;
-    fallbackUrlPool: UrlPool;
+    mediaPool: ScopedUrlPool;
     onCloseModal: () => void;
     isStillOpen: () => boolean;
 }): VNode {
-    const { options, fallbackUrlPool, onCloseModal, isStillOpen } = props;
+    const { options, mediaPool, onCloseModal, isStillOpen } = props;
     const shellControllerRef = useRef<ModalShellController | null>(null);
     const metadata = (options.metadata || options.record?.metadata || {}) as Record<string, unknown>;
     const record = options.record;
@@ -430,9 +427,8 @@ function ImageInfoModalView(props: {
 
     const downloadImage = useCallback(async () => {
         try {
-            const ok = await downloadImageAsset({
-                resolveBlob: () =>
-                    imageId ? imageStorage.getImageBlob(imageId) : Promise.resolve(null),
+            const ok = await mediaAssetResolver.downloadAsset({
+                imageId,
                 url: activeImageUrl,
                 fileNameBase: `st_draw_${imageId || Date.now()}`,
             });
@@ -449,17 +445,9 @@ function ImageInfoModalView(props: {
 
     const openVisionExtract = useCallback(async () => {
         try {
-            let blob: Blob | null =
-                (imageId ? await imageStorage.getImageBlob(imageId) : null) ?? null;
-            if (!blob && activeImageUrl) {
-                if (activeImageUrl.startsWith('data:')) {
-                    blob = dataUrlToBlob(activeImageUrl);
-                } else {
-                    const resp = await fetch(activeImageUrl);
-                    if (resp.ok) {
-                        blob = await resp.blob();
-                    }
-                }
+            let blob: Blob | null = await mediaAssetResolver.resolveBlob(imageId, activeImageUrl);
+            if (!blob && activeImageUrl?.startsWith('data:')) {
+                blob = dataUrlToBlob(activeImageUrl);
             }
             if (!blob || blob.size === 0) {
                 Toast.error('未能获取当前图像的二进制内容，无法发起识图建档');
@@ -485,21 +473,25 @@ function ImageInfoModalView(props: {
         }
         fallbackTriedRef.current = true;
         try {
-            const pooledUrl = fallbackUrlPool.getUrl(imageId);
-            if (pooledUrl && pooledUrl !== activeImageUrl) {
-                setActiveImageUrl(pooledUrl);
-                return;
+            const fallbackUrl = await mediaAssetResolver.recoverBrokenUrl({
+                imageId,
+                brokenUrl: activeImageUrl,
+                scope: mediaPool,
+                isStillValid: () => mountedRef.current && isStillOpen(),
+            });
+            if (fallbackUrl && fallbackUrl !== activeImageUrl) {
+                setActiveImageUrl(fallbackUrl);
             }
-            const blob = await imageStorage.getImageBlob(imageId);
-            if (!mountedRef.current || !isStillOpen() || !blob || blob.size === 0) {
-                return;
-            }
-            const fallbackUrl = fallbackUrlPool.createUrl(imageId, blob);
-            setActiveImageUrl(fallbackUrl);
         } catch (err) {
             logger.warn(`[ImageInfoModal] 本地 Blob 回退载入失败 (imageId: ${imageId})`, err);
         }
-    }, [activeImageUrl, fallbackUrlPool, imageId, isStillOpen]);
+    }, [activeImageUrl, imageId, isStillOpen, mediaPool]);
+
+    useEffect(() => {
+        if (!initialImageUrl && imageId) {
+            void handleImageError();
+        }
+    }, [handleImageError, imageId, initialImageUrl]);
 
     const sections = useMemo(() => buildParamSections(metadata, record), [metadata, record]);
 
@@ -635,9 +627,7 @@ function ImageInfoModalView(props: {
                             if (!activeImageUrl) return;
                             if (options.onPreview) {
                                 const previewCallback = options.onPreview;
-                                const isPrivateFallbackUrl = Boolean(
-                                    imageId && fallbackUrlPool.getUrl(imageId) === activeImageUrl
-                                );
+                                const isPrivateFallbackUrl = Boolean(mediaPool.hasUrl(activeImageUrl));
                                 const safePreviewUrl = isPrivateFallbackUrl
                                     ? initialImageUrl
                                     : activeImageUrl;
@@ -694,7 +684,7 @@ function ImageInfoModalView(props: {
                             <ButtonControl
                                 variant="secondary"
                                 size="sm"
-                                icon={ICONS.sparkles}
+                                icon="sparkles"
                                 label="AI 识图建档"
                                 onClick={() => void openVisionExtract()}
                             />
@@ -748,7 +738,7 @@ export class ImageInfoModal implements Disposable {
     private isOpenState = false;
     private openGeneration = 0;
     private portalHandle: ModalPortalHandle | null = null;
-    private readonly fallbackUrlPool = new UrlPool();
+    private readonly mediaPool = new ScopedUrlPool();
 
     /**
      * 打开并呈现图像元数据检视弹窗。
@@ -769,7 +759,7 @@ export class ImageInfoModal implements Disposable {
         this.portalHandle = mountModalPortal(() => (
             <ImageInfoModalView
                 options={options}
-                fallbackUrlPool={this.fallbackUrlPool}
+                mediaPool={this.mediaPool}
                 onCloseModal={() => this.close()}
                 isStillOpen={() => this.isOpenState && this.openGeneration === capturedGen}
             />
@@ -784,8 +774,7 @@ export class ImageInfoModal implements Disposable {
         this.openGeneration += 1;
         this.portalHandle?.dispose();
         this.portalHandle = null;
-        this.fallbackUrlPool.revokeAll();
-        overlayStack.remove('image-info-modal');
+        this.mediaPool.dispose();
     }
 
     public isOpen(): boolean {

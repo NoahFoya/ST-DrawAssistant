@@ -291,6 +291,20 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
             return null;
         }
 
+        const cleanedUrl = snapshot.serverUrl.trim();
+        const normalizedSnapshot =
+            cleanedUrl !== snapshot.serverUrl
+                ? { ...snapshot, serverUrl: cleanedUrl }
+                : snapshot;
+        if (cleanedUrl !== snapshot.serverUrl) {
+            latestDataRef.current = normalizedSnapshot;
+            if (propsRef.current.data !== undefined) {
+                prevPropJsonRef.current = JSON.stringify(normalizedSnapshot);
+            }
+            setLocalData(normalizedSnapshot);
+            propsRef.current.onChange?.({ ...normalizedSnapshot });
+        }
+
         if (pingAbortRef.current) {
             pingAbortRef.current.abort();
         }
@@ -307,20 +321,36 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
         setIsTesting(true);
 
         try {
-            const result = await testPing(snapshot.serverUrl, snapshot.apiKey, controller.signal);
+            const result = await testPing(
+                normalizedSnapshot.serverUrl,
+                normalizedSnapshot.apiKey,
+                controller.signal
+            );
             if (isDisposedRef.current || pingAbortRef.current !== controller || controller.signal.aborted) {
                 return null;
             }
             if (result.status === 'ok') {
                 const latencyText = result.latencyMs !== undefined ? ` (${result.latencyMs}ms)` : '';
-                setStatusState({
-                    variant: 'success',
-                    text: `${connCopy.connectedBadgeText}${latencyText}`,
-                    title: result.message || undefined,
-                    clickable: false,
-                    errorDetails: null,
-                    suggestedUrl: null,
-                });
+                if (result.warning) {
+                    const warnMsg = result.message || connCopy.reachableWarnBadgeText;
+                    setStatusState({
+                        variant: 'warning',
+                        text: `${connCopy.reachableWarnBadgeText}${latencyText}`,
+                        title: `${warnMsg}（点击查看详情）`,
+                        clickable: true,
+                        errorDetails: { url: normalizedSnapshot.serverUrl, message: warnMsg },
+                        suggestedUrl: null,
+                    });
+                } else {
+                    setStatusState({
+                        variant: 'success',
+                        text: `${connCopy.connectedBadgeText}${latencyText}`,
+                        title: result.message || undefined,
+                        clickable: false,
+                        errorDetails: null,
+                        suggestedUrl: null,
+                    });
+                }
                 emitHealthUpdate(result);
             } else if (result.suggestedUrl) {
                 const rawMsg =
@@ -331,7 +361,7 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
                     text: connCopy.needCompleteBadgeText,
                     title: rawMsg,
                     clickable: true,
-                    errorDetails: { url: snapshot.serverUrl, message: rawMsg },
+                    errorDetails: { url: normalizedSnapshot.serverUrl, message: rawMsg },
                     suggestedUrl: result.suggestedUrl,
                 });
                 Toast.info('检测到可用地址，点击「应用」补全后即可连接');
@@ -342,7 +372,7 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
                     'ConnectionCard',
                     '服务连接失败，请点击状态徽标或前往「日志与统计」查看详情',
                     rawMsg,
-                    snapshot.serverUrl
+                    normalizedSnapshot.serverUrl
                 );
                 emitHealthUpdate(result);
             }
@@ -361,7 +391,7 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
                 'ConnectionCard',
                 '服务连接失败，请点击状态徽标或前往「日志与统计」查看详情',
                 msg,
-                snapshot.serverUrl,
+                normalizedSnapshot.serverUrl,
                 err
             );
             const failureResult: ProviderHealthResult = { status: 'error', message: msg };
@@ -389,7 +419,8 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
         setIsTesting(true);
 
         try {
-            const res = await fetchAssets(snapshot.serverUrl, snapshot.apiKey, controller.signal);
+            const cleanedUrl = snapshot.serverUrl.trim();
+            const res = await fetchAssets(cleanedUrl, snapshot.apiKey, controller.signal);
             if (isDisposedRef.current || assetAbortRef.current !== controller || controller.signal.aborted) {
                 return null;
             }
@@ -408,7 +439,7 @@ export function ConnectionCard(props: ConnectionCardProps): VNode {
                 'ConnectionCard/Assets',
                 '获取模型列表失败，请点击状态徽标或前往「日志与统计」查看详情',
                 msg,
-                snapshot.serverUrl,
+                snapshot.serverUrl.trim(),
                 err
             );
             emitHealthUpdate({ status: 'error', message: msg });

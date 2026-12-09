@@ -15,15 +15,11 @@ import { eventBus } from '../../util/event-bus';
 import { renderIcon } from '../components/icons';
 import { overlayStack } from '../framework/overlay-stack';
 import { imageInfoModal } from './image-info-modal';
+import { mediaAssetResolver, ScopedUrlPool } from './media-asset-resolver';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { copyResolvedImageWithToast } from '../feedback/image-clipboard';
 import { logger } from '../../util/logger';
-import {
-    createBlobObjectUrl,
-    downloadImageAsset,
-    revokeBlobObjectUrl,
-} from '../../util/browser-io';
 
 /** 灯箱条目数据接口 */
 export interface LightboxItem {
@@ -93,10 +89,10 @@ export class LightboxModal implements Disposable {
     private editBtnEl?: HTMLButtonElement;
     private isSettingCurrent = false;
 
-    // 全局事件解绑器与灯箱自建回退 URL 管理列表（独立于楼层会话 urlPool）
+    // 全局事件解绑器与灯箱自建回退 URL 作用域管理池（独立于楼层会话 urlPool）
     private readonly disposers: (() => void)[] = [];
     private readonly failedFallbackIds = new Set<string>();
-    private readonly allocatedFallbackUrls: string[] = [];
+    private readonly fallbackPool = new ScopedUrlPool();
 
     public constructor() {
         this.initDom();
@@ -134,41 +130,45 @@ export class LightboxModal implements Disposable {
             const capturedGen = this.openGeneration;
             const capturedIndex = this.currentIndex;
             const currentItem = this.items[capturedIndex];
+            const isSameContext = () =>
+                this.isOpenState &&
+                this.openGeneration === capturedGen &&
+                this.currentIndex === capturedIndex;
+
             if (currentItem && currentItem.imageId && !this.failedFallbackIds.has(currentItem.imageId)) {
-                this.failedFallbackIds.add(currentItem.imageId);
-                try {
-                    const blob = await imageStorage.getImageBlob(currentItem.imageId);
-                    if (
-                        !this.isOpenState ||
-                        this.openGeneration !== capturedGen ||
-                        this.currentIndex !== capturedIndex
-                    ) {
-                        return;
-                    }
-                    if (blob && blob.size > 0) {
-                        const fallbackUrl = createBlobObjectUrl(blob);
+                const existingPooled = this.fallbackPool.get(currentItem.imageId);
+                if (existingPooled && img.src === existingPooled) {
+                    this.failedFallbackIds.add(currentItem.imageId);
+                } else {
+                    try {
+                        const fallbackUrl = await mediaAssetResolver.recoverBrokenUrl({
+                            imageId: currentItem.imageId,
+                            brokenUrl: img.src,
+                            scope: this.fallbackPool,
+                            isStillValid: isSameContext,
+                        });
+                        if (!isSameContext()) {
+                            return;
+                        }
                         if (fallbackUrl) {
-                            this.allocatedFallbackUrls.push(fallbackUrl);
                             img.src = fallbackUrl;
                             return;
                         }
+                        this.failedFallbackIds.add(currentItem.imageId);
+                    } catch (err) {
+                        if (!isSameContext()) {
+                            return;
+                        }
+                        this.failedFallbackIds.add(currentItem.imageId);
+                        logger.warn(`[LightboxModal] 本地 Blob 回退载入失败 (imageId: ${currentItem.imageId})`, err);
                     }
-                } catch (err) {
-                    if (
-                        !this.isOpenState ||
-                        this.openGeneration !== capturedGen ||
-                        this.currentIndex !== capturedIndex
-                    ) {
-                        return;
-                    }
-                    logger.warn(`[LightboxModal] 本地 Blob 回退载入失败 (imageId: ${currentItem.imageId})`, err);
                 }
             }
-            if (this.isOpenState && this.openGeneration === capturedGen && this.currentIndex === capturedIndex) {
+            if (isSameContext()) {
                 reportRuntimeError(
                     '[LightboxModal] 图片资源载入失败:',
                     '图片资源无法载入，请前往「日志与统计」查看详情',
-                    currentItem.url,
+                    currentItem?.url,
                     'warn'
                 );
             }
@@ -416,9 +416,14 @@ export class LightboxModal implements Disposable {
 
         // 9. 监听全局收藏状态变更并实时同步当前视窗按钮
         const unsubFav = eventBus.on('image:favorite-changed', ({ imageId, favorited }) => {
+            if (!this.isOpenState) return;
+            for (const entry of this.items) {
+                if (entry.imageId === imageId) {
+                    entry.favorited = favorited;
+                }
+            }
             const currentItem = this.items[this.currentIndex];
             if (currentItem && currentItem.imageId === imageId) {
-                currentItem.favorited = favorited;
                 this.updateFavButtonState(currentItem);
             }
         });
@@ -684,8 +689,9 @@ export class LightboxModal implements Disposable {
         const item = this.items[this.currentIndex];
         if (!item) return;
 
+        const displayUrl = (item.imageId ? this.fallbackPool.get(item.imageId) : undefined) || item.url;
         if (this.imgEl) {
-            this.imgEl.src = item.url;
+            this.imgEl.src = displayUrl;
             this.imgEl.draggable = true;
         }
 
@@ -728,7 +734,8 @@ export class LightboxModal implements Disposable {
     private async resolveCurrentBlob(): Promise<Blob | null> {
         const item = this.items[this.currentIndex];
         if (!item) return null;
-        return imageStorage.resolveImageBlob(item.imageId, item.url);
+        const activeUrl = (item.imageId ? this.fallbackPool.get(item.imageId) : undefined) || item.url;
+        return mediaAssetResolver.resolveBlob(item.imageId, activeUrl);
     }
 
     private async copyCurrent(): Promise<void> {
@@ -765,7 +772,12 @@ export class LightboxModal implements Disposable {
         }
 
         try {
-            const newFav = await imageStorage.toggleFavorite(item.imageId);
+            const result = await imageStorage.toggleFavorite(item.imageId);
+            if (!result.ok) {
+                Toast.error('操作失败：本地图像记录不存在');
+                return false;
+            }
+            const newFav = result.favorited;
             item.favorited = newFav;
             this.updateFavButtonState(item);
             item.onFavoriteChange?.(newFav);
@@ -796,13 +808,22 @@ export class LightboxModal implements Disposable {
         const item = snapshotItems[snapshotIndex];
         if (!item) return;
 
+        const pooledUrl = item.imageId ? this.fallbackPool.get(item.imageId) : undefined;
         const record = item.imageId ? await imageStorage.getImageRecord(item.imageId) : undefined;
-        if (!this.isOpenState || this.openGeneration !== capturedGen) return;
+        if (
+            !this.isOpenState ||
+            this.openGeneration !== capturedGen ||
+            this.currentIndex !== snapshotIndex
+        ) {
+            return;
+        }
+        // 关闭灯箱将回收 fallbackPool，若先前使用过私有恢复地址且存在 imageId，改传空地址由详情弹窗独立恢复
+        const infoImageUrl = pooledUrl && item.imageId ? '' : item.url;
         this.close();
         imageInfoModal.open({
             record,
             metadata: record?.metadata,
-            imageUrl: item.url,
+            imageUrl: infoImageUrl,
             onEdit: item.onEdit,
             onPreview: () => this.openItems(snapshotItems, snapshotIndex),
         });
@@ -813,13 +834,13 @@ export class LightboxModal implements Disposable {
      */
     private async downloadCurrent(): Promise<void> {
         const item = this.items[this.currentIndex];
-        if (!item || (!item.url && !item.imageId)) return;
+        const activeUrl = item ? (item.imageId ? this.fallbackPool.get(item.imageId) : undefined) || item.url : '';
+        if (!item || (!activeUrl && !item.imageId)) return;
 
         try {
-            const ok = await downloadImageAsset({
-                resolveBlob: () =>
-                    item.imageId ? imageStorage.getImageBlob(item.imageId) : Promise.resolve(null),
-                url: item.url,
+            const ok = await mediaAssetResolver.downloadAsset({
+                imageId: item.imageId,
+                url: activeUrl,
                 fileNameBase: `st_draw_${item.imageId || Date.now()}`,
             });
             if (!ok) {
@@ -875,10 +896,7 @@ export class LightboxModal implements Disposable {
     }
 
     private revokeAllocatedFallbackUrls(): void {
-        for (const url of this.allocatedFallbackUrls) {
-            revokeBlobObjectUrl(url);
-        }
-        this.allocatedFallbackUrls.length = 0;
+        this.fallbackPool.dispose();
     }
 
     /**

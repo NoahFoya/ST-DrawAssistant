@@ -9,11 +9,8 @@
 
 import type { VNode } from 'preact';
 import type { CharacterPresetData, OutfitPresetData, PresetItem } from '@types';
-import {
-    createPreactSettingsView,
-    SegmentedControlView,
-    type StatefulSettingsView,
-} from '../framework';
+import { SegmentedControlView } from '../framework';
+import type { StatefulSettingsTabDescriptor } from '../types';
 import { openSessionMaterialEditorModal } from '../modal/session-material-editor-modal';
 import {
     MaterialsState,
@@ -174,29 +171,12 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
     );
 }
 
-export function createMaterialsTabView(): StatefulSettingsView<MaterialsState> {
-    const state = new MaterialsState();
-    return createPreactSettingsView<MaterialsState>({
+export function createMaterialsTabDescriptor(): StatefulSettingsTabDescriptor<MaterialsState> {
+    return {
         id: 'materials',
         title: getTabDisplayTitle('materials'),
-        className: 'da-tab-pane da-view-materials',
-        state,
-        render: () => <MaterialsTab state={state} />,
-        onActivate: () => state.activate(),
-        onDispose: () => state.dispose(),
-        hasUnsavedChanges: () => state.hasUnsavedChanges(),
-        saveUnsavedChanges: () => state.saveUnsavedChanges(),
-        discardUnsavedChanges: () => state.discardUnsavedChanges(),
-        onNavigateSubTab: (sub) => {
-            if (
-                sub === 'characters' ||
-                sub === 'outfits' ||
-                sub === 'activation' ||
-                sub === 'extraction' ||
-                sub === 'format'
-            ) {
-                state.subTab.value = sub;
-            }
-        },
-    });
+        className: 'da-view-materials',
+        createState: () => new MaterialsState(),
+        render: (state) => <MaterialsTab state={state} />,
+    };
 }

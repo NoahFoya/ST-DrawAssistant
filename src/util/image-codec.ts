@@ -10,8 +10,8 @@ import type { TransportMode } from '@types';
 import { httpClient } from './http-transport';
 import { detectImageMimeFromHeader } from './image-metadata';
 
-/** 将 Base64 编码的图像字符串转换为 Blob 二进制对象 */
-export function base64ToBlob(b64: string, mimeType = 'image/png'): Blob {
+/** 将 Base64 字符串解码为原始字节数组 */
+export function decodeBase64ToBytes(b64: string): Uint8Array {
     const rawSegment = b64.includes(',') ? b64.split(',')[1] : b64;
     const normalized = rawSegment
         .replace(/\s+/g, '')
@@ -22,7 +22,15 @@ export function base64ToBlob(b64: string, mimeType = 'image/png'): Blob {
     for (let i = 0; i < binaryStr.length; i++) {
         bytes[i] = binaryStr.charCodeAt(i);
     }
-    return new Blob([bytes], { type: mimeType });
+    return bytes;
+}
+
+/** 将 Base64 编码的图像字符串转换为 Blob 二进制对象 */
+export function base64ToBlob(b64: string, mimeType = 'image/png'): Blob {
+    const bytes = decodeBase64ToBytes(b64);
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return new Blob([copy.buffer], { type: mimeType });
 }
 
 /** 将 Data URL 字符串解码还原为 Blob 对象 */
@@ -186,8 +194,11 @@ function isDisguisedErrorPayload(bytes: Uint8Array, declaredMime: string): boole
     const lowerMime = declaredMime.trim().toLowerCase().split(';')[0];
     if (
         lowerMime &&
-        !lowerMime.startsWith('image/') &&
-        (lowerMime.startsWith('text/') || lowerMime.includes('json') || lowerMime.includes('xml'))
+        (lowerMime === 'image/svg+xml' ||
+            (!lowerMime.startsWith('image/') &&
+                (lowerMime.startsWith('text/') ||
+                    lowerMime.includes('json') ||
+                    lowerMime.includes('xml'))))
     ) {
         return true;
     }
@@ -202,10 +213,13 @@ function isDisguisedErrorPayload(bytes: Uint8Array, declaredMime: string): boole
         headText.startsWith('<html') ||
         headText.startsWith('<head') ||
         headText.startsWith('<body') ||
+        headText.startsWith('<svg') ||
+        headText.startsWith('<?xml') ||
         headText.startsWith('{"error"') ||
         headText.startsWith('{"message"') ||
         headText.startsWith('{"detail"') ||
-        headText.startsWith('{"statuscode"')
+        headText.startsWith('{"statuscode"') ||
+        (headText.startsWith('[') && /["'](?:error|message|detail)["']/.test(headText))
     );
 }
 
@@ -231,4 +245,18 @@ export async function ensureValidImageBlob(
     }
 
     return blob;
+}
+
+/** 拉取、校验参考图输入并返回与实际字节魔数一致的 Base64 与 MIME 类型 */
+export async function resolveValidatedSourceImage(
+    input: Blob | string,
+    options: ImageInputOptions = {}
+): Promise<{ readonly base64: string; readonly mimeType: string }> {
+    const rawBlob = await imageInputToBlob(input, options);
+    const validBlob = await ensureValidImageBlob(rawBlob, '参考图像');
+    const base64 = await blobToBase64(validBlob);
+    return {
+        base64,
+        mimeType: validBlob.type || options.mimeType || 'image/png',
+    };
 }

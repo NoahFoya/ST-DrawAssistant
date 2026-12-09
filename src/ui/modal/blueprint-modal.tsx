@@ -23,8 +23,7 @@ import {
     type ModalPortalHandle,
     type ModalShellController,
 } from '../framework';
-import { renderIcon } from '../components/icons';
-import { overlayStack } from '../framework/overlay-stack';
+import { Icon } from '../components/icon';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
 import { escapeCssAttrValue } from '../../util/format';
@@ -857,7 +856,7 @@ function BlueprintModalView(props: {
                                                     <ButtonControl
                                                         size="sm"
                                                         variant="secondary"
-                                                        icon={renderIcon('tag', 13)}
+                                                        icon={<Icon name="tag" size={13} />}
                                                         className={`da-blueprint-var-btn${
                                                             recommended
                                                                 ? ' da-blueprint-var-btn--has-rec'
@@ -968,7 +967,6 @@ export class BlueprintModal implements Disposable {
         this.isOpenState = false;
         this.portalHandle?.dispose();
         this.portalHandle = null;
-        overlayStack.remove('blueprint-modal');
     }
 
     public isOpen(): boolean {

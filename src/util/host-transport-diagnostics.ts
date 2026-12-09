@@ -162,27 +162,73 @@ export function getTauriRelayUnsupportedMessage(targetUrl?: string): string {
     return `当前宿主为 TauriTavern，未提供 SillyTavern /proxy/ 代理转发接口，无法通过「酒馆代理」访问外部服务${targetSuffix}。请到「插件设置 -> 连接方式」切换为「浏览器直连」；若目标服务不支持跨域请求，请为后端开启跨域响应头或填写允许跨域的中转服务地址。`;
 }
 
-/** 从 HttpError.details 或纯文本中提取简洁可读的错误摘要 */
+function normalizeStructuredErrorCandidate(val: unknown, maxLen: number): string | undefined {
+    if (typeof val === 'string') {
+        const cleaned = val.replace(/\s+/g, ' ').trim();
+        return cleaned ? cleaned.slice(0, maxLen) : undefined;
+    }
+    if (Array.isArray(val) && val.length > 0) {
+        const parts = val
+            .map((item) => {
+                if (typeof item === 'string') return item.trim();
+                if (item && typeof item === 'object') {
+                    const rec = item as Record<string, unknown>;
+                    return (
+                        (typeof rec.msg === 'string' && rec.msg.trim()) ||
+                        (typeof rec.message === 'string' && rec.message.trim()) ||
+                        ''
+                    );
+                }
+                return '';
+            })
+            .filter(Boolean);
+        if (parts.length > 0) {
+            return parts.join('; ').slice(0, maxLen);
+        }
+    }
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+        const rec = val as Record<string, unknown>;
+        const nested =
+            (typeof rec.message === 'string' && rec.message.trim()) ||
+            (typeof rec.msg === 'string' && rec.msg.trim());
+        if (nested) {
+            return nested.slice(0, maxLen);
+        }
+    }
+    return undefined;
+}
+
+/** 从 HttpError.details、HTML 错页或网关 JSON 中提取简洁可读的错误摘要 */
 export function extractBriefErrorDetail(details: unknown, maxLen = 260): string | undefined {
     if (!details) return undefined;
     if (typeof details === 'string') {
-        const cleaned = details.replace(/\s+/g, ' ').trim();
+        const trimmed = details.trim();
+        if (!trimmed) return undefined;
+        if (looksLikeHtmlDocument(trimmed)) {
+            const title = extractHtmlTitle(trimmed);
+            return title ? `[网页错误: ${title.slice(0, maxLen)}]` : '[网页错误页面]';
+        }
+        if (/^\s*(?:<svg[\s>]|<\?xml\b)/i.test(trimmed)) {
+            return '[SVG/XML 响应内容]';
+        }
+        const cleaned = trimmed.replace(/\s+/g, ' ');
         return cleaned ? cleaned.slice(0, maxLen) : undefined;
     }
     if (typeof details === 'object' && !Array.isArray(details)) {
         const rec = details as Record<string, unknown>;
-        const nestedErr =
-            typeof rec.error === 'object' && rec.error !== null
-                ? (rec.error as Record<string, unknown>)
-                : undefined;
-        const candidate =
-            (typeof rec.error === 'string' && rec.error) ||
-            (typeof nestedErr?.message === 'string' && nestedErr.message) ||
-            (typeof rec.message === 'string' && rec.message) ||
-            (typeof rec.detail === 'string' && rec.detail) ||
-            (typeof rec.msg === 'string' && rec.msg);
-        if (typeof candidate === 'string' && candidate.trim()) {
-            return candidate.trim().slice(0, maxLen);
+        const rawCandidates = [
+            rec.error,
+            rec.message,
+            rec.detail,
+            rec.msg,
+            rec.errors,
+            rec.error_msg,
+        ];
+        for (const raw of rawCandidates) {
+            const normalized = normalizeStructuredErrorCandidate(raw, maxLen);
+            if (normalized) {
+                return normalized;
+            }
         }
     }
     return undefined;
@@ -266,4 +312,122 @@ export function buildTransportTroubleshootingLines(options: {
             ? '3. 若直连受浏览器跨域限制，可尝试在「插件设置」切换为「酒馆代理」（需酒馆开启 enableCorsProxy: true）。'
             : '3. 当前 TauriTavern 宿主不支持「酒馆代理」，请使用支持跨域的中转接口配合「浏览器直连」。',
     ];
+}
+
+/** HTTP 接口地址前置校验结果 */
+export type HttpEndpointValidationResult =
+    | { readonly ok: true; readonly normalizedUrl: string }
+    | { readonly ok: false; readonly message: string };
+
+/** 统一校验并规范化 HTTP/HTTPS 服务接口地址（去空白、去末尾斜杠、检查协议头） */
+export function validateHttpEndpointUrl(
+    rawUrl: string,
+    options: {
+        readonly emptyMessage?: string;
+        readonly example?: string;
+        readonly label?: string;
+    } = {}
+): HttpEndpointValidationResult {
+    const label = options.label || '服务';
+    const trimmed = rawUrl.trim();
+    if (!trimmed) {
+        return {
+            ok: false,
+            message: options.emptyMessage || `请先配置${label}地址`,
+        };
+    }
+    const normalized = trimmed.replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(normalized)) {
+        const exampleHint = options.example
+            ? `（例如 ${options.example}）`
+            : '（例如 https://api.example.com）';
+        return {
+            ok: false,
+            message: `${label}地址须以 http:// 或 https:// 开头${exampleHint}`,
+        };
+    }
+    try {
+        const parsed = new URL(normalized);
+        if (
+            (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+            !parsed.hostname
+        ) {
+            return {
+                ok: false,
+                message: `${label}地址格式无效：请填写有效的 http:// 或 https:// 地址`,
+            };
+        }
+    } catch {
+        return {
+            ok: false,
+            message: `${label}地址格式无效：请检查域名或端口书写是否正确`,
+        };
+    }
+    return {
+        ok: true,
+        normalizedUrl: normalized,
+    };
+}
+
+/** 从 HTML 前缀中提取页面标题 */
+export function extractHtmlTitle(text: string): string | undefined {
+    const match = text.match(/<title>([^<]{1,120})<\/title>/i);
+    const cleaned = match?.[1]?.trim();
+    return cleaned || undefined;
+}
+
+/** 判断文本前缀是否呈现 HTML 文档结构 */
+export function looksLikeHtmlDocument(text: string): boolean {
+    const trimmed = text.trimStart();
+    if (!trimmed) {
+        return false;
+    }
+    return (
+        /^<!doctype\s+html/i.test(trimmed) ||
+        /^<html[\s>]/i.test(trimmed) ||
+        /^<head[\s>]/i.test(trimmed) ||
+        /^<meta[\s>]/i.test(trimmed) ||
+        /<title>[^<]*tauritavern/i.test(trimmed) ||
+        /<meta[^>]+name=["']theme-color["']/i.test(trimmed)
+    );
+}
+
+/** HTML / WAF 拦截检查结果 */
+export interface HtmlOrChallengeCheck {
+    readonly isHtml: boolean;
+    readonly isWafChallenge: boolean;
+    readonly title?: string;
+}
+
+/** 识别响应是否属于 HTML 网页或 Cloudflare / WAF 安全拦截质询页 */
+export function looksLikeCloudflareOrHtmlChallenge(
+    rawText: string,
+    contentType?: string,
+    headers?: Headers
+): HtmlOrChallengeCheck {
+    const normalizedCt = (
+        contentType ||
+        (typeof headers?.get === 'function' ? headers.get('content-type') : '') ||
+        ''
+    )
+        .trim()
+        .toLowerCase()
+        .split(';')[0];
+    const isHtml =
+        normalizedCt === 'text/html' ||
+        normalizedCt === 'application/xhtml+xml' ||
+        looksLikeHtmlDocument(rawText);
+    const title = isHtml ? extractHtmlTitle(rawText) : undefined;
+    const cfMitigated =
+        typeof headers?.get === 'function' ? headers.get('cf-mitigated')?.trim() : '';
+    const hasWafPattern =
+        /just a moment|attention required|checking your browser|enable javascript and cookies|cf-browser-verification|\/cdn-cgi\/challenge-platform|cloudflare/i.test(
+            rawText
+        ) || (typeof title === 'string' && /just a moment|attention required/i.test(title));
+
+    return {
+        isHtml,
+        isWafChallenge: Boolean(cfMitigated) || (isHtml && hasWafPattern),
+        title,
+    };
 }

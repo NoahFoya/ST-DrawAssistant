@@ -1,5 +1,5 @@
 /**
- * 本地图库选项卡视图 (GalleryTab / createGalleryTabView)。
+ * 本地图库选项卡视图 (GalleryTab / createGalleryTabDescriptor)。
  *
  * @remarks
  * 基于 Preact JSX 与 GalleryState 构建，专注于图像资产浏览、多维检索与批量管理
@@ -15,16 +15,15 @@ import { PROVIDER_SELECT_OPTIONS } from '../../domain';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import {
-    createPreactSettingsView,
     TextInputControl,
     SelectControl,
     ButtonControl,
-    type StatefulSettingsView,
 } from '../framework';
+import type { StatefulSettingsTabDescriptor } from '../types';
 import { MediaCard } from '../composite';
 import { GalleryState } from '../state';
-import { imageActionPanel, imageInfoModal, lightboxModal } from '../media';
-import { renderIcon } from '../components/icons';
+import { imageActionPanel, imageInfoModal, lightboxModal, mediaAssetResolver } from '../media';
+import { Icon } from '../components/icon';
 
 const galleryCopy = uiCatalog.workspaceTools.galleryTab;
 
@@ -208,10 +207,9 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
                             })}
                         {pageRecords.length === 0 && (currentPage !== 1 || galleryTasks.length === 0) ? (
                             <div className="da-gallery-empty">
-                                <div
-                                    className="da-gallery-empty__icon"
-                                    dangerouslySetInnerHTML={{ __html: renderIcon('image', 32) }}
-                                />
+                                <div className="da-gallery-empty__icon">
+                                    <Icon name="image" size={32} />
+                                </div>
                                 <div className="da-gallery-empty__title">{galleryCopy.emptyTitle}</div>
                                 <div className="da-gallery-empty__sub">{galleryCopy.emptySubtitle}</div>
                             </div>
@@ -267,7 +265,7 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
                                             void vm.openRegenerateForRecord(record, displayUrl)
                                         }
                                         onToggleFavorite={(fav, item) =>
-                                            void vm.toggleFavorite(item.id, fav)
+                                            vm.toggleFavorite(item.id, fav)
                                         }
                                         onImageError={(item) =>
                                             vm.retryLoadRecord(item.id, true)
@@ -312,29 +310,29 @@ export function GalleryTab(props: { vm: GalleryState }): VNode {
         );
 }
 
-export function createGalleryTabView(): StatefulSettingsView<GalleryState> {
-    const vm = new GalleryState(undefined, {
-        openImageActionPanel: (context) => {
-            imageActionPanel.open(context);
-        },
-        openLightbox: (items, startIndex) => {
-            lightboxModal.openItems(items, startIndex);
-        },
-    });
-    return createPreactSettingsView<GalleryState>({
+export function createGalleryTabDescriptor(): StatefulSettingsTabDescriptor<GalleryState> {
+    return {
         id: 'gallery',
         title: getTabDisplayTitle('gallery'),
-        className: 'da-tab-pane da-gallery-manager-widget',
-        state: vm,
-        render: () => <GalleryTab vm={vm} />,
-        onActivate: () => {
-            vm.activate();
-        },
-        onDeactivate: () => {
-            vm.deactivate();
-        },
-        onDispose: () => {
-            vm.dispose();
-        },
-    });
+        className: 'da-gallery-manager-widget',
+        createState: () =>
+            new GalleryState(undefined, {
+                openImageActionPanel: (context) => {
+                    imageActionPanel.open(context);
+                },
+                openLightbox: (items, startIndex) => {
+                    lightboxModal.openItems(items, startIndex);
+                },
+                resolveDisplayUrl: (scope, imageId, isStillValid) =>
+                    mediaAssetResolver.resolveDisplayUrl({ scope, imageId, isStillValid }),
+                recoverBrokenUrl: (scope, imageId, brokenUrl, isStillValid) =>
+                    mediaAssetResolver.recoverBrokenUrl({
+                        scope,
+                        imageId,
+                        brokenUrl,
+                        isStillValid,
+                    }),
+            }),
+        render: (vm) => <GalleryTab vm={vm} />,
+    };
 }

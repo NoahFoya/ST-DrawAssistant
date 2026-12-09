@@ -18,10 +18,9 @@ import {
     CardView,
     CheckboxControl,
     ModalShell,
-    mountModalPortal,
+    createSingletonModal,
     type ModalShellController,
 } from '../framework';
-import { overlayStack } from '../framework/overlay-stack';
 import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
@@ -194,8 +193,6 @@ function createInitialCheckedMap(): Record<ResetOptionKey, boolean> {
     }
     return initial;
 }
-
-let activeModalInstance: Disposable | null = null;
 
 function ResetFactoryModalView(props: {
     options: ResetFactoryModalOptions;
@@ -420,6 +417,15 @@ function ResetFactoryModalView(props: {
     );
 }
 
+const openResetFactorySingleton = createSingletonModal<ResetFactoryModalOptions>({
+    render: (options, controls) => (
+        <ResetFactoryModalView
+            options={options}
+            onDisposeModal={() => controls.close(true)}
+        />
+    ),
+});
+
 /**
  * 唤出局部/全量恢复出厂设置细分模态弹窗。
  *
@@ -427,36 +433,5 @@ function ResetFactoryModalView(props: {
  * @returns 销毁句柄
  */
 export function openResetFactoryModal(options: ResetFactoryModalOptions = {}): Disposable {
-    if (typeof document === 'undefined') {
-        return { dispose: () => {} };
-    }
-
-    if (activeModalInstance) {
-        activeModalInstance.dispose();
-        activeModalInstance = null;
-    }
-
-    let isDisposed = false;
-    let portalDispose = () => {};
-
-    const dispose = () => {
-        if (isDisposed) return;
-        isDisposed = true;
-        portalDispose();
-        overlayStack.remove('reset-factory-modal');
-        if (activeModalInstance?.dispose === dispose) {
-            activeModalInstance = null;
-        }
-        options.onClose?.();
-    };
-
-    const portal = mountModalPortal((handle) => {
-        portalDispose = handle.dispose;
-        return <ResetFactoryModalView options={options} onDisposeModal={dispose} />;
-    });
-    portalDispose = portal.dispose;
-
-    const instance: Disposable = { dispose };
-    activeModalInstance = instance;
-    return instance;
+    return openResetFactorySingleton(options);
 }

@@ -29,23 +29,18 @@ import {
 } from '../../domain';
 import {
     base64ToBlob,
+    computeRemainingTimeoutMs,
     ensureValidImageBlob,
+    extractBriefErrorDetail,
     HttpError,
     imageInputToBase64,
+    parseJsonResponseSafely,
 } from '../../util/http-client';
 import { logger } from '../../util/logger';
 
-/** 提取 SD-WebUI HttpError 详情文本 */
+/** 提取 SD-WebUI HttpError 或响应体详情文本 */
 function extractSdWebUiError(details: unknown): string | undefined {
-    if (!details) return undefined;
-    if (typeof details === 'string') return details.trim() || undefined;
-    if (typeof details === 'object') {
-        const rec = details as Record<string, unknown>;
-        if (typeof rec.error === 'string' && rec.error.trim()) return rec.error.trim();
-        if (typeof rec.detail === 'string' && rec.detail.trim()) return rec.detail.trim();
-        if (typeof rec.errors === 'string' && rec.errors.trim()) return rec.errors.trim();
-    }
-    return undefined;
+    return extractBriefErrorDetail(details);
 }
 
 /**
@@ -100,7 +95,16 @@ export class SdWebUIProvider extends BaseGenerationProvider {
      * @param signal 中止信号
      */
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
-        const serverUrl = this.getServerUrl();
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 SD-WebUI 服务地址',
+            label: 'SD-WebUI 服务',
+            example: 'http://127.0.0.1:7860',
+        });
+        if (!urlCheck.ok) {
+            return { status: 'error', message: urlCheck.message };
+        }
+
+        const serverUrl = urlCheck.url;
         const transport = this.getTransport();
         // GET /sdapi/v1/samplers 作为连通性探针，能响应 2xx 即视为服务可达
         const probeUrl = `${serverUrl}/sdapi/v1/samplers`;
@@ -176,7 +180,7 @@ export class SdWebUIProvider extends BaseGenerationProvider {
                         { method: 'GET', timeoutMs: 15000, signal: internalSignal },
                         transport
                     );
-                    const data = (await response.json()) as unknown;
+                    const data = await parseJsonResponseSafely<unknown>(response, 'SD-WebUI');
                     if (!Array.isArray(data)) {
                         return [];
                     }
@@ -297,9 +301,18 @@ export class SdWebUIProvider extends BaseGenerationProvider {
             throw new DOMException('Aborted', 'AbortError');
         }
 
+        const urlCheck = this.validateServerUrl(this.getServerUrl(), {
+            emptyMessage: '请先填写 SD-WebUI 服务地址',
+            label: 'SD-WebUI 服务',
+            example: 'http://127.0.0.1:7860',
+        });
+        if (!urlCheck.ok) {
+            throw new Error(urlCheck.message);
+        }
+
         const startTime = Date.now();
         const transport = this.getTransport();
-        const serverUrl = this.getServerUrl();
+        const serverUrl = urlCheck.url;
         const params = request.parameters ?? {};
         const maxTimeoutMs = this.getTimeoutMs();
 
@@ -430,7 +443,10 @@ export class SdWebUIProvider extends BaseGenerationProvider {
             }
         }
 
-        // 4. 发起 HTTP 生图请求
+        // 4. 发起 HTTP 生图请求（重绘前置读图完成后扣除已耗时间）
+        const postTimeoutMs = isInpaintMode
+            ? computeRemainingTimeoutMs(startTime, maxTimeoutMs, 'SD-WebUI')
+            : maxTimeoutMs;
         let resp: Response;
         try {
             resp = await this.fetchWithTransport(
@@ -439,7 +455,7 @@ export class SdWebUIProvider extends BaseGenerationProvider {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(requestBody),
-                    timeoutMs: maxTimeoutMs,
+                    timeoutMs: postTimeoutMs,
                     retries: 0,
                     signal,
                 },
@@ -457,9 +473,16 @@ export class SdWebUIProvider extends BaseGenerationProvider {
         }
 
         // 5. 解析响应并转换图像二进制（当前请求固定 batch_size=1 且 n_iter=1，取 images[0] 即为生成图）
-        const generationResult = (await resp.json()) as Record<string, unknown>;
+        const generationResult = await parseJsonResponseSafely<Record<string, unknown>>(
+            resp,
+            'SD-WebUI'
+        );
         const images = generationResult['images'];
         if (!Array.isArray(images) || images.length === 0) {
+            const upstreamErr = extractSdWebUiError(generationResult);
+            if (upstreamErr) {
+                throw new Error(`SD-WebUI 服务返回异常: ${upstreamErr}`);
+            }
             throw new Error('SD-WebUI 返回结果中未包含图像数据');
         }
 

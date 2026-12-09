@@ -8,7 +8,7 @@
 
 import { render, type ComponentChildren, type Ref } from 'preact';
 import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
-import { renderIcon } from '../components/icons';
+import { Icon } from '../components/icon';
 import { bindBackdropDismiss, overlayStack } from './overlay-stack';
 
 export type ModalShellSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -270,10 +270,9 @@ export function ModalShell(props: ModalShellProps) {
                                     onClick={() => {
                                         void requestClose();
                                     }}
-                                    dangerouslySetInnerHTML={{
-                                        __html: renderIcon('close', 16),
-                                    }}
-                                />
+                                >
+                                    <Icon name="close" size={16} />
+                                </button>
                             )}
                         </div>
                     )}
@@ -361,6 +360,7 @@ export function mountModalPortal(
         isDisposed: () => disposed,
     };
 
-    render(renderView(portal), host);
+    const PortalRoot = () => <>{renderView(portal)}</>;
+    render(<PortalRoot />, host);
     return portal;
 }

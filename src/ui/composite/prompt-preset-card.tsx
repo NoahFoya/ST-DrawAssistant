@@ -11,7 +11,7 @@
 import type { VNode } from 'preact';
 import { useState, useRef, useEffect, useLayoutEffect } from 'preact/hooks';
 import { CardView } from '../framework/controls';
-import { renderIcon } from '../components/icons';
+import { Icon } from '../components/icon';
 import {
     PresetToolbar,
     type PresetToolbarItem,
@@ -528,9 +528,6 @@ export function PromptPresetCard(props: PromptPresetCardProps): VNode {
                                             type="button"
                                             className="da-lora-chip__remove"
                                             title={ppCopy.loraRemoveTitle}
-                                            dangerouslySetInnerHTML={{
-                                                __html: renderIcon('close', 11),
-                                            }}
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 commitDataEdit({
@@ -540,7 +537,9 @@ export function PromptPresetCard(props: PromptPresetCardProps): VNode {
                                                     ),
                                                 });
                                             }}
-                                        />
+                                        >
+                                            <Icon name="close" size={11} />
+                                        </button>
                                     </div>
                                 );
                             })

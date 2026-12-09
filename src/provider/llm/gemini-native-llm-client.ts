@@ -18,22 +18,25 @@ import type {
     LlmReasoningEffort,
 } from '../../domain';
 import {
+    computeRemainingTimeoutMs,
     httpClient as defaultHttpClient,
+    parseJsonResponseSafely,
     type HttpClient,
 } from '../../util/http-client';
 import {
     buildGeminiHeaders,
     CloudModelListCache,
     normalizeVersionedApiBaseUrl,
+    resolveCloudPayloadErrorMessage,
 } from '../cloud-provider-utils';
 import {
     buildLlmModelCacheKey,
     executeLlmHttpRequest,
     fetchLlmModelsCached,
-    formatLlmPingResult,
     isUnsupportedFieldHttpError,
     normalizeLlmRequestError,
     resolveLlmTimeoutMs,
+    testLlmEndpointConnection,
     type LlmClient,
     type LlmClientContext,
 } from './llm-client';
@@ -278,7 +281,10 @@ export class GeminiNativeLlmClient implements LlmClient {
                 },
                 this.transport
             );
-            return (await response.json()) as GeminiGenerateContentResponse;
+            return await parseJsonResponseSafely<GeminiGenerateContentResponse>(
+                response,
+                CHANNEL_LABEL
+            );
         };
 
         try {
@@ -317,9 +323,18 @@ export class GeminiNativeLlmClient implements LlmClient {
                 );
             }
 
+            const payloadError = resolveCloudPayloadErrorMessage(data, true);
+            if (payloadError) {
+                throw new Error(`${CHANNEL_LABEL} 接口返回错误: ${payloadError}`);
+            }
             const candidate = data.candidates?.[0];
             if (!candidate) {
-                throw new Error(`${CHANNEL_LABEL} 响应中缺少 candidates 内容`);
+                const fallbackError = resolveCloudPayloadErrorMessage(data, false);
+                throw new Error(
+                    fallbackError
+                        ? `${CHANNEL_LABEL} 接口返回错误: ${fallbackError}`
+                        : `${CHANNEL_LABEL} 响应中缺少 candidates 内容`
+                );
             }
             if (candidate.finishReason && GEMINI_BLOCK_FINISH_REASONS.has(candidate.finishReason)) {
                 throw new Error(
@@ -354,22 +369,20 @@ export class GeminiNativeLlmClient implements LlmClient {
 
     public async testConnection(signal?: AbortSignal): Promise<LlmConnectionTestResult> {
         const apiBase = this.getApiBaseUrl();
-        if (!apiBase) {
-            return {
-                ok: false,
-                latencyMs: 0,
-                message: '请先填写服务地址 (Base URL)',
-            };
-        }
-        const pingResult = await this.http.ping(`${apiBase}/models`, {
+        const apiKey = this.config.apiKey?.trim();
+        const probeModel =
+            (this.config.model || '').trim().replace(/^models\//i, '') || 'gemini-2.5-flash';
+        return testLlmEndpointConnection({
+            http: this.http,
+            rawBaseUrl: this.config.baseUrl || '',
             transport: this.transport,
-            timeoutMs: 8000,
-            headers: this.config.apiKey?.trim()
-                ? { 'x-goog-api-key': this.config.apiKey.trim() }
-                : undefined,
+            channelLabel: CHANNEL_LABEL,
+            modelsUrl: `${apiBase}/models`,
+            fallbackPostUrl: `${apiBase}/models/${encodeURIComponent(probeModel)}:generateContent`,
+            exampleUrl: 'https://generativelanguage.googleapis.com/v1beta',
+            headers: apiKey ? { 'x-goog-api-key': apiKey } : undefined,
             signal,
         });
-        return formatLlmPingResult(pingResult, CHANNEL_LABEL);
     }
 
     public async fetchModels(signal?: AbortSignal, forceRefresh = false): Promise<string[]> {
@@ -395,7 +408,16 @@ export class GeminiNativeLlmClient implements LlmClient {
                 let pageToken: string | undefined;
                 const MAX_PAGES = 5;
 
+                const listStartedAt = Date.now();
+                const listBudgetMs = Math.min(timeoutMs, 20_000);
                 for (let page = 0; page < MAX_PAGES; page++) {
+                    const remainingBudgetMs = computeRemainingTimeoutMs(
+                        listStartedAt,
+                        listBudgetMs,
+                        CHANNEL_LABEL,
+                        '拉取模型列表超时'
+                    );
+                    const pageTimeoutMs = Math.min(timeoutMs, 15_000, remainingBudgetMs);
                     const params = new URLSearchParams({ pageSize: '1000' });
                     if (pageToken) {
                         params.set('pageToken', pageToken);
@@ -407,13 +429,20 @@ export class GeminiNativeLlmClient implements LlmClient {
                         {
                             method: 'GET',
                             headers: buildGeminiHeaders(this.config.apiKey, false),
-                            timeoutMs: Math.min(timeoutMs, 15_000),
+                            timeoutMs: pageTimeoutMs,
                             retries: 0,
                             signal,
                         },
                         this.transport
                     );
-                    const data = (await response.json()) as GeminiModelListResponse;
+                    const data = await parseJsonResponseSafely<GeminiModelListResponse>(
+                        response,
+                        CHANNEL_LABEL
+                    );
+                    const payloadError = resolveCloudPayloadErrorMessage(data, true);
+                    if (payloadError) {
+                        throw new Error(`${CHANNEL_LABEL} 接口返回错误: ${payloadError}`);
+                    }
                     if (Array.isArray(data?.models)) {
                         allModels.push(...data.models);
                     }

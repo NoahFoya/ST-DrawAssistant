@@ -6,7 +6,6 @@ import type { VNode } from 'preact';
 import type { Signal } from '@preact/signals';
 import type { OutfitPresetData, OutfitPartKey } from '@types';
 import { PresetToolbar, type PresetActionType } from '../../composite';
-import { ICONS } from '../../components/icons';
 import { ButtonControl } from '../../framework';
 import { openAiVisionArchiveModal } from '../../modal/ai-vision-archive-modal';
 import { openArchiveConfirmModal } from '../../modal/archive-confirm-modal';
@@ -91,14 +90,14 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                 <ButtonControl
                     size="sm"
                     variant="secondary"
-                    icon={ICONS.sparkles}
+                    icon="sparkles"
                     label="AI 识图建档"
                     onClick={handleOpenVisionExtract}
                 />
                 <ButtonControl
                     size="sm"
                     variant="secondary"
-                    icon={ICONS.image}
+                    icon="image"
                     label="AI 对照修正"
                     onClick={handleOpenVisionRefine}
                 />

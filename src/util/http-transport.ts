@@ -10,10 +10,16 @@ import type { TransportMode } from '@types';
 import {
     detectHostRuntime,
     extractBriefErrorDetail,
+    extractHtmlTitle,
     getHostRequestHeaders,
     getTauriRelayUnsupportedMessage,
     HttpError,
+    looksLikeCloudflareOrHtmlChallenge,
+    looksLikeHtmlDocument,
 } from './host-transport-diagnostics';
+
+/** 支持 Ping 检查使用的 HTTP 方法 */
+export type PingMethod = 'GET' | 'POST' | 'HEAD' | 'OPTIONS';
 
 /** HTTP 请求通用配置项 */
 export interface HttpRequestOptions extends RequestInit {
@@ -29,6 +35,10 @@ export interface HttpRequestOptions extends RequestInit {
 export interface PingOptions {
     /** 超时时间，单位毫秒，默认为 5000 */
     timeoutMs?: number;
+    /** 请求所用 HTTP 方法，默认为 GET */
+    method?: PingMethod;
+    /** 自定义请求体，通常配合 POST 检查使用 */
+    body?: BodyInit;
     /** 自定义请求头参数，如 Authorization 认证凭据 */
     headers?: Record<string, string>;
     /** 通信通道，direct 为浏览器直连，relay 为宿主中继，未指定时默认为 direct */
@@ -39,15 +49,19 @@ export interface PingOptions {
 
 /** 接口 Ping 连通性与延迟测试结果 */
 export interface PingResult {
-    /** 接口是否可正常连通（返回 HTTP 2xx 且非 SPA HTML 回退页） */
+    /** 接口是否可正常连通（返回 HTTP 2xx 且非 HTML/SVG 回退页） */
     readonly ok: boolean;
     /** HTTP 响应状态码 */
     readonly status?: number;
     /** 请求往返耗时，单位毫秒 */
     readonly latencyMs: number;
+    /** 实际完成本次检查所用的 HTTP 方法 */
+    readonly probedMethod?: PingMethod;
+    /** 规范化后的响应 Content-Type（不含 charset 参数） */
+    readonly contentType?: string;
     /** 异常信息，失败时存在 */
     readonly error?: string;
-    /** 是否属于宿主代理或传输边界故障（如未开代理、TauriTavern 不支持、HTML 回退、私网拦截等） */
+    /** 是否属于宿主代理或传输边界故障（如未开代理、TauriTavern 不支持、HTML 回退、私网拦截、WAF 拦截等） */
     readonly isTransportDiagnostic?: boolean;
     /** 是否属于接口鉴权失败（含 SillyTavern 将 401 改写为 400 Unauthorized 的场景） */
     readonly isAuthError?: boolean;
@@ -423,27 +437,6 @@ interface HtmlFallbackInspection {
     readonly snippet: string;
 }
 
-function looksLikeHtmlDocument(text: string): boolean {
-    const trimmed = text.trimStart();
-    if (!trimmed) {
-        return false;
-    }
-    return (
-        /^<!doctype\s+html/i.test(trimmed) ||
-        /^<html[\s>]/i.test(trimmed) ||
-        /^<head[\s>]/i.test(trimmed) ||
-        /^<meta[\s>]/i.test(trimmed) ||
-        /<title>[^<]*tauritavern/i.test(trimmed) ||
-        /<meta[^>]+name=["']theme-color["']/i.test(trimmed)
-    );
-}
-
-function extractHtmlTitle(text: string): string | undefined {
-    const match = text.match(/<title>([^<]{1,120})<\/title>/i);
-    const cleaned = match?.[1]?.trim();
-    return cleaned || undefined;
-}
-
 async function readBoundedPrefixFromResponse(
     response: Response,
     maxChars: number,
@@ -540,6 +533,14 @@ function buildHtmlProxyFallbackMessage(
     return `酒馆代理请求未命中服务端 /proxy/ 转发接口，宿主返回了 HTML 网页内容${titleHint} [${displayUrl}]。请检查：(1) 当前宿主是否为支持 /proxy/ 的 SillyTavern Node 服务（TauriTavern 等前端外壳不支持酒馆代理，请改用「浏览器直连」）；(2) 若前端部署在 Nginx/Caddy 等反向代理后方，请检查反代配置是否将 /proxy/ 路径回退到了前端 index.html。`;
 }
 
+function buildDirectHtmlFallbackMessage(
+    displayUrl: string,
+    inspection: HtmlFallbackInspection
+): string {
+    const titleHint = inspection.title ? `（页面标题: ${inspection.title}）` : '';
+    return `目标地址返回了 HTML 网页而非 API 接口响应${titleHint} [${displayUrl}]：请检查服务地址、接口路径是否正确，或确认服务未返回登录/安全验证页面`;
+}
+
 function isGenericGatewayServerErrorText(rawText: string): boolean {
     const trimmed = rawText.trim();
     return !trimmed || trimmed === 'Internal Server Error' || /^Error in CORS proxy/i.test(trimmed);
@@ -549,10 +550,14 @@ function isAuthFailureSignal(
     status: number,
     statusText: string,
     rawText: string,
-    isRelayMode: boolean
+    isRelayMode: boolean,
+    isHtmlResponse = false
 ): boolean {
-    if (status === 401 || status === 403) {
+    if (status === 401) {
         return true;
+    }
+    if (status === 403) {
+        return !isHtmlResponse;
     }
     // 官方 SillyTavern util.js forwardFetchResponse() 会刻意将上游 401 改写为 400 并保留 statusText/响应体
     if (isRelayMode && status === 400) {
@@ -696,9 +701,34 @@ export class HttpClient {
                         );
                     }
 
+                    const headerContentType =
+                        typeof response.headers?.get === 'function'
+                            ? response.headers.get('content-type') || undefined
+                            : undefined;
+                    const wafOrHtmlCheck =
+                        response.status === 403 || response.status === 503
+                            ? looksLikeCloudflareOrHtmlChallenge(
+                                  rawText,
+                                  headerContentType,
+                                  response.headers
+                              )
+                            : undefined;
+
+                    if (wafOrHtmlCheck?.isWafChallenge) {
+                        const titlePart = wafOrHtmlCheck.title ? `（${wafOrHtmlCheck.title}）` : '';
+                        throw new HttpError(
+                            response.status,
+                            `目标站点触发了 Cloudflare / WAF 安全拦截 (HTTP ${response.status})${titlePart} [${displayUrl}]：这通常并非 API Key 错误，请检查节点网络、先在浏览器通过站点验证，或改用无前端质询的中转接口`,
+                            displayUrl,
+                            details,
+                            { isTransportDiagnostic: true, headers: response.headers }
+                        );
+                    }
+
                     if (
                         isRelayMode &&
                         response.status === 403 &&
+                        !wafOrHtmlCheck?.isHtml &&
                         /csrf|forbidden/i.test(rawText || response.statusText)
                     ) {
                         throw new HttpError(
@@ -745,7 +775,8 @@ export class HttpClient {
                         response.status,
                         response.statusText,
                         rawText,
-                        isRelayMode
+                        isRelayMode,
+                        wafOrHtmlCheck?.isHtml ?? false
                     );
                     const error = new HttpError(
                         response.status,
@@ -771,17 +802,18 @@ export class HttpClient {
                     throw error;
                 }
 
-                if (isProxied) {
-                    const htmlFallback = await inspectHtmlFallbackResponse(response, signal);
-                    if (htmlFallback) {
-                        throw new HttpError(
-                            502,
-                            buildHtmlProxyFallbackMessage(displayUrl, htmlFallback),
-                            displayUrl,
-                            htmlFallback.snippet || undefined,
-                            { isTransportDiagnostic: true, headers: response.headers }
-                        );
-                    }
+                const htmlFallback = await inspectHtmlFallbackResponse(response, signal);
+                if (htmlFallback) {
+                    const fallbackMessage = isProxied
+                        ? buildHtmlProxyFallbackMessage(displayUrl, htmlFallback)
+                        : buildDirectHtmlFallbackMessage(displayUrl, htmlFallback);
+                    throw new HttpError(
+                        502,
+                        fallbackMessage,
+                        displayUrl,
+                        htmlFallback.snippet || undefined,
+                        { isTransportDiagnostic: true, headers: response.headers }
+                    );
                 }
 
                 handoffToResponse = true;
@@ -905,11 +937,19 @@ export class HttpClient {
     /** 测试指定服务接口的连通性与往返延迟 */
     public async ping(url: string, options: PingOptions = {}): Promise<PingResult> {
         const start = Date.now();
-        const { timeoutMs = 5000, headers, transport, signal } = options;
+        const {
+            timeoutMs = 5000,
+            method = 'GET',
+            body,
+            headers,
+            transport,
+            signal,
+        } = options;
 
         try {
             const response = await this.fetch(url, {
-                method: 'GET',
+                method,
+                body,
                 headers,
                 timeoutMs,
                 retries: 0,
@@ -918,20 +958,66 @@ export class HttpClient {
             });
             const rawCt =
                 typeof response.headers?.get === 'function'
-                    ? (response.headers.get('content-type') || '').toLowerCase()
+                    ? (response.headers.get('content-type') || '')
+                          .trim()
+                          .toLowerCase()
+                          .split(';')[0]
                     : '';
-            if (
-                response.ok &&
-                (rawCt.includes('text/html') || rawCt.includes('application/xhtml+xml'))
-            ) {
-                releaseResponseAbortCleanup(response);
-                return {
-                    ok: false,
-                    status: response.status,
-                    latencyMs: Date.now() - start,
-                    isTransportDiagnostic: true,
-                    error: `目标地址返回了 HTML 网页而非 API 接口响应 [${url}]：请检查服务地址、接口路径是否正确，或确认服务已正常开启 API`,
-                };
+
+            if (response.ok) {
+                const isDeclaredHtml =
+                    rawCt === 'text/html' || rawCt === 'application/xhtml+xml';
+                const isDeclaredSvg = rawCt === 'image/svg+xml';
+                const shouldInspectPrefix =
+                    isDeclaredHtml ||
+                    isDeclaredSvg ||
+                    !rawCt ||
+                    rawCt === 'text/plain' ||
+                    rawCt.includes('xml');
+
+                if (isDeclaredHtml) {
+                    releaseResponseAbortCleanup(response);
+                    return {
+                        ok: false,
+                        status: response.status,
+                        latencyMs: Date.now() - start,
+                        probedMethod: method,
+                        contentType: rawCt,
+                        isTransportDiagnostic: true,
+                        error: `目标地址返回了 HTML 网页而非 API 接口响应 [${url}]：请检查服务地址、接口路径是否正确，或确认服务已正常开启 API`,
+                    };
+                }
+
+                if (shouldInspectPrefix) {
+                    const prefix = await readBoundedPrefixFromResponse(response, 512, signal);
+                    const trimmedPrefix = prefix.trimStart();
+                    if (looksLikeHtmlDocument(trimmedPrefix)) {
+                        releaseResponseAbortCleanup(response);
+                        return {
+                            ok: false,
+                            status: response.status,
+                            latencyMs: Date.now() - start,
+                            probedMethod: method,
+                            contentType: rawCt || undefined,
+                            isTransportDiagnostic: true,
+                            error: `目标地址返回了 HTML 网页而非 API 接口响应 [${url}]：请检查服务地址、接口路径是否正确，或确认服务已正常开启 API`,
+                        };
+                    }
+                    if (
+                        isDeclaredSvg ||
+                        /^\s*(?:<svg[\s>]|<\?xml\b)/i.test(trimmedPrefix)
+                    ) {
+                        releaseResponseAbortCleanup(response);
+                        return {
+                            ok: false,
+                            status: response.status,
+                            latencyMs: Date.now() - start,
+                            probedMethod: method,
+                            contentType: rawCt || undefined,
+                            error: `目标地址返回了 SVG/XML 标记内容而非有效 API 响应 [${url}]`,
+                        };
+                    }
+                }
             }
             releaseResponseAbortCleanup(response);
 
@@ -939,6 +1025,8 @@ export class HttpClient {
                 ok: response.ok,
                 status: response.status,
                 latencyMs: Date.now() - start,
+                probedMethod: method,
+                contentType: rawCt || undefined,
                 error: response.ok ? undefined : `HTTP ${response.status} ${response.statusText}`,
             };
         } catch (err: unknown) {
@@ -947,10 +1035,19 @@ export class HttpClient {
                 const message = err.isTransportDiagnostic
                     ? err.statusText
                     : `HTTP ${err.status}${err.statusText ? ` ${err.statusText}` : ''}${brief && brief !== err.statusText ? ` (${brief})` : ''}`;
+                const ctHeader =
+                    typeof err.headers?.get === 'function'
+                        ? (err.headers.get('content-type') || '')
+                              .trim()
+                              .toLowerCase()
+                              .split(';')[0]
+                        : undefined;
                 return {
                     ok: false,
                     status: err.status,
                     latencyMs: Date.now() - start,
+                    probedMethod: method,
+                    contentType: ctHeader || undefined,
                     error: message,
                     isTransportDiagnostic: err.isTransportDiagnostic,
                     isAuthError: err.isAuthError,
@@ -960,9 +1057,210 @@ export class HttpClient {
                 ok: false,
                 status: undefined,
                 latencyMs: Date.now() - start,
+                probedMethod: method,
                 error: err instanceof Error ? err.message : String(err),
             };
         }
+    }
+}
+
+/** 路径方法不定时的 GET -> POST 自适应检查配置 */
+export interface PostFallbackProbeOptions {
+    readonly transport?: TransportMode;
+    readonly signal?: AbortSignal;
+    readonly timeoutMs?: number;
+    readonly headers?: Record<string, string>;
+    readonly postHeaders?: Record<string, string>;
+    readonly postBody?: BodyInit;
+    readonly fallbackStatuses?: ReadonlySet<number>;
+    readonly shouldFallback?: (getResult: PingResult) => boolean;
+}
+
+const DEFAULT_POST_FALLBACK_STATUSES = new Set([404]);
+
+/** 先执行 GET 检查；未遇传输故障且命中回退条件（默认 404）时在剩余超时预算内补发一次 POST 复核。 */
+export async function probeTargetWithPostFallback(
+    client: Pick<HttpClient, 'ping'>,
+    url: string,
+    options: PostFallbackProbeOptions = {}
+): Promise<PingResult> {
+    const timeoutMs = options.timeoutMs ?? 5000;
+    const startedAt = Date.now();
+    const getResult = await client.ping(url, {
+        method: 'GET',
+        headers: options.headers,
+        transport: options.transport,
+        timeoutMs,
+        signal: options.signal,
+    });
+    if (options.signal?.aborted || getResult.ok || getResult.isTransportDiagnostic) {
+        return getResult;
+    }
+    const fallbackStatuses = options.fallbackStatuses ?? DEFAULT_POST_FALLBACK_STATUSES;
+    const shouldRetryPost = options.shouldFallback
+        ? options.shouldFallback(getResult)
+        : typeof getResult.status === 'number' && fallbackStatuses.has(getResult.status);
+    if (!shouldRetryPost) {
+        return getResult;
+    }
+
+    const elapsed = Date.now() - startedAt;
+    const remainingTimeoutMs = Math.max(1000, timeoutMs - elapsed);
+    const postResult = await client.ping(url, {
+        method: 'POST',
+        headers: options.postHeaders ?? options.headers,
+        body: options.postBody ?? '{}',
+        transport: options.transport,
+        timeoutMs: remainingTimeoutMs,
+        signal: options.signal,
+    });
+    return {
+        ...postResult,
+        latencyMs: Date.now() - startedAt,
+    };
+}
+
+/** 确定性压缩流解包结果 */
+export type BinaryUnwrapResult =
+    | { readonly kind: 'ok'; readonly bytes: Uint8Array; readonly decompressed: boolean }
+    | { readonly kind: 'zstd' };
+
+function hasBytesPrefix(bytes: Uint8Array, prefix: readonly number[]): boolean {
+    if (bytes.length < prefix.length) return false;
+    for (let i = 0; i < prefix.length; i++) {
+        if (bytes[i] !== prefix[i]) return false;
+    }
+    return true;
+}
+
+/** 识别确定性压缩流（拦截 proxy 漏解压的 zstd 流；若运行环境支持则尝试标准 gzip 解压） */
+export async function unwrapBinaryResponseEncoding(
+    bytes: Uint8Array
+): Promise<BinaryUnwrapResult> {
+    // Zstandard frame magic: 28 B5 2F FD
+    if (hasBytesPrefix(bytes, [0x28, 0xb5, 0x2f, 0xfd])) {
+        return { kind: 'zstd' };
+    }
+    // gzip magic: 1F 8B
+    if (hasBytesPrefix(bytes, [0x1f, 0x8b]) && typeof DecompressionStream !== 'undefined') {
+        try {
+            const copy = new Uint8Array(bytes.byteLength);
+            copy.set(bytes);
+            const stream = new Blob([copy.buffer])
+                .stream()
+                .pipeThrough(new DecompressionStream('gzip'));
+            const buffer = await new Response(stream).arrayBuffer();
+            return {
+                kind: 'ok',
+                bytes: new Uint8Array(buffer),
+                decompressed: true,
+            };
+        } catch {
+            // 解压失败时保留原字节交由上层诊断
+        }
+    }
+    return { kind: 'ok', bytes, decompressed: false };
+}
+
+/** 将非预期响应字节格式化为安全可读摘要，避免半截 XML/HTML 标签与控制字符乱码 */
+export function formatUnexpectedBodyPreview(
+    bytes: Uint8Array,
+    contentType?: string
+): string {
+    if (bytes.length === 0) {
+        return '空响应体 (0 字节)';
+    }
+    const sample = bytes.subarray(0, Math.min(bytes.length, 2048));
+    let decoded = '';
+    try {
+        decoded = new TextDecoder('utf-8', { fatal: false }).decode(sample);
+    } catch {
+        decoded = '';
+    }
+    const controlCount = [...decoded].filter((ch) => {
+        const code = ch.charCodeAt(0);
+        return code === 0xfffd || (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d);
+    }).length;
+    const looksBinary = !decoded || controlCount / Math.max(1, decoded.length) > 0.12;
+    const normalizedCt = (contentType || '').trim().toLowerCase().split(';')[0];
+
+    if (looksBinary) {
+        const hexPrefix = Array.from(bytes.subarray(0, 8), (b) =>
+            b.toString(16).toUpperCase().padStart(2, '0')
+        ).join(' ');
+        const ctPart = normalizedCt ? `, Content-Type: ${normalizedCt}` : '';
+        return `非预期二进制响应 (${bytes.length} 字节${ctPart}, 前缀: ${hexPrefix})`;
+    }
+
+    const trimmed = decoded.trimStart();
+    const isSvg = normalizedCt === 'image/svg+xml' || /^<svg[\s>]/i.test(trimmed);
+    const isHtml =
+        normalizedCt === 'text/html' ||
+        normalizedCt === 'application/xhtml+xml' ||
+        looksLikeHtmlDocument(trimmed);
+    if (isSvg || isHtml) {
+        const title = extractHtmlTitle(decoded);
+        const kindLabel = isSvg ? 'SVG 矢量文档' : 'HTML 网页';
+        const titlePart = title ? `（标题: ${title}）` : '';
+        const ctPart = normalizedCt ? ` [${normalizedCt}]` : '';
+        return `返回了 ${kindLabel}${titlePart}${ctPart}`;
+    }
+
+    const singleLine = trimmed.replace(/\s+/g, ' ').trim();
+    return singleLine.length > 180 ? `${singleLine.slice(0, 180)}...` : singleLine;
+}
+
+/** 计算多阶段请求链路的剩余超时预算；若总预算已耗尽则明确报错中断 */
+export function computeRemainingTimeoutMs(
+    startTime: number,
+    maxTimeoutMs: number,
+    serviceLabel: string,
+    actionLabel = '生图响应超时'
+): number {
+    const elapsedMs = Math.max(0, Date.now() - startTime);
+    const remainingMs = maxTimeoutMs - elapsedMs;
+    if (remainingMs <= 0) {
+        const timeoutSec = Math.max(1, Math.round(maxTimeoutMs / 1000));
+        const cleanLabel = serviceLabel.trim();
+        const prefix = /[A-Za-z0-9]$/.test(cleanLabel) ? `${cleanLabel} ` : cleanLabel;
+        throw new Error(`${prefix}${actionLabel} (${timeoutSec}s)`);
+    }
+    return remainingMs;
+}
+
+/** 安全读取并解析 JSON 响应，避免消费体后流不可二次读取导致吞掉非 JSON 错包摘要 */
+export async function parseJsonResponseSafely<T = unknown>(
+    response: Response,
+    serviceLabel: string
+): Promise<T> {
+    const contentType =
+        typeof response.headers?.get === 'function'
+            ? response.headers.get('content-type') || undefined
+            : undefined;
+
+    if (typeof response.text === 'function') {
+        const rawText = await response.text();
+        const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+        if (!cleaned) {
+            throw new Error(`${serviceLabel} 返回了空响应体 (0 字节)`);
+        }
+        try {
+            return JSON.parse(cleaned) as T;
+        } catch {
+            const rawBytes = new TextEncoder().encode(rawText);
+            const preview = formatUnexpectedBodyPreview(rawBytes, contentType);
+            throw new Error(
+                `${serviceLabel} 响应格式异常（非有效 JSON）${preview ? `: ${preview}` : ''}`
+            );
+        }
+    }
+
+    try {
+        return (await response.json()) as T;
+    } catch (err: unknown) {
+        throw new Error(
+            `${serviceLabel} 响应 JSON 解析失败: ${err instanceof Error ? err.message : String(err)}`
+        );
     }
 }
 

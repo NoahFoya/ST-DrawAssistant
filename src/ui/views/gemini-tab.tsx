@@ -21,7 +21,8 @@ import {
 import { ProviderTabState, CustomBodyJsonController } from '../state';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { uiCatalog } from '../../config/ui-catalog';
-import { ProviderTabLayout, createProviderTabView } from './provider-tab-layout';
+import { ProviderTabLayout, createProviderTabDescriptor, type ProviderTabController } from './provider-tab-layout';
+import type { StatefulSettingsTabDescriptor } from '../types';
 import { CustomBodyJsonCard } from './cloud-tab-helpers';
 import {
     GEMINI_API_BASE,
@@ -115,73 +116,83 @@ function GeminiTab(props: {
     );
 }
 
-export function createGeminiTabView() {
-    let customBodyJson: CustomBodyJsonController | null = null;
-
-    const geminiRules = getProviderServiceProfileRules('gemini');
-    const vm = new ProviderTabState({
-        provider: 'gemini',
-        defaultServerUrl: GEMINI_API_BASE,
-        defaultServiceId: GEMINI_OFFICIAL_SERVICE_ID,
-        serviceProfiles: {
-            defaultUrls: { ...(geminiRules?.defaultUrls || {}) },
-        },
-        idPrefix: 'gemini_',
-        promptMessageForNew: '请输入新生图参数预设名称:',
-        defaultNewName: '新建预设',
-        defaultModels: GEMINI_MODEL_OPTIONS,
-        defaultDraftTemplate: () => ({
-            baseModel: 'gemini-2.5-flash-image',
-            aspectRatio: 'auto',
-        }),
-        onPresetApplied: (_preset, draft) => {
-            customBodyJson?.syncFromDraft((draft.customBodyJson as string) || '');
-        },
-        canPerformAction: (action) => {
-            if ((action === 'save' || action === 'saveAs') && customBodyJson && !customBodyJson.isValid.value) {
-                return {
-                    allowed: false,
-                    message: '自定义请求体 JSON 语法格式不正确，无法保存预设。请检查括号与双引号',
-                };
-            }
-            return { allowed: true };
-        },
-        validateRequired: (cfg) => {
-            const missing: string[] = [];
-            const effectiveModel = getEffectiveModel(cfg);
-            if (!effectiveModel) missing.push('模型标识 (预置或自定义)');
-            if (!cfg.aspectRatio) missing.push('画幅比例');
-            return missing;
-        },
-    });
-
-    customBodyJson = new CustomBodyJsonController(vm.presetController);
-
-    const tabCopy = uiCatalog.providers.tabs.gemini;
-
-    const modelFields = createCloudModelFields({
-        defaultBaseModel: 'gemini-2.5-flash-image',
-        getModelOptions: () => vm.effectiveModelOptions.value,
-        customModelPlaceholder: tabCopy.customModelPlaceholder,
-        customModelTooltip: tabCopy.customModelTooltip,
-        getPromptPresetOptions: () => vm.promptPresetOptions.value,
-    });
-
-    const imageConfigFields = GEMINI_IMAGE_CONFIG_FIELDS;
-
-    return createProviderTabView({
+export function createGeminiTabDescriptor(): StatefulSettingsTabDescriptor<ProviderTabController> {
+    return createProviderTabDescriptor({
         id: 'gemini',
         title: getTabDisplayTitle('gemini'),
-        className: 'da-tab-pane da-view-gemini',
-        vm,
-        customBodyJson,
-        render: () => (
-            <GeminiTab
-                vm={vm}
-                modelFields={modelFields}
-                imageConfigFields={imageConfigFields}
-                customBodyJson={customBodyJson!}
-            />
-        ),
+        className: 'da-view-gemini',
+        setup: () => {
+            let customBodyJson: CustomBodyJsonController | null = null;
+
+            const geminiRules = getProviderServiceProfileRules('gemini');
+            const vm = new ProviderTabState({
+                provider: 'gemini',
+                defaultServerUrl: GEMINI_API_BASE,
+                defaultServiceId: GEMINI_OFFICIAL_SERVICE_ID,
+                serviceProfiles: {
+                    defaultUrls: { ...(geminiRules?.defaultUrls || {}) },
+                },
+                idPrefix: 'gemini_',
+                promptMessageForNew: '请输入新生图参数预设名称:',
+                defaultNewName: '新建预设',
+                defaultModels: GEMINI_MODEL_OPTIONS,
+                defaultDraftTemplate: () => ({
+                    baseModel: 'gemini-2.5-flash-image',
+                    aspectRatio: 'auto',
+                }),
+                onPresetApplied: (_preset, draft) => {
+                    customBodyJson?.syncFromDraft((draft.customBodyJson as string) || '');
+                },
+                canPerformAction: (action) => {
+                    if (
+                        (action === 'save' || action === 'saveAs') &&
+                        customBodyJson &&
+                        !customBodyJson.isValid.value
+                    ) {
+                        return {
+                            allowed: false,
+                            message:
+                                '自定义请求体 JSON 语法格式不正确，无法保存预设。请检查括号与双引号',
+                        };
+                    }
+                    return { allowed: true };
+                },
+                validateRequired: (cfg) => {
+                    const missing: string[] = [];
+                    const effectiveModel = getEffectiveModel(cfg);
+                    if (!effectiveModel) missing.push('模型标识 (预置或自定义)');
+                    if (!cfg.aspectRatio) missing.push('画幅比例');
+                    return missing;
+                },
+            });
+
+            const jsonController = new CustomBodyJsonController(vm.presetController);
+            customBodyJson = jsonController;
+
+            const tabCopy = uiCatalog.providers.tabs.gemini;
+
+            const modelFields = createCloudModelFields({
+                defaultBaseModel: 'gemini-2.5-flash-image',
+                getModelOptions: () => vm.effectiveModelOptions.value,
+                customModelPlaceholder: tabCopy.customModelPlaceholder,
+                customModelTooltip: tabCopy.customModelTooltip,
+                getPromptPresetOptions: () => vm.promptPresetOptions.value,
+            });
+
+            const imageConfigFields = GEMINI_IMAGE_CONFIG_FIELDS;
+
+            return {
+                vm,
+                customBodyJson: jsonController,
+                render: () => (
+                    <GeminiTab
+                        vm={vm}
+                        modelFields={modelFields}
+                        imageConfigFields={imageConfigFields}
+                        customBodyJson={jsonController}
+                    />
+                ),
+            };
+        },
     });
 }

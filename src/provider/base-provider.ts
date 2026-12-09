@@ -24,10 +24,125 @@ import {
     httpClient,
     resolveHttpErrorMessage,
     sleepWithSignal,
+    validateHttpEndpointUrl,
     type HttpClient,
     type HttpRequestOptions,
     type PingResult,
 } from '../util/http-client';
+
+/** 检查接口时收到空请求体、方法不受理或参数缺省仍表明服务可达的 HTTP 状态码 */
+export const DEFAULT_REACHABLE_ERROR_STATUSES = new Set([400, 405, 415, 422]);
+
+/** HTTP 连通性检查结果分类选项 */
+export interface HttpProbeClassificationOptions {
+    /** 视为可达的非 2xx 状态码集合，默认 [400, 405, 415, 422] */
+    readonly reachableStatuses?: ReadonlySet<number>;
+    /** 明确触发回退检测的 HTTP 状态码集合（优先于 >= 500 宕机判定，例如 501 Not Implemented） */
+    readonly fallbackStatuses?: ReadonlySet<number>;
+    /** 可达提示文案生成器 */
+    readonly okMessage: (latencyMs: number) => string;
+    /** 可达时是否附加非阻断警告标记 */
+    readonly okWarning?: boolean;
+    /** 鉴权失败文案前缀 */
+    readonly authMessagePrefix?: string;
+    /** 是否将非 WAF 的 401/403 降级为可点击查看细节的非阻断警告态 */
+    readonly treatAuthErrorAsWarning?: boolean;
+    /** `treatAuthErrorAsWarning` 命中时生成的提示文案 */
+    readonly warningAuthMessage?: (latencyMs: number) => string;
+    /** 格式化 Ping 失败的回调 */
+    readonly formatFailure: (pingResult: PingResult, authPrefix?: string) => ProviderHealthResult;
+}
+
+/** HTTP 连通性检查结果语义分类 */
+export type HttpProbeOutcome =
+    | { readonly kind: 'reachable'; readonly result: ProviderHealthResult }
+    | { readonly kind: 'auth_error'; readonly result: ProviderHealthResult }
+    | { readonly kind: 'error'; readonly result: ProviderHealthResult }
+    | { readonly kind: 'try_fallback'; readonly ping: PingResult };
+
+function isPingNetworkOrServerDown(pingResult: PingResult): boolean {
+    return (
+        pingResult.status === undefined ||
+        pingResult.status >= 500 ||
+        Boolean(
+            pingResult.error &&
+                (pingResult.error.includes('ECONNREFUSED') ||
+                    pingResult.error.includes('ENOTFOUND') ||
+                    pingResult.error.includes('Failed to fetch'))
+        )
+    );
+}
+
+/** 统一分类底层 PingResult，避免各引擎重复编写状态码与网络故障判断分支 */
+export function classifyHttpProbeResult(
+    pingResult: PingResult,
+    options: HttpProbeClassificationOptions
+): HttpProbeOutcome {
+    if (pingResult.isTransportDiagnostic) {
+        return {
+            kind: 'error',
+            result: options.formatFailure(pingResult, options.authMessagePrefix),
+        };
+    }
+
+    if (pingResult.isAuthError || pingResult.status === 401 || pingResult.status === 403) {
+        if (options.treatAuthErrorAsWarning) {
+            return {
+                kind: 'reachable',
+                result: {
+                    status: 'ok',
+                    warning: true,
+                    latencyMs: pingResult.latencyMs,
+                    message: options.warningAuthMessage
+                        ? options.warningAuthMessage(pingResult.latencyMs)
+                        : `服务接口可达 (${pingResult.latencyMs}ms)，但鉴权返回 HTTP ${pingResult.status ?? 401}`,
+                },
+            };
+        }
+        return {
+            kind: 'auth_error',
+            result: options.formatFailure(pingResult, options.authMessagePrefix),
+        };
+    }
+
+    const reachableStatuses = options.reachableStatuses ?? DEFAULT_REACHABLE_ERROR_STATUSES;
+    if (
+        pingResult.ok ||
+        (pingResult.status !== undefined && reachableStatuses.has(pingResult.status))
+    ) {
+        return {
+            kind: 'reachable',
+            result: {
+                status: 'ok',
+                ...(options.okWarning ? { warning: true } : {}),
+                latencyMs: pingResult.latencyMs,
+                message: options.okMessage(pingResult.latencyMs),
+            },
+        };
+    }
+
+    if (
+        pingResult.status !== undefined &&
+        options.fallbackStatuses?.has(pingResult.status)
+    ) {
+        return {
+            kind: 'try_fallback',
+            ping: pingResult,
+        };
+    }
+
+    if (isPingNetworkOrServerDown(pingResult)) {
+        return {
+            kind: 'error',
+            result: options.formatFailure(pingResult),
+        };
+    }
+
+    return {
+        kind: 'try_fallback',
+        ping: pingResult,
+    };
+}
 import { DEFAULT_TASK_TIMEOUT_MS } from '../config/constants';
 import { getDefaultProviderRuntime } from '../util/provider-runtime';
 import { logger } from '../util/logger';
@@ -252,13 +367,39 @@ export abstract class BaseGenerationProvider implements GenerationProvider {
     }
 
     /**
-     * 标准化服务基础地址，去除末尾连续斜杠。
+     * 标准化服务基础地址，去除首尾空白及末尾连续斜杠。
      *
      * @param url 待规整的 URL 字符串
-     * @returns 末尾不含斜杠的标准基础地址
+     * @returns 规整后的基础地址
      */
     protected normalizeUrl(url: string): string {
-        return url.replace(/\/+$/, '');
+        return url.trim().replace(/\/+$/, '');
+    }
+
+    /** 校验服务端地址格式与 http(s):// 协议前缀 */
+    protected validateServerUrl(
+        rawUrl: string | undefined,
+        options: {
+            readonly emptyMessage: string;
+            readonly example?: string;
+            readonly label?: string;
+        }
+    ): { readonly ok: true; readonly url: string } | { readonly ok: false; readonly message: string } {
+        const check = validateHttpEndpointUrl(rawUrl ?? '', options);
+        return check.ok
+            ? { ok: true, url: check.normalizedUrl }
+            : { ok: false, message: check.message };
+    }
+
+    /** 统一分类底层连通性检查结果 */
+    protected classifyProbeResult(
+        pingResult: PingResult,
+        options: Omit<HttpProbeClassificationOptions, 'formatFailure'>
+    ): HttpProbeOutcome {
+        return classifyHttpProbeResult(pingResult, {
+            ...options,
+            formatFailure: (res, prefix) => this.formatPingFailure(res, prefix),
+        });
     }
 
     /**

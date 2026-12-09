@@ -17,7 +17,7 @@ import {
 } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
 import { logger } from '../../util/logger';
-import { ICONS } from '../components/icons';
+import { Icon } from '../components/icon';
 import { Toast } from '../feedback/toast';
 import { ButtonControl } from '../framework/controls';
 import { uiCatalog } from '../../config/ui-catalog';
@@ -230,8 +230,9 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
                                     <div className="da-static-preset-group__left">
                                         <span
                                             className={`da-static-preset-chevron${isExpanded ? ' is-expanded' : ''}`}
-                                            dangerouslySetInnerHTML={{ __html: ICONS.chevronRight }}
-                                        />
+                                        >
+                                            <Icon name="chevronRight" size={14} />
+                                        </span>
                                         <span className="da-static-preset-group__title">
                                             {cat.label}
                                         </span>

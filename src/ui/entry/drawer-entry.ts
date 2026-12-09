@@ -13,8 +13,7 @@ import { EXTENSION_TITLE } from '../../config/constants';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
-import { SwitchControl } from '../framework/controls';
-import { mountPreactControlSlot, type PreactControlSlotHandle } from '../framework/preact-adapter';
+import { createControlSlot, SwitchControl, type ControlSlotHandle } from '../framework/controls';
 import { Toast } from '../feedback/toast';
 
 export interface DrawerEntryOptions {
@@ -29,7 +28,7 @@ export class DrawerEntry implements Disposable {
     private wandItemEl: HTMLElement | null = null;
     private drawerBlockEl: HTMLElement | null = null;
     private unsubscribeSettings: (() => void) | null = null;
-    private readonly switchSlots: PreactControlSlotHandle[] = [];
+    private readonly switchSlots: ControlSlotHandle[] = [];
 
     constructor(private readonly options: DrawerEntryOptions = {}) {}
 
@@ -214,7 +213,7 @@ export class DrawerEntry implements Disposable {
         getValue: () => boolean,
         onToggle: (checked: boolean) => void
     ): HTMLElement {
-        const slot = mountPreactControlSlot(() =>
+        const slot = createControlSlot(() =>
             h(SwitchControl, {
                 value: getValue(),
                 onChange: (checked) => {

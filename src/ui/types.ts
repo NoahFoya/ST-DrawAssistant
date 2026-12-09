@@ -5,6 +5,7 @@
  * 为 UI 系统确立统一生命周期管理、受控基础控件交互与页面选项卡装配基础规范。
  */
 
+import type { ComponentChild } from 'preact';
 import type { Disposable } from '@types';
 
 export type { Disposable };
@@ -50,31 +51,16 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 export type BadgeVariant = 'primary' | 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
 /**
- * 主设置面板选项卡视图接口。
+ * 主设置面板选项卡控制器接口定义。
  */
-export interface SettingsView extends Disposable {
-    /** 选项卡唯一标识 */
-    readonly id: string;
+export interface TabController extends Disposable {
+    /** 选项卡进入激活或弹窗重新打开时触发 */
+    activate?(): void;
 
-    /** 选项卡显示名称 */
-    readonly title: string;
+    /** 离开选项卡或弹窗关闭时触发 */
+    deactivate?(): void;
 
-    /** 视图根 DOM 元素 */
-    readonly element: HTMLElement;
-
-    /**
-     * 选项卡激活时触发。
-     * 用于从持久化配置拉取最新数据填充控件，并建立表单基准快照。
-     */
-    activate(): void;
-
-    /**
-     * 离开选项卡时触发。
-     * 用于保存草稿、解除局部监听或释放临时展示资源。
-     */
-    deactivate(): void;
-
-    /** 可选：判断当前视图是否存在尚未保存的预设/配置草稿 */
+    /** 可选：判断当前控制器是否存在尚未保存的预设/配置草稿 */
     hasUnsavedChanges?(): boolean;
 
     /** 可选：触发保存未保存草稿（返回 true 表示保存成功或无需保存） */
@@ -83,6 +69,28 @@ export interface SettingsView extends Disposable {
     /** 可选：放弃当前视图全部未保存草稿并恢复持久化快照 */
     discardUnsavedChanges?(): void;
 
-    /** 可选：在多子页签视图内部切换至指定子页签 */
+    /** 可选：在多子页签或锚点卡片视图内部定位至指定子目标 */
     navigateToSubTab?(subTab: string): void;
 }
+
+/** 无独立状态控制器的声明式设置选项卡描述符 */
+export interface StatelessSettingsTabDescriptor {
+    readonly id: string;
+    readonly title: string;
+    readonly className?: string;
+    readonly render: () => ComponentChild;
+}
+
+/** 托管状态控制器的声明式设置选项卡描述符 */
+export interface StatefulSettingsTabDescriptor<TState extends TabController> {
+    readonly id: string;
+    readonly title: string;
+    readonly className?: string;
+    readonly createState: () => TState;
+    readonly render: (state: TState) => ComponentChild;
+}
+
+/** 主设置面板选项卡声明式描述符 */
+export type SettingsTabDescriptor<TState extends TabController = TabController> =
+    | StatelessSettingsTabDescriptor
+    | StatefulSettingsTabDescriptor<TState>;

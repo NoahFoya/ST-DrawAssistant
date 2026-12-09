@@ -16,7 +16,7 @@ import {
 } from '../../../domain';
 import { AI_TASK_LIST, getAiTaskDefinition } from '../../../pipeline/llm/ai-task-registry';
 import { downloadJsonFile } from '../../../util/browser-io';
-import { ICONS } from '../../components/icons';
+import { Icon } from '../../components/icon';
 import { PresetToolbar, type PresetActionType } from '../../composite/preset-toolbar';
 import { ConfirmDialog } from '../../feedback/confirm-dialog';
 import { Toast } from '../../feedback/toast';
@@ -322,14 +322,14 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                     <ButtonControl
                         size="sm"
                         variant="secondary"
-                        icon={ICONS.fileImport}
+                        icon="fileImport"
                         label={PROMPTS_UI.actions.importSt}
                         onClick={() => stFileInputRef.current?.click()}
                     />
                     <ButtonControl
                         size="sm"
                         variant="ghost"
-                        icon={ICONS.refresh}
+                        icon="refresh"
                         label={PROMPTS_UI.actions.restoreBuiltin}
                         onClick={() => void handleRestoreBuiltin()}
                     />
@@ -380,7 +380,7 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                     <ButtonControl
                         size="sm"
                         variant="ghost"
-                        icon={samplingOpen ? ICONS.chevronDown : ICONS.chevronRight}
+                        icon={samplingOpen ? 'chevronDown' : 'chevronRight'}
                         label={samplingOpen ? '收起参数' : '展开参数'}
                         onClick={() => setSamplingOpen((v) => !v)}
                     />
@@ -490,21 +490,21 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                         <ButtonControl
                             size="sm"
                             variant="secondary"
-                            icon={ICONS.plus}
+                            icon="plus"
                             label={PROMPTS_UI.actions.addEntry}
                             onClick={() => state.addEntry()}
                         />
                         <ButtonControl
                             size="sm"
                             variant="ghost"
-                            icon={ICONS.chevronsUpDown}
+                            icon="chevronsUpDown"
                             label={PROMPTS_UI.actions.expandAll}
                             onClick={() => state.expandAllEntries()}
                         />
                         <ButtonControl
                             size="sm"
                             variant="ghost"
-                            icon={ICONS.chevronsDownUp}
+                            icon="chevronsDownUp"
                             label={PROMPTS_UI.actions.collapseAll}
                             onClick={() => state.collapseAllEntries()}
                         />
@@ -527,14 +527,15 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                                         className="da-ai-group-header"
                                         onClick={() => state.toggleGroupCollapsed(groupHeader.group)}
                                     >
-                                        <span
-                                            className="da-ai-group-arrow"
-                                            dangerouslySetInnerHTML={{
-                                                __html: collapsedGroups.has(groupHeader.group)
-                                                    ? ICONS.chevronRight
-                                                    : ICONS.chevronDown,
-                                            }}
-                                        />
+                                        <span className="da-ai-group-arrow">
+                                            <Icon
+                                                name={
+                                                    collapsedGroups.has(groupHeader.group)
+                                                        ? 'chevronRight'
+                                                        : 'chevronDown'
+                                                }
+                                            />
+                                        </span>
                                         <span className="da-ai-group-name">[{groupHeader.group}]</span>
                                         <BadgeView
                                             text={`${groupHeader.enabledCount}/${groupHeader.totalCount} 启用`}
@@ -572,22 +573,19 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                                         }}
                                     >
                                         <div className="da-ai-entry-row">
-                                            <span
-                                                className="da-ai-entry-grip"
-                                                title="拖拽排序"
-                                                dangerouslySetInnerHTML={{ __html: ICONS.grip }}
-                                            />
+                                            <span className="da-ai-entry-grip" title="拖拽排序">
+                                                <Icon name="grip" />
+                                            </span>
                                             <button
                                                 type="button"
                                                 className="da-ai-entry-expand"
                                                 aria-label={isExpanded ? '收起条目详情' : '展开条目详情'}
                                                 onClick={() => state.toggleEntryExpanded(entry.id)}
-                                                dangerouslySetInnerHTML={{
-                                                    __html: isExpanded
-                                                        ? ICONS.chevronDown
-                                                        : ICONS.chevronRight,
-                                                }}
-                                            />
+                                            >
+                                                <Icon
+                                                    name={isExpanded ? 'chevronDown' : 'chevronRight'}
+                                                />
+                                            </button>
                                             <SwitchControl
                                                 value={entry.enabled}
                                                 onChange={(checked) => state.toggleEntry(entry.id, checked)}
@@ -625,26 +623,26 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                                                     variant="icon"
                                                     tooltip={PROMPTS_UI.actions.moveUp}
                                                     disabled={idx === 0}
-                                                    icon={ICONS.chevronLeft}
+                                                    icon="chevronLeft"
                                                     onClick={() => state.moveEntry(idx, idx - 1)}
                                                 />
                                                 <ButtonControl
                                                     variant="icon"
                                                     tooltip={PROMPTS_UI.actions.moveDown}
                                                     disabled={idx === draft.entries.length - 1}
-                                                    icon={ICONS.chevronRight}
+                                                    icon="chevronRight"
                                                     onClick={() => state.moveEntry(idx, idx + 1)}
                                                 />
                                                 <ButtonControl
                                                     variant="icon"
                                                     tooltip={PROMPTS_UI.actions.duplicateEntry}
-                                                    icon={ICONS.copy}
+                                                    icon="copy"
                                                     onClick={() => state.duplicateEntry(entry.id)}
                                                 />
                                                 <ButtonControl
                                                     variant="icon"
                                                     tooltip={PROMPTS_UI.actions.deleteEntry}
-                                                    icon={ICONS.trash}
+                                                    icon="trash"
                                                     onClick={() => state.removeEntry(entry.id)}
                                                 />
                                             </div>

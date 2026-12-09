@@ -6,6 +6,8 @@
  */
 
 import type { NovelAIUcPreset } from '@types';
+import { detectImageMimeFromBytes } from '../../util/image-metadata';
+import { extractBriefErrorDetail, HttpError } from '../../util/http-client';
 import {
     NOVELAI_ACCOUNT_HOST,
     NOVELAI_IMAGE_HOST,
@@ -343,8 +345,15 @@ export function buildNovelAIRequestPayload(input: NovelAIRequestPayloadInput): B
     };
 }
 
-/** 响应体负载格式识别结果 */
-export type ResponseBodyType = 'zip' | 'json' | 'image' | 'unknown';
+/** 响应体内容格式识别结果 */
+export type ResponseBodyType =
+    | 'zip'
+    | 'base64-zip'
+    | 'base64-image'
+    | 'json'
+    | 'image'
+    | 'markup'
+    | 'unknown';
 
 /** 第三方中转服务返回的 JSON 图像响应格式 */
 export interface NovelAIGatewayResponse {
@@ -360,11 +369,24 @@ export interface NovelAIGatewayResponse {
     readonly msg?: string;
 }
 
+function extractLeadingTextPrefix(bytes: Uint8Array, maxBytes = 128): string {
+    const end = Math.min(bytes.length, maxBytes);
+    let idx = 0;
+    if (end >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+        idx = 3;
+    }
+    try {
+        return new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(idx, end)).trimStart();
+    } catch {
+        return '';
+    }
+}
+
 /**
- * 识别 HTTP 响应体的负载格式（ZIP 归档、JSON 响应、直接图像二进制流）。
+ * 识别 HTTP 响应体内容格式（ZIP 归档、正向位图、标记文档或 JSON）。
  */
 export function detectResponseBodyType(bytes: Uint8Array, contentTypeHeader = ''): ResponseBodyType {
-    const contentType = contentTypeHeader.toLowerCase();
+    const contentType = contentTypeHeader.trim().toLowerCase().split(';')[0];
 
     // 1. ZIP 二进制归档魔数: PK\x03\x04 (0x50 0x4B 0x03 0x04)
     if (
@@ -377,95 +399,82 @@ export function detectResponseBodyType(bytes: Uint8Array, contentTypeHeader = ''
         return 'zip';
     }
 
-    // 2. 常见图像文件魔数特征：
-    // PNG: 0x89 'P' 'N' 'G' (0x89 0x50 0x4E 0x47)
-    if (
-        bytes.length >= 4 &&
-        bytes[0] === 0x89 &&
-        bytes[1] === 0x50 &&
-        bytes[2] === 0x4e &&
-        bytes[3] === 0x47
-    ) {
-        return 'image';
-    }
-    // JPEG: 0xFF 0xD8 0xFF
-    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-        return 'image';
-    }
-    // WebP: RIFF....WEBP (bytes[0..3] === 'RIFF', bytes[8..11] === 'WEBP')
-    if (
-        bytes.length >= 12 &&
-        bytes[0] === 0x52 &&
-        bytes[1] === 0x49 &&
-        bytes[2] === 0x46 &&
-        bytes[3] === 0x46 &&
-        bytes[8] === 0x57 &&
-        bytes[9] === 0x45 &&
-        bytes[10] === 0x42 &&
-        bytes[11] === 0x50
-    ) {
+    // 2. 正向位图魔数白名单（PNG / JPEG / WebP / GIF / BMP / AVIF），统一复用 image-metadata 校验
+    if (detectImageMimeFromBytes(bytes)) {
         return 'image';
     }
 
-    // 3. HTTP 头部声明为 JSON
+    // 3. 标记文档前置拦截：避免将 image/svg+xml、XML 报错页或 HTML 网页误判为合法位图
+    const prefix = extractLeadingTextPrefix(bytes);
+    if (
+        contentType === 'image/svg+xml' ||
+        contentType === 'text/html' ||
+        contentType === 'application/xhtml+xml' ||
+        contentType === 'application/xml' ||
+        contentType === 'text/xml' ||
+        /^(?:<svg[\s>]|<\?xml\b|<!doctype\b|<html[\s>])/i.test(prefix)
+    ) {
+        return 'markup';
+    }
+
+    // 4. HTTP 头部声明为 JSON 或 JSON 起始定界符嗅探
     if (contentType.includes('application/json')) {
         return 'json';
     }
+    if (prefix.startsWith('{') || prefix.startsWith('[')) {
+        return 'json';
+    }
 
-    // 4. HTTP 头部声明为图像
+    // 5. 若非已知标记文本且声明为非 SVG 位图 MIME，回退兼容特殊二进制图像头
     if (contentType.startsWith('image/')) {
         return 'image';
     }
 
-    // 5. 容错解析 JSON 文本：跳过 UTF-8 BOM (0xEF 0xBB 0xBF) 及前导空白字符
-    let idx = 0;
-    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-        idx = 3;
+    // 6. 兼容部分网关以纯文本返回 Base64-ZIP（UEsDB...）或纯文本图像 Base64 / DataURL
+    if (prefix.startsWith('UEsDB')) {
+        return 'base64-zip';
     }
-    while (idx < bytes.length) {
-        const b = bytes[idx];
-        if (b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d) {
-            idx++;
-            continue;
-        }
-        if (b === 0x7b || b === 0x5b) {
-            return 'json';
-        }
-        break;
+    if (
+        /^data:image\/(?!svg\+xml)[a-z0-9.+-]+;base64,/i.test(prefix) ||
+        /^(?:iVBORw0KGgo|\/9j\/|R0lGOD|UklGR)/.test(prefix)
+    ) {
+        return 'base64-image';
     }
 
     return 'unknown';
+}
+
+/** 判断上游 400/422 报错是否因严格 Schema 校验拒绝了请求体中的 `token` 字段 */
+export function isNovelAITokenFieldRejectedError(err: unknown): boolean {
+    if (!(err instanceof HttpError) || (err.status !== 400 && err.status !== 422)) {
+        return false;
+    }
+    if (err.isTransportDiagnostic || err.isAuthError) {
+        return false;
+    }
+    const rawDetail =
+        typeof err.details === 'string'
+            ? err.details
+            : err.details !== undefined
+              ? JSON.stringify(err.details)
+              : '';
+    const combined = `${err.statusText} ${rawDetail}`;
+    return (
+        /token/i.test(combined) &&
+        /unsupported\s+field|extra\s+inputs|additional\s+propert|unknown\s+field|unexpected\s+(field|property)|not\s+(allowed|permitted)|unrecognized/i.test(
+            combined
+        )
+    );
 }
 
 /**
  * 从网关或第三方服务返回的 JSON 数据中提取业务错误说明。
  */
 export function extractGatewayErrorMessage(json: unknown): string | null {
-    if (!json || typeof json !== 'object') {
+    if (!json || typeof json !== 'object' || Array.isArray(json)) {
         return null;
     }
-    const record = json as Record<string, unknown>;
-    if (record.error) {
-        if (typeof record.error === 'string' && record.error.trim()) {
-            return record.error.trim();
-        }
-        if (typeof record.error === 'object' && record.error !== null) {
-            const nested = record.error as Record<string, unknown>;
-            if (typeof nested.message === 'string' && nested.message.trim()) {
-                return nested.message.trim();
-            }
-        }
-    }
-    if (typeof record.message === 'string' && record.message.trim()) {
-        return record.message.trim();
-    }
-    if (typeof record.detail === 'string' && record.detail.trim()) {
-        return record.detail.trim();
-    }
-    if (typeof record.msg === 'string' && record.msg.trim()) {
-        return record.msg.trim();
-    }
-    return null;
+    return extractBriefErrorDetail(json) ?? null;
 }
 
 /**

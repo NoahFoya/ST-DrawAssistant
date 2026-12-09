@@ -9,10 +9,9 @@
 
 import { useRef } from 'preact/hooks';
 import type { VNode } from 'preact';
-import type { SettingsView } from '../types';
+import type { StatelessSettingsTabDescriptor } from '../types';
 import type { DrawAssistantSettings } from '../../store/settings-store';
 import {
-    createPreactSettingsView,
     CardView,
     FormFieldView,
     SwitchControl,
@@ -299,11 +298,11 @@ function FabTab(): VNode {
     );
 }
 
-export function createFabTabView(): SettingsView {
-    return createPreactSettingsView({
+export function createFabTabDescriptor(): StatelessSettingsTabDescriptor {
+    return {
         id: 'fab',
         title: getTabDisplayTitle('fab'),
-        className: 'da-tab-pane da-view-fab',
+        className: 'da-view-fab',
         render: () => <FabTab />,
-    });
+    };
 }

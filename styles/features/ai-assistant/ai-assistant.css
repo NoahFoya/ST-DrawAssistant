@@ -39,6 +39,16 @@
     word-break: break-word;
 }
 
+.da-ai-channel-error.is-clickable {
+    cursor: pointer;
+    transition: border-color 0.15s ease, filter 0.15s ease;
+}
+
+.da-ai-channel-error.is-clickable:hover {
+    filter: brightness(1.08);
+    border-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.65);
+}
+
 @media (max-width: 640px) {
     .da-ai-channel-card .da-card__header {
         flex-direction: column;

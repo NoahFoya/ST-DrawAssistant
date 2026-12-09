@@ -10,9 +10,9 @@
 import { render, type VNode } from 'preact';
 import { EXTENSION_VERSION } from '../../config/constants';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
-import { renderIcon } from '../components/icons';
-import { overlayStack } from '../framework/overlay-stack';
-import { computeAnchoredPosition, getViewportRect, viewportService } from '../layout/viewport';
+import { Icon } from '../components/icon';
+import { bindAnchoredPopoverBehavior } from '../framework/anchored-popover';
+import { computeAnchoredPosition, getViewportRect } from '../layout/viewport';
 import { QuickPanelState, type QuickPanelTabId } from '../state/quick-panel-state';
 import {
     QuickGeneralTab,
@@ -82,8 +82,9 @@ function QuickPanelShell(props: QuickPanelShellProps): VNode {
                             e.stopPropagation();
                             onClose();
                         }}
-                        dangerouslySetInnerHTML={{ __html: renderIcon('close', 14) }}
-                    />
+                    >
+                        <Icon name="close" size={14} />
+                    </button>
                 </div>
             </div>
 
@@ -138,10 +139,7 @@ export class FabQuickPanel implements Disposable {
     private isOpenState = false;
     private isDisposed = false;
     private positionTaskGeneration = 0;
-    private unbindViewport: (() => void) | null = null;
-    private unbindEscape: (() => void) | null = null;
-
-    private readonly onDocumentPointerDownBound: (e: PointerEvent) => void;
+    private popoverBinding: Disposable | null = null;
 
     public constructor(options: FabQuickPanelOptions) {
         this.options = options;
@@ -162,22 +160,6 @@ export class FabQuickPanel implements Disposable {
                     this.schedulePositionPanel();
                 }
             },
-        });
-
-        this.onDocumentPointerDownBound = this.onDocumentPointerDown.bind(this);
-
-        this.unbindViewport = viewportService.subscribe(() => {
-            if (this.isOpenState) {
-                this.positionPanel();
-            }
-        });
-
-        this.unbindEscape = overlayStack.registerEscapeGuard(() => {
-            if (!this.isOpenState) {
-                return false;
-            }
-            this.close();
-            return true;
         });
 
         this.mountPreact();
@@ -203,7 +185,17 @@ export class FabQuickPanel implements Disposable {
         this.positionPanel();
         this.schedulePositionPanel();
 
-        document.addEventListener('pointerdown', this.onDocumentPointerDownBound, true);
+        this.popoverBinding?.dispose();
+        this.popoverBinding = bindAnchoredPopoverBehavior({
+            isOpen: () => this.isOpenState,
+            getAnchorContainers: () => [this.options.anchorElement],
+            getPopoverElement: () => this.element,
+            onRequestClose: () => this.close(),
+            onReposition: () => this.positionPanel(),
+            outsideEvents: ['pointerdown'],
+            captureOutside: true,
+            exemptNestedPopovers: true,
+        });
     }
 
     public close(): void {
@@ -213,9 +205,8 @@ export class FabQuickPanel implements Disposable {
         this.isOpenState = false;
         this.positionTaskGeneration += 1;
         this.element.classList?.add('da-hidden');
-        if (typeof document !== 'undefined') {
-            document.removeEventListener('pointerdown', this.onDocumentPointerDownBound, true);
-        }
+        this.popoverBinding?.dispose();
+        this.popoverBinding = null;
     }
 
     public toggle(): void {
@@ -265,20 +256,6 @@ export class FabQuickPanel implements Disposable {
         this.element.style.top = `${pos.top}px`;
     }
 
-    private onDocumentPointerDown(e: PointerEvent): void {
-        if (!this.isOpenState) return;
-        const target = e.target as HTMLElement | null;
-        if (!target) return;
-        if (
-            this.element.contains(target) ||
-            this.options.anchorElement.contains(target) ||
-            target.closest?.('[data-da-floating-popover="true"]')
-        ) {
-            return;
-        }
-        this.close();
-    }
-
     /** 在 Preact 微任务 DOM 更新完成后校验打开态并重算面板位置 */
     private schedulePositionPanel(): void {
         if (this.isDisposed || !this.isOpenState) {
@@ -324,14 +301,8 @@ export class FabQuickPanel implements Disposable {
         this.positionTaskGeneration += 1;
         this.close();
         this.state.dispose();
-        if (this.unbindViewport) {
-            this.unbindViewport();
-            this.unbindViewport = null;
-        }
-        if (this.unbindEscape) {
-            this.unbindEscape();
-            this.unbindEscape = null;
-        }
+        this.popoverBinding?.dispose();
+        this.popoverBinding = null;
         if (this.element && typeof document !== 'undefined') {
             render(null, this.element);
             this.element.remove();

@@ -13,6 +13,7 @@ export * from './lexicon-state';
 export * from './materials-state';
 export * from './prompts-state';
 export * from './custom-body-json-state';
+export * from './general-settings-actions';
 export * from './quick-panel-state';
 export * from './presets-manager-state';
 export * from './ai-assistant-state';

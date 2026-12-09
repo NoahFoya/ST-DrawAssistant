@@ -23,7 +23,7 @@ import {
     type MaterialsSubTab,
 } from '../../state/materials-state';
 import { BadgeView, SegmentedControlView, TextareaControl } from '../../framework';
-import { renderIcon } from '../../components/icons';
+import { Icon } from '../../components/icon';
 import { lightboxModal } from '../../media/lightbox-modal';
 import { Toast } from '../../feedback/toast';
 import { uiCatalog } from '../../../config/ui-catalog';
@@ -398,12 +398,9 @@ export function MaterialPartsManager<K extends string>(
                                 aria-expanded={isExpanded}
                                 onClick={() => toggleGroupExpanded(grp.id)}
                             >
-                                <span
-                                    className="da-shot-group-accordion__arrow"
-                                    dangerouslySetInnerHTML={{
-                                        __html: renderIcon('chevronRight', 13),
-                                    }}
-                                />
+                                <span className="da-shot-group-accordion__arrow">
+                                    <Icon name="chevronRight" size={13} />
+                                </span>
                                 <span className="da-shot-group-accordion__label">
                                     {grp.label}
                                 </span>

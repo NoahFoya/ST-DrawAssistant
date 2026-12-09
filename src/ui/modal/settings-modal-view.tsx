@@ -8,7 +8,8 @@
  * 3. 底栏（FooterBar）：实时响应 `SettingsHealthMonitor` 的当前激活服务状态与点击重测/诊断触发器。
  */
 
-import type { VNode } from 'preact';
+import type { ComponentChild, VNode } from 'preact';
+import type { ReadonlySignal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { EXTENSION_TITLE, EXTENSION_VERSION } from '../../config/constants';
 import {
@@ -19,11 +20,10 @@ import {
 } from '../../config/tab-descriptors';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import type { ProviderType } from '@types';
-import { ICONS, renderIcon } from '../components/icons';
+import { Icon } from '../components/icon';
 import { bindBackdropDismiss } from '../framework/overlay-stack';
 import { isCompactMobileViewport, scrollChildIntoHorizontalCenter } from '../layout/viewport';
 import type { SettingsHealthStatusSnapshot, SettingsThemeSelectorState } from '../state/settings-health-monitor';
-import type { UIComponent } from '../types';
 
 export type SettingsNormalTabDef = NormalSettingsNavItem;
 
@@ -31,16 +31,23 @@ export const SETTINGS_PROVIDER_DEFINITIONS = SETTINGS_PROVIDER_TAB_DEFS;
 
 export const SETTINGS_NORMAL_TABS: readonly SettingsNormalTabDef[] = SETTINGS_NORMAL_TAB_DEFS;
 
+export interface RenderedTabEntry {
+    readonly id: string;
+    readonly title: string;
+    readonly className?: string;
+    readonly render: () => ComponentChild;
+}
+
 export interface SettingsModalViewProps {
-    readonly activeTabId: string;
-    readonly activeProviderType: ProviderType;
-    readonly isServiceExpanded: boolean;
-    readonly isCompactMobile: boolean;
-    readonly hasUpdate: boolean;
-    readonly themeState: SettingsThemeSelectorState;
-    readonly healthStatus: SettingsHealthStatusSnapshot;
-    readonly activeView: UIComponent | null;
-    readonly renderGeneration: number;
+    readonly activeTabId: ReadonlySignal<string>;
+    readonly activeProviderType: ReadonlySignal<ProviderType>;
+    readonly isServiceExpanded: ReadonlySignal<boolean>;
+    readonly isCompactMobile: ReadonlySignal<boolean>;
+    readonly hasUpdate: ReadonlySignal<boolean>;
+    readonly themeState: ReadonlySignal<SettingsThemeSelectorState>;
+    readonly healthStatus: ReadonlySignal<SettingsHealthStatusSnapshot>;
+    readonly activeTabEntry: ReadonlySignal<RenderedTabEntry | null>;
+    readonly renderGeneration: ReadonlySignal<number>;
     readonly onSwitchTab: (tabId: string) => void;
     readonly onToggleServiceExpanded: () => void;
     readonly onThemeChange: (nextThemeId: string, selectEl: HTMLSelectElement) => void;
@@ -53,6 +60,18 @@ export interface SettingsModalViewProps {
     }) => void;
 }
 
+function resolveTabPaneClassName(className?: string): string {
+    const trimmed = (className || '').trim();
+    if (!trimmed) {
+        return 'da-tab-pane';
+    }
+    return trimmed.includes('da-tab-pane') ? trimmed : `da-tab-pane ${trimmed}`;
+}
+
+function ActiveTabContent(props: { readonly entry: RenderedTabEntry }): VNode {
+    return <>{props.entry.render()}</>;
+}
+
 function getProviderLabel(providerType: ProviderType): string {
     return (
         SETTINGS_PROVIDER_DEFINITIONS.find((p) => p.id === providerType)?.name ??
@@ -61,6 +80,16 @@ function getProviderLabel(providerType: ProviderType): string {
 }
 
 export function SettingsModalView(props: SettingsModalViewProps): VNode {
+    const activeTabId = props.activeTabId.value;
+    const activeProviderType = props.activeProviderType.value;
+    const isServiceExpanded = props.isServiceExpanded.value;
+    const isCompactMobile = props.isCompactMobile.value;
+    const hasUpdate = props.hasUpdate.value;
+    const themeState = props.themeState.value;
+    const healthStatus = props.healthStatus.value;
+    const activeEntry = props.activeTabEntry.value;
+    const renderGeneration = props.renderGeneration.value;
+
     const backdropRef = useRef<HTMLDivElement | null>(null);
     const modalRef = useRef<HTMLDivElement | null>(null);
     const sidebarRef = useRef<HTMLElement | null>(null);
@@ -91,16 +120,12 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
         });
     }, []);
 
-    // 将缓存的选项卡 View DOM 元素同步挂载到内容滚动区并复位滚动条
+    // 切换选项卡或重置时将内容滚动区复位到顶部
     useLayoutEffect(() => {
         const area = contentAreaRef.current;
         if (!area) return;
-        area.innerHTML = '';
-        if (props.activeView?.element) {
-            area.appendChild(props.activeView.element);
-            area.scrollTop = 0;
-        }
-    }, [props.activeView, props.renderGeneration]);
+        area.scrollTop = 0;
+    }, [activeEntry?.id, renderGeneration]);
 
     // 窄屏下切换页签时仅在侧边栏胶囊条自身内水平居中高亮项，避免触发页面视口位移
     useLayoutEffect(() => {
@@ -125,30 +150,30 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                 scrollChildIntoHorizontalCenter(mobileSub, activeInSub);
             }
         }
-    }, [props.activeTabId, props.activeProviderType, props.isServiceExpanded, props.isCompactMobile]);
+    }, [activeTabId, activeProviderType, isServiceExpanded, isCompactMobile]);
 
     const shellCopy = uiCatalog.settingsShell;
     const brandPrefix = shellCopy.brandPrefix;
     const hasBrandPrefix = EXTENSION_TITLE.startsWith(brandPrefix);
     const versionText = formatUiText(
-        props.hasUpdate ? shellCopy.versionUpdateBadgeText : shellCopy.versionBadgeText,
+        hasUpdate ? shellCopy.versionUpdateBadgeText : shellCopy.versionBadgeText,
         { version: EXTENSION_VERSION }
     );
-    const versionTitle = props.hasUpdate
+    const versionTitle = hasUpdate
         ? shellCopy.versionUpdateTitle
         : shellCopy.versionTitle;
 
     const subProviders = SETTINGS_PROVIDER_DEFINITIONS.filter(
-        (prov) => prov.id !== props.activeProviderType
+        (prov) => prov.id !== activeProviderType
     );
 
     const renderSubItems = (containerRef?: typeof desktopSubContainerRef) => (
         <div
             ref={containerRef}
-            className={`da-sidebar-sub-items${props.isServiceExpanded ? ' is-expanded' : ''}`}
+            className={`da-sidebar-sub-items${isServiceExpanded ? ' is-expanded' : ''}`}
         >
             {subProviders.map((prov) => {
-                const isSubActive = props.activeTabId === prov.id;
+                const isSubActive = activeTabId === prov.id;
                 return (
                     <button
                         key={prov.id}
@@ -167,8 +192,8 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
     );
 
     const isProviderMainActive =
-        props.activeTabId === 'provider-main' ||
-        props.activeTabId === props.activeProviderType;
+        activeTabId === 'provider-main' ||
+        activeTabId === activeProviderType;
 
     return (
         <div
@@ -200,7 +225,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                         </h2>
                         <span
                             className={`da-badge da-header-badge${
-                                props.hasUpdate ? ' da-header-badge--has-update' : ''
+                                hasUpdate ? ' da-header-badge--has-update' : ''
                             }`}
                             role="button"
                             tabIndex={0}
@@ -220,27 +245,27 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                     <div className="da-header-right">
                         <div
                             className={`da-quick-theme-selector${
-                                props.themeState.isDangling ? ' is-invalid' : ''
+                                themeState.isDangling ? ' is-invalid' : ''
                             }`}
                         >
                             <select
                                 className={`da-quick-theme-select${
-                                    props.themeState.isDangling ? ' is-invalid' : ''
+                                    themeState.isDangling ? ' is-invalid' : ''
                                 }`}
                                 aria-label={shellCopy.themeSelectAriaLabel}
-                                title={props.themeState.title}
-                                disabled={props.themeState.disabled}
-                                value={props.themeState.value}
+                                title={themeState.title}
+                                disabled={themeState.disabled}
+                                value={themeState.value}
                                 onChange={(e) => {
                                     const sel = e.currentTarget as HTMLSelectElement;
                                     props.onThemeChange(sel.value, sel);
                                 }}
                             >
-                                {props.themeState.options.map((opt) => (
+                                {themeState.options.map((opt) => (
                                     <option
                                         key={opt.id}
                                         value={opt.id}
-                                        disabled={props.themeState.disabled && opt.id === ''}
+                                        disabled={themeState.disabled && opt.id === ''}
                                     >
                                         {opt.name}
                                     </option>
@@ -254,15 +279,17 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                             aria-label={shellCopy.helpAriaLabel}
                             title={shellCopy.helpTitle}
                             onClick={props.onOpenGuide}
-                            dangerouslySetInnerHTML={{ __html: renderIcon('help', 15) }}
-                        />
+                        >
+                            <Icon name="help" size={15} />
+                        </button>
                         <button
                             type="button"
                             className="da-modal-close-btn"
                             aria-label={shellCopy.closeAriaLabel}
                             onClick={props.onRequestClose}
-                            dangerouslySetInnerHTML={{ __html: renderIcon('close', 16) }}
-                        />
+                        >
+                            <Icon name="close" size={16} />
+                        </button>
                     </div>
                 </div>
 
@@ -272,7 +299,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                             type="button"
                             data-tab-id="general"
                             className={`da-sidebar-item${
-                                props.activeTabId === 'general' ? ' da-sidebar-item--active' : ''
+                                activeTabId === 'general' ? ' da-sidebar-item--active' : ''
                             }`}
                             onClick={() => props.onSwitchTab('general')}
                         >
@@ -282,7 +309,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                         <div
                             data-tab-id="provider-main"
                             className={`da-sidebar-item da-sidebar-provider-item${
-                                props.isServiceExpanded ? ' is-expanded' : ''
+                                isServiceExpanded ? ' is-expanded' : ''
                             }${isProviderMainActive ? ' da-sidebar-item--active' : ''}`}
                             onClick={(e) => {
                                 const target = e.target as HTMLElement | null;
@@ -302,15 +329,15 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                                 onClick={() => props.onSwitchTab('provider-main')}
                             >
                                 <span className="da-sidebar-item__label">
-                                    {getProviderLabel(props.activeProviderType)}
+                                    {getProviderLabel(activeProviderType)}
                                 </span>
                             </button>
                             <button
                                 type="button"
                                 className={`da-sidebar-drawer-toggle${
-                                    props.isServiceExpanded ? ' is-expanded' : ''
+                                    isServiceExpanded ? ' is-expanded' : ''
                                 }`}
-                                aria-expanded={props.isServiceExpanded ? 'true' : 'false'}
+                                aria-expanded={isServiceExpanded ? 'true' : 'false'}
                                 aria-label={shellCopy.providerToggleAriaLabel}
                                 onClick={(e) => {
                                     e.stopPropagation();
@@ -321,12 +348,13 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                                 <span
                                     className="da-sidebar-drawer-toggle__chevron"
                                     aria-hidden="true"
-                                    dangerouslySetInnerHTML={{ __html: ICONS.chevronDown }}
-                                />
+                                >
+                                    <Icon name="chevronDown" />
+                                </span>
                             </button>
                         </div>
 
-                        {!props.isCompactMobile && renderSubItems(desktopSubContainerRef)}
+                        {!isCompactMobile && renderSubItems(desktopSubContainerRef)}
 
                         {SETTINGS_NORMAL_TABS.map((item) => {
                             if (item.id === 'general') {
@@ -335,7 +363,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                             if (item.isDivider) {
                                 return <div key={item.id} className="da-sidebar-divider" />;
                             }
-                            const isActive = props.activeTabId === item.id;
+                            const isActive = activeTabId === item.id;
                             return (
                                 <button
                                     key={item.id}
@@ -360,13 +388,22 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
 
                     <div
                         className={`da-sidebar-mobile-sub-host${
-                            props.isCompactMobile && props.isServiceExpanded ? ' is-visible' : ''
+                            isCompactMobile && isServiceExpanded ? ' is-visible' : ''
                         }`}
                     >
-                        {props.isCompactMobile && renderSubItems(mobileSubContainerRef)}
+                        {isCompactMobile && renderSubItems(mobileSubContainerRef)}
                     </div>
 
-                    <div ref={contentAreaRef} className="da-modal-content" />
+                    <div ref={contentAreaRef} className="da-modal-content">
+                        {activeEntry && (
+                            <div
+                                key={activeEntry.id}
+                                className={resolveTabPaneClassName(activeEntry.className)}
+                            >
+                                <ActiveTabContent entry={activeEntry} />
+                            </div>
+                        )}
+                    </div>
                 </div>
 
                 <div className="da-footer-bar">
@@ -375,7 +412,7 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                         className="da-status-item"
                         role="button"
                         tabIndex={0}
-                        title={props.healthStatus.tooltip}
+                        title={healthStatus.tooltip}
                         onClick={props.onStatusClick}
                         onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
@@ -384,8 +421,8 @@ export function SettingsModalView(props: SettingsModalViewProps): VNode {
                             }
                         }}
                     >
-                        <span className={props.healthStatus.dotClass} />
-                        <span className="da-server-status-text">{props.healthStatus.text}</span>
+                        <span className={healthStatus.dotClass} />
+                        <span className="da-server-status-text">{healthStatus.text}</span>
                     </div>
                 </div>
             </div>
