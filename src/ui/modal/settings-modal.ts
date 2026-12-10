@@ -116,6 +116,7 @@ export class SettingsModal implements Disposable {
     private onVisibilityChangeHandler: (() => void) | null = null;
     private updateAbortController: AbortController | null = null;
     private assetSyncAbortController: AbortController | null = null;
+    private activeAssetSyncFingerprint: string | null = null;
     private unlistenSettings: (() => void) | null = null;
     private unlistenUpdate: (() => void) | null = null;
     private unlistenHealthUpdate: (() => void) | null = null;
@@ -137,6 +138,27 @@ export class SettingsModal implements Disposable {
             getActiveProviderType: () => this.getActiveProviderType(),
             isPageHidden: () =>
                 typeof document !== 'undefined' && document.visibilityState === 'hidden',
+            onHealthReady: (providerType) => {
+                const fingerprint = AssetSyncCoordinator.buildEndpointFingerprint(providerType);
+                if (
+                    this.assetSyncAbortController !== null &&
+                    this.activeAssetSyncFingerprint === fingerprint
+                ) {
+                    return;
+                }
+                this.assetSyncAbortController?.abort();
+                const syncController = new AbortController();
+                this.assetSyncAbortController = syncController;
+                this.activeAssetSyncFingerprint = fingerprint;
+                void AssetSyncCoordinator.syncAfterConnectionReady(providerType, {
+                    signal: syncController.signal,
+                }).finally(() => {
+                    if (this.assetSyncAbortController === syncController) {
+                        this.assetSyncAbortController = null;
+                        this.activeAssetSyncFingerprint = null;
+                    }
+                });
+            },
         });
 
         this.unlistenUpdate = eventBus.on('update:status-changed', (state) => {
@@ -168,19 +190,21 @@ export class SettingsModal implements Disposable {
                 const newActive = this.getActiveProviderType();
                 this.activeProviderTypeSignal.value = newActive;
                 this.assetSyncAbortController?.abort();
-                this.assetSyncAbortController = new AbortController();
-                void AssetSyncCoordinator.syncProviderAssets(newActive, {
-                    isManual: false,
-                    silentIfNoChange: true,
-                    signal: this.assetSyncAbortController.signal,
-                });
+                this.assetSyncAbortController = null;
+                this.activeAssetSyncFingerprint = null;
                 if (this.isOpenState) {
                     this.healthMonitor.resetFailures();
                     void this.checkActiveProviderHealth();
                 }
-            } else if (transportChanged && this.isOpenState) {
-                this.healthMonitor.resetFailures();
-                void this.checkActiveProviderHealth();
+            } else if (transportChanged) {
+                this.assetSyncAbortController?.abort();
+                this.assetSyncAbortController = null;
+                this.activeAssetSyncFingerprint = null;
+                AssetSyncCoordinator.invalidateSyncFingerprint();
+                if (this.isOpenState) {
+                    this.healthMonitor.resetFailures();
+                    void this.checkActiveProviderHealth();
+                }
             }
             if (
                 data.key === 'activeThemePresetId' ||
@@ -191,6 +215,10 @@ export class SettingsModal implements Disposable {
                 this.themeStateSignal.value = buildSettingsThemeSelectorState();
             }
             if (data.isReset) {
+                this.assetSyncAbortController?.abort();
+                this.assetSyncAbortController = null;
+                this.activeAssetSyncFingerprint = null;
+                AssetSyncCoordinator.resetSessionSyncCache();
                 this.activeProviderTypeSignal.value = this.getActiveProviderType();
                 this.themeStateSignal.value = buildSettingsThemeSelectorState();
                 const currentActiveId = this.activeTabIdSignal.peek();
@@ -204,6 +232,10 @@ export class SettingsModal implements Disposable {
                     }
                 }
                 this.renderGenerationSignal.value = this.renderGenerationSignal.peek() + 1;
+                if (this.isOpenState) {
+                    this.healthMonitor.resetFailures();
+                    void this.checkActiveProviderHealth();
+                }
             }
         });
     }
@@ -428,6 +460,7 @@ export class SettingsModal implements Disposable {
         if (this.assetSyncAbortController !== null) {
             this.assetSyncAbortController.abort();
             this.assetSyncAbortController = null;
+            this.activeAssetSyncFingerprint = null;
         }
 
         this.unbindKeyboardEvents();
@@ -620,8 +653,8 @@ export class SettingsModal implements Disposable {
         return this.modalElement;
     }
 
-    public async checkActiveProviderHealth(): Promise<void> {
-        await this.healthMonitor.checkActiveProviderHealth();
+    public async checkActiveProviderHealth(options?: { isManual?: boolean }): Promise<void> {
+        await this.healthMonitor.checkActiveProviderHealth(options);
     }
 
     public dispose(): void {
@@ -772,12 +805,12 @@ export class SettingsModal implements Disposable {
                 url: details.url,
                 message: details.message,
                 onRetry: () => {
-                    void this.checkActiveProviderHealth();
+                    void this.checkActiveProviderHealth({ isManual: true });
                 },
             });
             return;
         }
-        void this.checkActiveProviderHealth();
+        void this.checkActiveProviderHealth({ isManual: true });
     }
 
     private bindKeyboardEvents(): void {

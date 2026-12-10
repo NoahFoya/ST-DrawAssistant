@@ -219,7 +219,6 @@ export async function initOnce(): Promise<void> {
     const expectedLifecycleGen = floorCoordinator.getLifecycleGeneration();
     lifecycleAbortController?.abort();
     lifecycleAbortController = new AbortController();
-    const currentSignal = lifecycleAbortController.signal;
 
     initPromise = (async () => {
         try {
@@ -438,19 +437,12 @@ export async function initOnce(): Promise<void> {
                 void promptInjector.scheduleSyncToHost();
             });
 
-            // 6. 首屏初始化同步与后台资产预同步
+            // 6. 首屏初始化同步（外部服务连通检测与资产同步延后至设置弹窗开启或用户按需触发）
             hostRegexService.syncToHost({ forceRebuild: true });
             if (document.querySelector('#chat .mes[mesid]') !== null) {
                 scheduleInitialChatScanOnce();
             }
             void promptInjector.scheduleSyncToHost();
-
-            const activeProvider = settingsStore.get('activeProvider') || 'comfyui';
-            void AssetSyncCoordinator.syncProviderAssets(activeProvider, {
-                isManual: false,
-                silentIfNoChange: true,
-                signal: currentSignal,
-            }).catch(() => undefined);
 
             isInitialized = true;
             logger.info('ST-DrawAssistant 扩展核心生命周期与 UI 系统已就绪');
@@ -502,6 +494,7 @@ export function disposeExtension(): void {
 
     sessionLifecycle.dispose();
     updateService.clearCache();
+    AssetSyncCoordinator.resetSessionSyncCache();
     lexiconIndexService.dispose();
     generationOrchestrator.dispose();
 

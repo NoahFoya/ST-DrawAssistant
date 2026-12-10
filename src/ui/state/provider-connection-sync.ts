@@ -21,6 +21,7 @@ import { AssetSyncCoordinator } from '../../pipeline/asset-sync-coordinator';
 import { hasProviderAssetSync } from '../../provider/base-provider';
 import { providerRegistry } from '../../provider/registry';
 import { settingsStore } from '../../store/settings-store';
+import { eventBus } from '../../util/event-bus';
 import { logger } from '../../util/logger';
 import type { AssetFetchResult, ConnectionCardData } from '../composite/connection-card';
 import type { SelectOption } from '../types';
@@ -55,6 +56,7 @@ export class ProviderConnectionSync {
 
     private urlSyncTimer: ReturnType<typeof setTimeout> | null = null;
     private assetSyncGen = 0;
+    private healthCheckAbort: AbortController | null = null;
     private activeAssetSyncAbort: AbortController | null = null;
     private isSyncingAssets = false;
     private isDisposed = false;
@@ -152,6 +154,7 @@ export class ProviderConnectionSync {
             data.apiKey !== (prevApiKey ?? '');
         const endpointChanged = urlChanged || apiKeyChanged;
         if (endpointChanged) {
+            AssetSyncCoordinator.invalidateSyncFingerprint(this.options.provider);
             providerRegistry.getProvider(this.options.provider)?.clearAssetCache?.();
             if (this.supportsAssetSync) {
                 this.cancelInFlightAssetSync();
@@ -193,7 +196,11 @@ export class ProviderConnectionSync {
         };
         if (this.supportsAssetSync) {
             this.loadAssetSignals(nextCache);
-            this.scheduleAssetSync(0);
+            const hasModels =
+                Boolean(nextCache.checkpoints?.length) || Boolean(nextCache.unets?.length);
+            if (!hasModels) {
+                this.scheduleAssetSync(0);
+            }
         }
     }
 
@@ -232,6 +239,14 @@ export class ProviderConnectionSync {
     }
 
     public async testPing(signal?: AbortSignal): Promise<ProviderHealthResult> {
+        if (this.urlSyncTimer) {
+            clearTimeout(this.urlSyncTimer);
+            this.urlSyncTimer = null;
+        }
+        if (this.healthCheckAbort) {
+            this.healthCheckAbort.abort();
+            this.healthCheckAbort = null;
+        }
         const provider = providerRegistry.getProvider(this.options.provider);
         if (!provider?.checkHealth) {
             throw new Error(`未注册 ${this.options.provider} 服务提供方`);
@@ -379,10 +394,30 @@ export class ProviderConnectionSync {
         }
 
         const syncGen = this.assetSyncGen;
+        const healthAbort = new AbortController();
+        this.healthCheckAbort = healthAbort;
         try {
             this.isSyncingAssets = true;
-            const health = await provider.checkHealth();
-            if (this.isDisposed || syncGen !== this.assetSyncGen || health.status !== 'ok') {
+            const health = await provider.checkHealth(healthAbort.signal);
+            if (this.healthCheckAbort === healthAbort) {
+                this.healthCheckAbort = null;
+            }
+            if (
+                this.isDisposed ||
+                healthAbort.signal.aborted ||
+                syncGen !== this.assetSyncGen
+            ) {
+                return;
+            }
+
+            eventBus.emit('provider:health-updated', {
+                providerType: this.options.provider,
+                result: health,
+            });
+            if (health.status !== 'ok') {
+                logger.warn(
+                    `[${this.options.provider}] 后台连通检测未就绪: ${health.message || '连接失败'}`
+                );
                 return;
             }
 
@@ -395,9 +430,22 @@ export class ProviderConnectionSync {
             if (needsInitialFetch && !this.isDisposed && syncGen === this.assetSyncGen) {
                 await this.refreshServerAssets(true, { skipHealthCheck: true });
             }
-        } catch (err) {
-            logger.debug(`[${this.options.provider}] 后台资产同步捕获异常 (已忽略):`, err);
+        } catch (err: unknown) {
+            const isAbort =
+                healthAbort.signal.aborted ||
+                (err instanceof DOMException && err.name === 'AbortError');
+            if (!isAbort && !this.isDisposed && syncGen === this.assetSyncGen) {
+                const msg = err instanceof Error ? err.message : String(err || '网络异常');
+                eventBus.emit('provider:health-updated', {
+                    providerType: this.options.provider,
+                    result: { status: 'error', message: msg },
+                });
+                logger.debug(`[${this.options.provider}] 后台资产同步捕获异常 (已忽略):`, err);
+            }
         } finally {
+            if (this.healthCheckAbort === healthAbort) {
+                this.healthCheckAbort = null;
+            }
             this.isSyncingAssets = false;
         }
     }
@@ -422,7 +470,15 @@ export class ProviderConnectionSync {
     }
 
     private cancelInFlightAssetSync(): void {
+        if (this.urlSyncTimer) {
+            clearTimeout(this.urlSyncTimer);
+            this.urlSyncTimer = null;
+        }
         this.assetSyncGen += 1;
+        if (this.healthCheckAbort) {
+            this.healthCheckAbort.abort();
+            this.healthCheckAbort = null;
+        }
         if (this.activeAssetSyncAbort) {
             this.activeAssetSyncAbort.abort();
             this.activeAssetSyncAbort = null;

@@ -155,9 +155,10 @@ export class QuickPanelState implements Disposable {
         if (!hasModels) {
             const controller = new AbortController();
             this.activeServiceSyncAbort = controller;
-            void AssetSyncCoordinator.syncProviderAssets(provider, {
+            void AssetSyncCoordinator.ensureConnectionAndSync(provider, {
                 isManual: false,
                 silentIfNoChange: true,
+                onlyIfEmptyCache: true,
                 signal: controller.signal,
             }).finally(() => {
                 if (this.activeServiceSyncAbort === controller) {

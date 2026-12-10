@@ -11,6 +11,7 @@
 import type {
     ProviderType,
     ProviderAssetCache,
+    ProviderHealthResult,
     DrawingPresetData,
     ProviderStoredConfig,
 } from '@types';
@@ -144,6 +145,160 @@ export function validateCurrentPresetAssets(
  */
 export class AssetSyncCoordinator {
     private static _syncGenByProvider = new Map<ProviderType, number>();
+    private static _syncedEndpoints = new Set<string>();
+
+    /** 生成当前服务商激活接口的唯一配置指纹（用于会话内连接在线后的按需去重） */
+    public static buildEndpointFingerprint(providerType: ProviderType): string {
+        const cfg = settingsStore.getProviderConfig<ProviderStoredConfig>(providerType);
+        const serviceId = (cfg?.serviceId || '').trim();
+        const serverUrl = (cfg?.serverUrl || '').trim();
+        const transport = String(settingsStore.get('transport') || 'direct').trim();
+        return `${providerType}::${serviceId}::${serverUrl}::${transport}`;
+    }
+
+    /** 检查当前服务商持久化缓存中是否已包含有效模型列表 */
+    public static hasPopulatedModelCache(providerType: ProviderType): boolean {
+        const cache = settingsStore.getProviderConfig<ProviderStoredConfig>(providerType)?.assetCache;
+        return Boolean(cache?.updatedAt) && (Boolean(cache?.checkpoints?.length) || Boolean(cache?.unets?.length));
+    }
+
+    /** 清理指定服务商（或全部服务商）的会话内同步指纹记录 */
+    public static invalidateSyncFingerprint(providerType?: ProviderType): void {
+        if (!providerType) {
+            AssetSyncCoordinator._syncedEndpoints.clear();
+            return;
+        }
+        const prefix = `${providerType}::`;
+        for (const key of AssetSyncCoordinator._syncedEndpoints) {
+            if (key.startsWith(prefix)) {
+                AssetSyncCoordinator._syncedEndpoints.delete(key);
+            }
+        }
+    }
+
+    /** 重置当前生命周期会话的资产同步状态缓存（供插件卸载或配置重置调用） */
+    public static resetSessionSyncCache(): void {
+        AssetSyncCoordinator._syncedEndpoints.clear();
+        AssetSyncCoordinator._syncGenByProvider.clear();
+    }
+
+    /**
+     * 在确认连接已就绪 (`status === 'ok'`) 后按接口配置指纹按需触发一次静默资产同步。
+     * 若当前接口在本次会话已同步且持久化缓存仍有效，则跳过重复全量拉取（适用于弹窗重开与心跳轮询）。
+     */
+    public static async syncAfterConnectionReady(
+        providerType: ProviderType,
+        options: Omit<AssetSyncOptions, 'skipHealthCheck' | 'isManual'> = {}
+    ): Promise<AssetDiffResult | null> {
+        const provider = providerRegistry.getProvider(providerType);
+        if (!provider || !hasProviderAssetSync(provider)) {
+            return null;
+        }
+        const fingerprint = AssetSyncCoordinator.buildEndpointFingerprint(providerType);
+        const cache = settingsStore.getProviderConfig<ProviderStoredConfig>(providerType)?.assetCache;
+        if (AssetSyncCoordinator._syncedEndpoints.has(fingerprint) && Boolean(cache?.updatedAt)) {
+            return null;
+        }
+        return await AssetSyncCoordinator.syncProviderAssets(providerType, {
+            silentIfNoChange: true,
+            ...options,
+            isManual: false,
+            skipHealthCheck: true,
+        });
+    }
+
+    /**
+     * 统一先执行连通性健康检测，确认 `status === 'ok'` 后才按需执行资产同步；
+     * 离线或检测失败时立即止步并更新连接状态，绝不继续发起无效资产请求或刷出 ERROR 日志。
+     */
+    public static async ensureConnectionAndSync(
+        providerType: ProviderType,
+        options: Omit<AssetSyncOptions, 'skipHealthCheck'> & {
+            readonly onlyIfEmptyCache?: boolean;
+            readonly emitHealthUpdate?: boolean;
+        } = {}
+    ): Promise<{
+        readonly health: ProviderHealthResult | null;
+        readonly syncResult: AssetDiffResult | null;
+    }> {
+        const signal = options.signal;
+        if (signal?.aborted) {
+            if (options.throwOnError) {
+                throw new DOMException('Aborted', 'AbortError');
+            }
+            return { health: null, syncResult: null };
+        }
+
+        const provider = providerRegistry.getProvider(providerType);
+        if (!provider || typeof provider.checkHealth !== 'function') {
+            return { health: null, syncResult: null };
+        }
+
+        let health: ProviderHealthResult;
+        try {
+            health = await provider.checkHealth(signal);
+        } catch (err: unknown) {
+            const isAbort =
+                signal?.aborted || (err instanceof DOMException && err.name === 'AbortError');
+            if (options.throwOnError) {
+                throw err;
+            }
+            if (isAbort) {
+                return { health: null, syncResult: null };
+            }
+            const errMsg = err instanceof Error ? err.message : String(err || '网络异常');
+            const errHealth: ProviderHealthResult = { status: 'error', message: errMsg };
+            if (options.emitHealthUpdate !== false) {
+                eventBus.emit('provider:health-updated', {
+                    providerType,
+                    result: errHealth,
+                });
+            }
+            if (options.isManual) {
+                logger.error(`[AssetSyncCoordinator] [${providerType}] 健康检测异常:`, err);
+            } else {
+                logger.warn(`[AssetSyncCoordinator] [${providerType}] 后台连通检测异常: ${errMsg}`);
+            }
+            return { health: errHealth, syncResult: null };
+        }
+
+        if (signal?.aborted) {
+            if (options.throwOnError) {
+                throw new DOMException('Aborted', 'AbortError');
+            }
+            return { health: null, syncResult: null };
+        }
+
+        if (options.emitHealthUpdate !== false) {
+            eventBus.emit('provider:health-updated', {
+                providerType,
+                result: health,
+            });
+        }
+
+        if (health.status !== 'ok') {
+            const errMsg = health.message || '服务未启动或连接失败';
+            if (options.isManual) {
+                logger.error(`[AssetSyncCoordinator] [${providerType}] 健康检测失败: ${errMsg}`);
+            } else {
+                logger.warn(`[AssetSyncCoordinator] [${providerType}] 后台连通检测未就绪: ${errMsg}`);
+            }
+            return { health, syncResult: null };
+        }
+
+        if (!hasProviderAssetSync(provider)) {
+            return { health, syncResult: null };
+        }
+        if (options.onlyIfEmptyCache && AssetSyncCoordinator.hasPopulatedModelCache(providerType)) {
+            return { health, syncResult: null };
+        }
+
+        const syncResult = await AssetSyncCoordinator.syncProviderAssets(providerType, {
+            ...options,
+            skipHealthCheck: true,
+        });
+        return { health, syncResult };
+    }
 
     /**
      * 对指定生图服务提供方执行资产同步、持久化并计算差异与预设可用性。
@@ -233,7 +388,11 @@ export class AssetSyncCoordinator {
                     if (options.throwOnError) {
                         throw new Error(errMsg);
                     }
-                    logger.error(`[AssetSyncCoordinator] [${providerType}] 健康检测失败: ${errMsg}`);
+                    if (options.isManual) {
+                        logger.error(`[AssetSyncCoordinator] [${providerType}] 健康检测失败: ${errMsg}`);
+                    } else {
+                        logger.warn(`[AssetSyncCoordinator] [${providerType}] 后台连通检测未就绪: ${errMsg}`);
+                    }
                     if (options.isManual && !options.suppressToast) {
                         eventBus.emit('toast:show', {
                             type: 'error',
@@ -250,7 +409,11 @@ export class AssetSyncCoordinator {
                     throw err;
                 }
                 if (!isAbort) {
-                    logger.error(`[AssetSyncCoordinator] [${providerType}] 健康检测异常:`, err);
+                    if (options.isManual) {
+                        logger.error(`[AssetSyncCoordinator] [${providerType}] 健康检测异常:`, err);
+                    } else {
+                        logger.warn(`[AssetSyncCoordinator] [${providerType}] 后台连通检测异常:`, err);
+                    }
                     if (options.isManual && !options.suppressToast) {
                         eventBus.emit('toast:show', {
                             type: 'error',
@@ -336,6 +499,9 @@ export class AssetSyncCoordinator {
                 updatedAt: Date.now(),
             };
             settingsStore.setProviderConfig(providerType, { assetCache: updatedCache });
+            AssetSyncCoordinator._syncedEndpoints.add(
+                AssetSyncCoordinator.buildEndpointFingerprint(providerType)
+            );
 
             // 6. 计算资产增减差异
             const diff = computeAssetDiff(prevCache, updatedCache);

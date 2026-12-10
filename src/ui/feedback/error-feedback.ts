@@ -31,6 +31,8 @@ export interface ConnectionErrorLogContext {
     readonly message: string;
     /** 原始异常对象（可选） */
     readonly rawError?: unknown;
+    /** 日志级别（被动检测首次异常可降级为 warn，主动测试或实际生图失败默认 error） */
+    readonly level?: 'error' | 'warn';
 }
 
 export interface ConnectionDiagnosticsOptions {
@@ -86,7 +88,13 @@ export function logConnectionFailure(ctx: ConnectionErrorLogContext): void {
     const transport = ctx.transport ?? ((settingsStore.get('transport') || 'direct') as TransportMode);
     const summary = `[${ctx.scope}][${provider}] (${transport}) [${targetUrl}] 连接失败: ${ctx.message}`;
     if (ctx.rawError !== undefined) {
-        logger.error(summary, ctx.rawError);
+        if (ctx.level === 'warn') {
+            logger.warn(summary, ctx.rawError);
+        } else {
+            logger.error(summary, ctx.rawError);
+        }
+    } else if (ctx.level === 'warn') {
+        logger.warn(summary);
     } else {
         logger.error(summary);
     }

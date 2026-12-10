@@ -201,6 +201,7 @@ export interface SettingsHealthMonitorOptions {
     readonly isModalOpen: () => boolean;
     readonly getActiveProviderType: () => ProviderType;
     readonly isPageHidden: () => boolean;
+    readonly onHealthReady?: (providerType: ProviderType, signal: AbortSignal) => void;
 }
 
 /**
@@ -312,7 +313,7 @@ export class SettingsHealthMonitor {
     public applyHealthStatus(
         providerType: ProviderType,
         result: ProviderHealthResult | null,
-        opts?: { logFailure?: boolean; rawError?: unknown }
+        opts?: { logFailure?: boolean; isManual?: boolean; rawError?: unknown }
     ): void {
         const providerName = getProviderDisplayName(providerType);
 
@@ -367,13 +368,17 @@ export class SettingsHealthMonitor {
 
         this.consecutiveHealthFailures++;
         const rawMsg = result.message || '网络连接异常';
-        if (opts?.logFailure !== false) {
+        const isManual = opts?.isManual === true;
+        const shouldLog =
+            opts?.logFailure !== false && (isManual || this.consecutiveHealthFailures === 1);
+        if (shouldLog) {
             logConnectionFailure({
                 scope: 'SettingsModal',
                 providerType,
                 url: serverUrl,
                 message: rawMsg,
                 rawError: opts?.rawError,
+                level: isManual ? 'error' : 'warn',
             });
         }
         this.snapshot.value = {
@@ -384,10 +389,11 @@ export class SettingsHealthMonitor {
         };
     }
 
-    public async checkActiveProviderHealth(): Promise<void> {
+    public async checkActiveProviderHealth(options?: { isManual?: boolean }): Promise<void> {
         if (!this.options.isModalOpen()) {
             return;
         }
+        const isManual = options?.isManual === true;
 
         if (this.abortController) {
             this.abortController.abort();
@@ -426,7 +432,13 @@ export class SettingsHealthMonitor {
                 return;
             }
 
-            this.applyHealthStatus(activeProvider, result, { logFailure: true });
+            this.applyHealthStatus(activeProvider, result, {
+                logFailure: true,
+                isManual,
+            });
+            if (result?.status === 'ok') {
+                this.options.onHealthReady?.(activeProvider, currentController.signal);
+            }
         } catch (err: unknown) {
             const isAbort = err instanceof Error && err.name === 'AbortError';
             if (
@@ -441,7 +453,7 @@ export class SettingsHealthMonitor {
             this.applyHealthStatus(
                 activeProvider,
                 { status: 'error', message: msg },
-                { logFailure: true, rawError: err }
+                { logFailure: true, isManual, rawError: err }
             );
         } finally {
             if (
