@@ -59,7 +59,7 @@ const IMAGE_ESTIMATED_TOKENS = 258;
 const CJK_CHAR_RE = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g;
 
 /** 快速估算文本与图片分片的总 Token 预算（启发式本地估算，无需外部词表） */
-export function estimatePromptTokens(text: string, imageCount = 0): number {
+function estimatePromptTokens(text: string, imageCount = 0): number {
     const cleaned = text || '';
     let cjkCount = 0;
     if (cleaned) {

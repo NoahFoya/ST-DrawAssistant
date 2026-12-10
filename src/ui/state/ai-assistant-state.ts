@@ -2,10 +2,10 @@
  * AI 助手设置页签无 DOM 响应式状态模型 (`AiAssistantState`)。
  *
  * @remarks
- * 严格遵循 `src/ui/state/**` 架构边界，且仅通过 `aiAssistantApi` 托管 AI 助手三大面板：
+ * 严格遵循 `src/ui/state/**` 架构边界，且仅通过 `aiAssistantWorkbenchApi` 托管 AI 助手三大面板：
  * 1. 模型设置 (`models`)：管理纯文本推理模型 / 多模态推理模型的直连地址、鉴权、模型与超时；
- * 2. 提示词预设 (`prompts`)：管理独立统一的自由提示词预设池（自带请求参数 + 模块化条目 + 场景模拟预览），不感知也不变更任务绑定；
- * 3. 启用设置 (`bindings`)：按已注册外部任务绑定目标预设，并提供直达预设编辑与模型配置的快捷入口。
+ * 2. 提示词预设 (`prompts`)：管理独立统一的自由提示词预设池（自带请求参数 + 模块化条目），不感知也不变更任务绑定；
+ * 3. 启用设置 (`bindings`)：管理已注册外部任务的启用开关、预设绑定，并预览当前启用任务所绑预设的实时编译结果。
  */
 
 import { computed, signal, type Signal } from '@preact/signals';
@@ -25,10 +25,11 @@ import {
     type LlmConnectionTestResult,
 } from '../../domain';
 import {
-    aiAssistantApi,
+    aiAssistantWorkbenchApi,
     type AiAssistantSubTabTarget,
     type AiTaskDefinition,
     type AiTaskMarkerSpec,
+    type AiTaskReadiness,
 } from '../../pipeline/llm';
 import { logger } from '../../util/logger';
 import { logConnectionFailure } from '../feedback/error-feedback';
@@ -57,7 +58,7 @@ function getCapabilityModelLabel(capability: LlmCapability): string {
 export class AiAssistantState implements Disposable {
     public readonly subTab = signal<AiAssistantSubTab>('models');
     public readonly aiSettingsSignal = signal<AiAssistantSettings>(
-        aiAssistantApi.getSettingsSnapshot()
+        aiAssistantWorkbenchApi.getSettingsSnapshot()
     );
     public readonly testFeedback = signal<Record<LlmCapability, ChannelTestFeedback>>({
         text: { status: 'idle' },
@@ -68,13 +69,13 @@ export class AiAssistantState implements Disposable {
         vision: false,
     });
 
-    // ─── 自由提示词预设工作台状态（与任务绑定完全独立） ───────────
+    // ─── 自由提示词预设工作台与启用预览状态 ──────────────────────
     public readonly registeredTasks = signal<readonly AiTaskDefinition[]>(
-        aiAssistantApi.listTasks()
+        aiAssistantWorkbenchApi.listTasks()
     );
     public readonly selectedPresetId = signal<string>('');
     public readonly previewTaskId = signal<AiTaskId>(
-        aiAssistantApi.listTasks()[0]?.taskId ?? ''
+        this.pickDefaultPreviewTaskId(aiAssistantWorkbenchApi.listTasks())
     );
     public readonly draftPreset: Signal<AiPromptPreset | null> = signal<AiPromptPreset | null>(null);
     public readonly presetDirty = signal<boolean>(false);
@@ -84,15 +85,25 @@ export class AiAssistantState implements Disposable {
     /** 汇总核心内置与全部已注册任务声明的动态占位符 */
     public readonly availableMarkers = computed<readonly AiTaskMarkerSpec[]>(() => {
         void this.registeredTasks.value;
-        return aiAssistantApi.listAllMarkers();
+        return aiAssistantWorkbenchApi.listAllMarkers();
     });
 
-    /** 当前草稿在所选预览场景上下文下的实时编译预览 */
+    /** 当前已启用任务在所选预览场景下的实时编译结果（仅预览该任务已绑定且任务已启用时的实际发送消息） */
     public readonly previewCompiled = computed<CompilePromptResult | null>(() => {
-        const draft = this.draftPreset.value;
+        void this.aiSettingsSignal.value;
+        const tasks = this.registeredTasks.value;
         const sampleTaskId = this.previewTaskId.value;
-        void this.registeredTasks.value;
-        return draft ? aiAssistantApi.previewCompiledPreset(draft, sampleTaskId) : null;
+        if (!sampleTaskId || !tasks.some((def) => def.taskId === sampleTaskId)) {
+            return null;
+        }
+        if (!aiAssistantWorkbenchApi.isTaskEnabled(sampleTaskId)) {
+            return null;
+        }
+        const boundPreset = aiAssistantWorkbenchApi.getBoundPresetForTask(sampleTaskId);
+        if (!boundPreset) {
+            return null;
+        }
+        return aiAssistantWorkbenchApi.previewCompiledPreset(boundPreset, sampleTaskId);
     });
 
     private disposed = false;
@@ -103,19 +114,33 @@ export class AiAssistantState implements Disposable {
 
     public constructor() {
         this.syncSelectionFromPool();
-        this.unlistenSettings = aiAssistantApi.subscribeSettingsChanged(() => {
+        this.unlistenSettings = aiAssistantWorkbenchApi.subscribeSettingsChanged(() => {
             if (this.disposed) return;
-            this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+            this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
             this.syncSelectionFromPool(this.selectedPresetId.peek());
         });
-        this.unlistenTasks = aiAssistantApi.subscribeTasksChanged(() => {
+        this.unlistenTasks = aiAssistantWorkbenchApi.subscribeTasksChanged(() => {
             if (this.disposed) return;
             this.syncRegisteredTasks();
         });
     }
 
+    private pickDefaultPreviewTaskId(tasks: readonly AiTaskDefinition[]): AiTaskId {
+        if (tasks.length === 0) return '';
+        const firstEnabledAndBound = tasks.find(
+            (def) =>
+                aiAssistantWorkbenchApi.isTaskEnabled(def.taskId) &&
+                Boolean(aiAssistantWorkbenchApi.getBoundPresetForTask(def.taskId))
+        );
+        if (firstEnabledAndBound) {
+            return firstEnabledAndBound.taskId;
+        }
+        const firstEnabled = tasks.find((def) => aiAssistantWorkbenchApi.isTaskEnabled(def.taskId));
+        return firstEnabled?.taskId ?? tasks[0].taskId;
+    }
+
     private syncSelectionFromPool(preferredId?: string): void {
-        const presets = aiAssistantApi.listPresets();
+        const presets = aiAssistantWorkbenchApi.listPresets();
         if (presets.length === 0) {
             this.selectedPresetId.value = '';
             this.draftPreset.value = null;
@@ -139,7 +164,7 @@ export class AiAssistantState implements Disposable {
 
         const targetChanged = candidateId !== currentId;
         this.selectedPresetId.value = candidateId;
-        this.draftPreset.value = aiAssistantApi.getPreset(candidateId) ?? null;
+        this.draftPreset.value = aiAssistantWorkbenchApi.getPreset(candidateId) ?? null;
         this.presetDirty.value = false;
         if (targetChanged) {
             this.expandedEntryIds.value = new Set();
@@ -148,16 +173,22 @@ export class AiAssistantState implements Disposable {
     }
 
     private syncRegisteredTasks(): void {
-        const list = aiAssistantApi.listTasks();
+        const list = aiAssistantWorkbenchApi.listTasks();
         this.registeredTasks.value = list;
         const curPreview = this.previewTaskId.peek();
         if (curPreview && !list.some((def) => def.taskId === curPreview)) {
             this.hasUserSelectedPreviewTask = false;
-            this.previewTaskId.value = list[0]?.taskId ?? '';
+            this.previewTaskId.value = this.pickDefaultPreviewTaskId(list);
         } else if (!curPreview && !this.hasUserSelectedPreviewTask && list.length > 0) {
-            this.previewTaskId.value = list[0].taskId;
+            this.previewTaskId.value = this.pickDefaultPreviewTaskId(list);
+        } else if (
+            curPreview &&
+            !this.hasUserSelectedPreviewTask &&
+            !aiAssistantWorkbenchApi.isTaskEnabled(curPreview)
+        ) {
+            this.previewTaskId.value = this.pickDefaultPreviewTaskId(list);
         }
-        this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
         this.syncSelectionFromPool(this.selectedPresetId.peek());
     }
 
@@ -188,7 +219,7 @@ export class AiAssistantState implements Disposable {
 
     public activate(): void {
         if (this.disposed) return;
-        this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
         this.syncRegisteredTasks();
     }
 
@@ -231,29 +262,6 @@ export class AiAssistantState implements Disposable {
 
     public goToBindingsTab(): void {
         this.subTab.value = 'bindings';
-    }
-
-    public jumpToEditPreset(presetId: string): void {
-        if (
-            presetId &&
-            presetId === this.selectedPresetId.peek() &&
-            this.presetDirty.peek() &&
-            this.draftPreset.peek()
-        ) {
-            this.subTab.value = 'prompts';
-            return;
-        }
-        const preset = aiAssistantApi.getPreset(presetId);
-        if (!preset) {
-            Toast.warning('未找到目标提示词预设');
-            return;
-        }
-        this.selectedPresetId.value = preset.id;
-        this.draftPreset.value = preset;
-        this.presetDirty.value = false;
-        this.expandedEntryIds.value = new Set();
-        this.collapsedGroups.value = new Set();
-        this.subTab.value = 'prompts';
     }
 
     public dispose(): void {
@@ -300,8 +308,8 @@ export class AiAssistantState implements Disposable {
             this.setFeedback(capability, { status: 'idle' });
         }
 
-        aiAssistantApi.updateChannelConfig(capability, nextPatch as Partial<LlmChannelConfig>);
-        this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+        aiAssistantWorkbenchApi.updateChannelConfig(capability, nextPatch as Partial<LlmChannelConfig>);
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
     }
 
     private setFeedback(capability: LlmCapability, next: ChannelTestFeedback): void {
@@ -321,7 +329,7 @@ export class AiAssistantState implements Disposable {
         this.setFeedback(capability, { status: 'testing' });
 
         try {
-            const res: LlmConnectionTestResult = await aiAssistantApi.testChannelConnection(
+            const res: LlmConnectionTestResult = await aiAssistantWorkbenchApi.testChannelConnection(
                 capability,
                 { signal: controller.signal }
             );
@@ -408,23 +416,23 @@ export class AiAssistantState implements Disposable {
         };
 
         try {
-            const models = await aiAssistantApi.fetchChannelModels(capability, {
+            const models = await aiAssistantWorkbenchApi.fetchChannelModels(capability, {
                 forceRefresh: true,
                 persistCache: true,
                 signal: controller.signal,
             });
             if (this.disposed || controller.signal.aborted) return;
 
-            const currentCfg = aiAssistantApi.getChannelConfig(capability);
+            const currentCfg = aiAssistantWorkbenchApi.getChannelConfig(capability);
             const latestEndpointKey = `${currentCfg.protocol}::${(currentCfg.baseUrl || '').trim()}::${(currentCfg.apiKey || '').trim()}`;
             if (
                 models.length > 0 &&
                 latestEndpointKey === requestEndpointKey &&
                 !(currentCfg.model || '').trim()
             ) {
-                aiAssistantApi.updateChannelConfig(capability, { model: models[0] });
+                aiAssistantWorkbenchApi.updateChannelConfig(capability, { model: models[0] });
             }
-            this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+            this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
 
             if (models.length > 0) {
                 Toast.success(`已拉取 ${models.length} 个${modelLabel}候选模型`);
@@ -453,12 +461,12 @@ export class AiAssistantState implements Disposable {
     // ─── 统一自由提示词预设工作台交互 ─────────────────────────
 
     public getPresets(): AiPromptPreset[] {
-        return aiAssistantApi.listPresets();
+        return aiAssistantWorkbenchApi.listPresets();
     }
 
     public selectPresetForEdit(presetId: string): void {
         if (!presetId) return;
-        const target = aiAssistantApi.getPreset(presetId);
+        const target = aiAssistantWorkbenchApi.getPreset(presetId);
         if (!target) return;
         this.selectedPresetId.value = target.id;
         this.draftPreset.value = target;
@@ -470,8 +478,8 @@ export class AiAssistantState implements Disposable {
     public saveDraftPreset(): void {
         const draft = this.draftPreset.peek();
         if (!draft) return;
-        const saved = aiAssistantApi.savePreset(draft);
-        this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+        const saved = aiAssistantWorkbenchApi.savePreset(draft);
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
         this.selectedPresetId.value = saved.id;
         this.draftPreset.value = saved;
         this.presetDirty.value = false;
@@ -481,18 +489,18 @@ export class AiAssistantState implements Disposable {
     public resetDraftToSaved(): void {
         const curId = this.selectedPresetId.peek();
         if (!curId) return;
-        this.draftPreset.value = aiAssistantApi.getPreset(curId) ?? null;
+        this.draftPreset.value = aiAssistantWorkbenchApi.getPreset(curId) ?? null;
         this.presetDirty.value = false;
         Toast.info('已撤回未保存的编辑内容');
     }
 
     public createNewPreset(name: string, copyCurrent = true): AiPromptPreset {
         const currentDraft = this.draftPreset.peek() ?? undefined;
-        const created = aiAssistantApi.createPreset(
+        const created = aiAssistantWorkbenchApi.createPreset(
             name,
             copyCurrent ? currentDraft : undefined
         );
-        this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
         this.selectedPresetId.value = created.id;
         this.draftPreset.value = created;
         this.presetDirty.value = false;
@@ -507,11 +515,11 @@ export class AiAssistantState implements Disposable {
     public renameActivePreset(nextName: string): void {
         const currentDraft = this.draftPreset.peek();
         if (!currentDraft) return;
-        const renamed = aiAssistantApi.savePreset({
+        const renamed = aiAssistantWorkbenchApi.savePreset({
             ...currentDraft,
             name: nextName.trim(),
         });
-        this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
         this.selectedPresetId.value = renamed.id;
         this.draftPreset.value = renamed;
         this.presetDirty.value = false;
@@ -521,13 +529,13 @@ export class AiAssistantState implements Disposable {
     public deleteActivePreset(): boolean {
         const currentDraft = this.draftPreset.peek();
         if (!currentDraft) return false;
-        const deleted = aiAssistantApi.deletePreset(currentDraft.id);
+        const deleted = aiAssistantWorkbenchApi.deletePreset(currentDraft.id);
         if (!deleted) {
             return false;
         }
-        this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
         this.presetDirty.value = false;
-        const remaining = aiAssistantApi.listPresets();
+        const remaining = aiAssistantWorkbenchApi.listPresets();
         this.syncSelectionFromPool(remaining[0]?.id);
         Toast.success(
             remaining.length > 0
@@ -542,7 +550,7 @@ export class AiAssistantState implements Disposable {
         let firstImportedId: string | undefined;
 
         for (const text of rawTexts) {
-            const list = aiAssistantApi.importPromptPresetsJson(text);
+            const list = aiAssistantWorkbenchApi.importPromptPresetsJson(text);
             totalImported += list.length;
             if (!firstImportedId && list[0]) {
                 firstImportedId = list[0].id;
@@ -550,7 +558,7 @@ export class AiAssistantState implements Disposable {
         }
 
         const preserveDirtyDraft = this.presetDirty.peek() && Boolean(this.draftPreset.peek());
-        this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
         if (!preserveDirtyDraft) {
             this.presetDirty.value = false;
             this.syncSelectionFromPool(firstImportedId);
@@ -566,16 +574,16 @@ export class AiAssistantState implements Disposable {
         const safeName = current.name.replace(/[^\w\u4e00-\u9fff-]+/g, '_');
         return {
             filename: `ai-preset-${safeName || current.id}.json`,
-            content: aiAssistantApi.exportPromptPresets([current]),
+            content: aiAssistantWorkbenchApi.exportPromptPresets([current]),
         };
     }
 
     public buildExportAllPayload(): { filename: string; content: string } | null {
-        const list = aiAssistantApi.listPresets();
+        const list = aiAssistantWorkbenchApi.listPresets();
         if (list.length === 0) return null;
         return {
             filename: 'ai-presets-all.json',
-            content: aiAssistantApi.exportPromptPresets(list),
+            content: aiAssistantWorkbenchApi.exportPromptPresets(list),
         };
     }
 
@@ -584,15 +592,43 @@ export class AiAssistantState implements Disposable {
         this.previewTaskId.value = taskId;
     }
 
-    // ─── 任务绑定管理（启用设置） ─────────────────────────────
+    // ─── 任务绑定与启用设置管理 ───────────────────────────────
+
+    public isTaskEnabled(taskId: AiTaskId): boolean {
+        return aiAssistantWorkbenchApi.isTaskEnabled(taskId);
+    }
+
+    public setTaskEnabled(taskId: AiTaskId, enabled: boolean): void {
+        aiAssistantWorkbenchApi.setTaskEnabled(taskId, enabled);
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
+        const currentPreview = this.previewTaskId.peek();
+        if (!enabled && currentPreview === taskId) {
+            const fallback = this.registeredTasks
+                .peek()
+                .find((def) => def.taskId !== taskId && aiAssistantWorkbenchApi.isTaskEnabled(def.taskId));
+            if (fallback) {
+                this.previewTaskId.value = fallback.taskId;
+            }
+        } else if (enabled && (!currentPreview || !aiAssistantWorkbenchApi.isTaskEnabled(currentPreview))) {
+            this.previewTaskId.value = taskId;
+        }
+    }
+
+    public isTaskReady(taskId: AiTaskId): boolean {
+        return aiAssistantWorkbenchApi.isTaskReady(taskId);
+    }
+
+    public getTaskReadiness(taskId: AiTaskId): AiTaskReadiness {
+        return aiAssistantWorkbenchApi.getTaskReadiness(taskId);
+    }
 
     public getTaskBoundPresetId(taskId: AiTaskId): string {
-        return aiAssistantApi.getTaskPresetId(taskId);
+        return aiAssistantWorkbenchApi.getTaskPresetId(taskId);
     }
 
     public setTaskPresetBinding(taskId: AiTaskId, presetId: string): void {
-        aiAssistantApi.setTaskPresetId(taskId, presetId);
-        this.aiSettingsSignal.value = aiAssistantApi.getSettingsSnapshot();
+        aiAssistantWorkbenchApi.setTaskPresetId(taskId, presetId);
+        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
     }
 
     // ─── 请求参数与条目草稿编辑 ───────────────────────────────

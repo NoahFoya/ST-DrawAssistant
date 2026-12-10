@@ -28,12 +28,11 @@ import {
     type AiChangeLogEntry,
 } from '../../store';
 import { logger } from '../../util/logger';
-import { aiAssistantApi, type AiAssistantPluginApi } from '../llm';
+import { aiAssistantApi } from '../llm';
 import { ensureMaterialTasksOnApi } from './register-material-tasks';
 import { applyValidatedDnaOps, previewValidatedDnaOps } from './dna-track-planner';
 import {
     acquireManualTrackingGuard,
-    TextChannelNotConfiguredError,
     type RunDnaTrackOptions,
     type RunDnaTrackResult,
 } from './dna-track-types';
@@ -48,14 +47,6 @@ export function computeFloorTextFingerprint(text: string): string {
         hash = Math.imul(hash, 0x01000193);
     }
     return `fnv1a:${clean.length}:${(hash >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-function assertTextChannelReady(
-    aiApi: Pick<AiAssistantPluginApi, 'isChannelReady'> = aiAssistantApi
-): void {
-    if (!aiApi.isChannelReady('text')) {
-        throw new TextChannelNotConfiguredError();
-    }
 }
 
 function collectRecentCleanFloors(
@@ -233,7 +224,7 @@ export async function runDnaTrackRecentFloorsTask(
             };
         }
 
-        assertTextChannelReady(aiApi);
+        aiApi.assertTaskReady('dna_track_recent_floors');
 
         if (options.signal?.aborted) {
             throw options.signal.reason ?? new DOMException('追踪已取消', 'AbortError');

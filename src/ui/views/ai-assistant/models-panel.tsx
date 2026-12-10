@@ -148,10 +148,6 @@ function ChannelConfigCard(props: {
                 </div>
             }
         >
-            <div className="da-section-banner">
-                <span className="da-section-banner__title">连接配置（浏览器直连）</span>
-            </div>
-
             <FormFieldView
                 label={FIELDS_UI.enabled.label}
                 tooltip={FIELDS_UI.enabled.tooltip}
@@ -206,10 +202,6 @@ function ChannelConfigCard(props: {
                 />
             </FormFieldView>
 
-            <div className="da-section-banner">
-                <span className="da-section-banner__title">模型选择与超时</span>
-            </div>
-
             {cachedOptions.length > 0 && (
                 <FormFieldView
                     label={FIELDS_UI.cachedModelSelect.label}
@@ -256,24 +248,6 @@ function ChannelConfigCard(props: {
                     onChange={(sec) => onUpdate({ timeoutMs: Math.round(sec) * 1000 })}
                 />
             </FormFieldView>
-
-            {feedback.status === 'error' && feedback.message && (
-                <div
-                    className="da-ai-channel-error is-clickable"
-                    role="button"
-                    tabIndex={0}
-                    title={PANEL_UI.actions.viewDiagnostics}
-                    onClick={onOpenDiagnostics}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            onOpenDiagnostics();
-                        }
-                    }}
-                >
-                    {feedback.message}
-                </div>
-            )}
         </CardView>
     );
 }

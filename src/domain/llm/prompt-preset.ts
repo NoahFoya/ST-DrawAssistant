@@ -187,11 +187,11 @@ export function sanitizePromptRequestParams(raw: unknown): AiPromptRequestParams
     };
 }
 
-export function isValidAiMessageRole(value: unknown): value is AiMessageRole {
+function isValidAiMessageRole(value: unknown): value is AiMessageRole {
     return typeof value === 'string' && AI_MESSAGE_ROLE_SET.has(value);
 }
 
-export function isValidAiPromptMarker(
+function isValidAiPromptMarker(
     value: unknown,
     allowedMarkers?: ReadonlySet<string>
 ): value is AiPromptMarkerType {
@@ -202,7 +202,7 @@ export function isValidAiPromptMarker(
 }
 
 /** 规范化并清洗单条提示词条目 */
-export function normalizePromptEntry(
+function normalizePromptEntry(
     raw: unknown,
     fallbackIndex = 0,
     options?: Pick<AiPresetNormalizeOptions, 'allowedMarkers'>
@@ -277,7 +277,7 @@ export function normalizeAiPromptPreset(
 }
 
 /** 按现行 Schema 规范化单能力模型连接配置，自然剔除代理及采样等遗留字段 */
-export function normalizeLlmChannelConfig(
+function normalizeLlmChannelConfig(
     raw: unknown,
     fallback: LlmChannelConfig
 ): LlmChannelConfig {
@@ -362,6 +362,21 @@ export function normalizeAiAssistantSettings(
         }
     }
 
+    const taskEnabled: Record<string, boolean> = {};
+    if (
+        obj.taskEnabled &&
+        typeof obj.taskEnabled === 'object' &&
+        !Array.isArray(obj.taskEnabled)
+    ) {
+        for (const [taskId, flag] of Object.entries(obj.taskEnabled)) {
+            if (FORBIDDEN_KEYS.has(taskId) || typeof flag !== 'boolean') continue;
+            const cleanTaskId = taskId.trim();
+            if (cleanTaskId) {
+                taskEnabled[cleanTaskId] = flag;
+            }
+        }
+    }
+
     const seededTaskIds: string[] = [];
     if (Array.isArray(obj.seededTaskIds)) {
         const seen = new Set<string>();
@@ -378,6 +393,7 @@ export function normalizeAiAssistantSettings(
     return {
         channels,
         activePromptPresetIds,
+        taskEnabled,
         promptPresets,
         seededTaskIds,
     };

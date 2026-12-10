@@ -10,7 +10,6 @@
  */
 
 export {
-    TextChannelNotConfiguredError,
     type CharacterPartKey,
     type DnaTrackDeps,
     type OutfitPartKey,

@@ -5,8 +5,7 @@
  * 采用与 `PromptsTab` 一致的视觉层级与对齐节奏：
  * 1. 顶部独立 `PresetToolbar`（`.da-prompts-preset-bar`）：管理自由预设池的新建、保存、重命名、导入、导出与删空；
  * 2. 当预设池为空时展示引导卡片，支持一键「新建空白预设」或「导入 JSON 预设」；
- * 3. 主工作台卡片（`.da-ai-workbench-card`）：直接编辑当前预设自带的模型请求参数（采样温度 / 最大输出 Token / 推理强度）及模块化提示词条目；
- * 4. 实时编译预览卡片（`.da-card--padded`）：支持任选已注册业务场景模拟上下文数据，即时查看编排结果与请求参数摘要。
+ * 3. 主工作台卡片（`.da-ai-workbench-card`）：直接编辑当前预设自带的模型请求参数（采样温度 / 最大输出 Token / 推理强度）及模块化提示词条目。
  */
 
 import type { VNode } from 'preact';
@@ -17,12 +16,10 @@ import type {
     AiPromptEntry,
     AiPromptMarkerType,
     AiPromptPreset,
-    AiTaskId,
-    CompilePromptResult,
     LlmReasoningEffort,
 } from '../../../domain';
 import { parseEntryGroupMeta } from '../../../domain';
-import type { AiTaskDefinition, AiTaskMarkerSpec } from '../../../pipeline/llm';
+import type { AiTaskMarkerSpec } from '../../../pipeline/llm';
 import { downloadJsonFile } from '../../../util/browser-io';
 import { Icon } from '../../components/icon';
 import { PresetToolbar, type PresetActionType } from '../../composite/preset-toolbar';
@@ -57,8 +54,6 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 
     const emptyImportInputRef = useRef<HTMLInputElement | null>(null);
     const draft = state.draftPreset.value;
-    const preview = state.previewCompiled.value;
-    const registeredTasks = state.registeredTasks.value;
     const availableMarkers = state.availableMarkers.value;
     const presetsList = state.getPresets();
     const dirty = state.presetDirty.value;
@@ -196,13 +191,12 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                 />
             </div>
 
-            {!draft || !preview ? (
+            {!draft ? (
                 <CardView
                     className="da-card--padded da-ai-empty-presets"
                     title={PROMPTS_UI.emptyCard.title}
                     subtitle={PROMPTS_UI.emptyCard.subtitle}
                 >
-                    <p className="da-ai-empty-presets-desc">{PROMPTS_UI.emptyCard.description}</p>
                     <div className="da-ai-empty-presets-actions">
                         <ButtonControl
                             size="md"
@@ -239,8 +233,6 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                 <PromptsWorkbenchBody
                     state={state}
                     draft={draft}
-                    preview={preview}
-                    registeredTasks={registeredTasks}
                     availableMarkers={availableMarkers}
                 />
             )}
@@ -251,18 +243,15 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 function PromptsWorkbenchBody(props: {
     readonly state: AiAssistantState;
     readonly draft: AiPromptPreset;
-    readonly preview: CompilePromptResult;
-    readonly registeredTasks: readonly AiTaskDefinition[];
     readonly availableMarkers: readonly AiTaskMarkerSpec[];
 }): VNode {
-    const { state, draft, preview, registeredTasks, availableMarkers } = props;
+    const { state, draft, availableMarkers } = props;
     const [dragFromIdx, setDragFromIdx] = useState<number | null>(null);
     const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
     const [paramsOpen, setParamsOpen] = useState<boolean>(true);
 
     const expandedIds = state.expandedEntryIds.value;
     const collapsedGroups = state.collapsedGroups.value;
-    const previewTaskId = state.previewTaskId.value;
 
     const roleOptions: SelectOption[] = [
         { value: 'system', label: PROMPTS_UI.entryFields.role.options.system },
@@ -285,14 +274,6 @@ function PromptsWorkbenchBody(props: {
         { value: 'medium', label: PROMPTS_UI.paramsFields.reasoningEffort.options.medium },
         { value: 'high', label: PROMPTS_UI.paramsFields.reasoningEffort.options.high },
         { value: 'max', label: PROMPTS_UI.paramsFields.reasoningEffort.options.max },
-    ];
-
-    const scenarioOptions: SelectOption[] = [
-        { value: '', label: PROMPTS_UI.previewCard.defaultScenario },
-        ...registeredTasks.map((def) => ({
-            value: def.taskId,
-            label: `${def.label} (${def.capability === 'vision' ? '多模态推理模型' : '纯文本推理模型'})`,
-        })),
     ];
 
     const groupRuns = new Map<number, { group: string; enabledCount: number; totalCount: number }>();
@@ -353,12 +334,6 @@ function PromptsWorkbenchBody(props: {
                         <Icon name={paramsOpen ? 'chevronDown' : 'chevronRight'} />
                     </span>
                     <span className="da-section-banner__title">{PROMPTS_UI.paramsBanner.title}</span>
-                    <span className="da-ai-params-banner-meta">
-                        <BadgeView
-                            text={`Temp ${draft.params.temperature} · Max ${draft.params.maxTokens} · 思考 ${draft.params.reasoningEffort}`}
-                            variant="neutral"
-                        />
-                    </span>
                 </button>
 
                 {paramsOpen && (
@@ -660,59 +635,6 @@ function PromptsWorkbenchBody(props: {
                             );
                         })}
                     </div>
-                </div>
-            </CardView>
-
-            {/* 3. 实时编译预览 */}
-            <CardView
-                className="da-card--padded da-ai-preview-card"
-                title={PROMPTS_UI.previewCard.title}
-                subtitle={PROMPTS_UI.previewCard.subtitle}
-                badges={
-                    <div className="da-ai-preview-stats">
-                        <BadgeView text={`${preview.previews.length} 条消息`} variant="primary" />
-                        <BadgeView text={`${preview.totalChars} 字符`} variant="neutral" />
-                        <BadgeView
-                            text={`≈ ${preview.estimatedTokens} Tokens`}
-                            variant="neutral"
-                        />
-                        {preview.omittedEmptyEntryIds.length > 0 && (
-                            <BadgeView
-                                text={`省略 ${preview.omittedEmptyEntryIds.length} 空条`}
-                                variant="warning"
-                            />
-                        )}
-                    </div>
-                }
-            >
-                <div className="da-ai-preview-scenario-bar">
-                    <span className="da-ai-inline-label">{PROMPTS_UI.previewCard.scenarioLabel}</span>
-                    <div className="da-ai-preview-scenario-select">
-                        <SelectControl
-                            value={previewTaskId}
-                            options={scenarioOptions}
-                            onChange={(val) => state.setPreviewTaskId(val as AiTaskId)}
-                        />
-                    </div>
-                </div>
-
-                <div className="da-ai-preview-list">
-                    {preview.previews.map((item, idx) => (
-                        <div key={`${item.entryId}_${idx}`} className="da-ai-preview-item">
-                            <div className="da-ai-preview-item-head">
-                                <span className="da-ai-preview-seq">#{idx + 1}</span>
-                                <BadgeView text={item.role} variant="primary" />
-                                <span className="da-ai-preview-title">{item.entryName}</span>
-                                {item.hasImage && (
-                                    <BadgeView text="含图片" variant="success" />
-                                )}
-                                <span className="da-ai-preview-tokens">
-                                    ≈ {item.estimatedTokens}t
-                                </span>
-                            </div>
-                            <pre className="da-ai-preview-text">{item.textPreview}</pre>
-                        </div>
-                    ))}
                 </div>
             </CardView>
         </>

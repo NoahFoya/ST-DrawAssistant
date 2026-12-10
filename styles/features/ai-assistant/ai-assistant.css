@@ -4,7 +4,7 @@
  * @remarks
  * 严格遵循全局 `CardView`、`FormFieldView`、`.da-section-banner` 与 `.da-card--padded` 节奏：
  * - 统一管理「模型设置」「提示词预设」「启用设置」三大子面板布局；
- * - 错误横幅、条目容器、参数区与绑定列表统一对齐卡片 16px 左右边界（窄屏 12px）；
+ * - 条目容器、参数区与实时预览统一对齐卡片 16px 左右边界（窄屏 12px）；「启用设置」行列表复用 `.da-channel-enable-list` 体系；
  * - 全部色彩与层级使用 `--da-*` 令牌以同时兼容暗色与亮色阅读主题。
  */
 
@@ -35,37 +35,7 @@
     gap: 6px;
 }
 
-.da-ai-channel-error {
-    margin: 10px 16px 14px;
-    padding: 9px 12px;
-    border-radius: var(--da-radius-md, 8px);
-    border: 1px solid rgba(var(--da-color-error-rgb, 244, 63, 94), 0.4);
-    background: var(--da-color-error-subtle, rgba(244, 63, 94, 0.12));
-    color: var(--da-color-error, #f43f5e);
-    font-size: var(--da-font-size-xs, 12px);
-    line-height: 1.45;
-    word-break: break-word;
-    box-sizing: border-box;
-}
-
-.da-ai-channel-error.is-clickable {
-    cursor: pointer;
-    transition: border-color 0.15s ease, filter 0.15s ease;
-}
-
-.da-ai-channel-error.is-clickable:hover {
-    filter: brightness(1.06);
-    border-color: rgba(var(--da-color-error-rgb, 244, 63, 94), 0.65);
-}
-
 /* ─── 2. 提示词预设工作台 (PromptsPanel) ────────────────── */
-
-.da-ai-empty-presets-desc {
-    margin: 0 0 12px;
-    font-size: var(--da-font-size-xs, 12px);
-    line-height: 1.6;
-    color: var(--da-text-secondary);
-}
 
 .da-ai-empty-presets-actions {
     display: flex;
@@ -85,12 +55,6 @@
 
 .da-ai-params-banner:hover {
     background: var(--da-bg-hover);
-}
-
-.da-ai-params-banner-meta {
-    margin-left: auto;
-    display: inline-flex;
-    align-items: center;
 }
 
 .da-ai-params-rows {
@@ -294,13 +258,6 @@
 
 /* ─── 3. 实时编译预览 (Preview Card) ─────────────────────── */
 
-.da-ai-preview-stats {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
 .da-ai-preview-scenario-bar {
     display: flex;
     align-items: center;
@@ -348,11 +305,6 @@
     font-weight: 500;
 }
 
-.da-ai-preview-tokens {
-    margin-left: auto;
-    color: var(--da-text-muted);
-}
-
 .da-ai-preview-text {
     margin: 0;
     white-space: pre-wrap;
@@ -365,104 +317,12 @@
     overflow-y: auto;
 }
 
-/* ─── 4. 任务启用与绑定 (BindingsPanel) ─────────────────── */
-
-.da-ai-bindings-list {
-    display: flex;
-    flex-direction: column;
-}
-
-.da-ai-binding-item {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--da-separator);
-    box-sizing: border-box;
-    min-width: 0;
-}
-
-.da-ai-binding-item:last-child {
-    border-bottom: none;
-}
-
-.da-ai-binding-head {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-}
-
-.da-ai-binding-title-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.da-ai-binding-title {
-    font-size: var(--da-font-size-sm, 13px);
-    font-weight: 600;
-    color: var(--da-text-primary);
-}
-
-.da-ai-binding-badges {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.da-ai-binding-desc {
-    margin: 0;
-    font-size: var(--da-font-size-xs, 12px);
-    line-height: 1.5;
-    color: var(--da-text-secondary);
-}
-
-.da-ai-binding-controls {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-}
-
-.da-ai-binding-selector {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    min-width: 0;
-}
-
-.da-ai-binding-select-wrap {
-    flex: 1 1 240px;
-    min-width: 0;
-    max-width: 440px;
-}
-
-.da-ai-binding-warn {
-    font-size: var(--da-font-size-xs, 12px);
-    color: var(--da-color-warn, #f59e0b);
-    line-height: 1.45;
-}
-
 @media (max-width: 640px) {
-    .da-ai-channel-error {
-        margin: 8px 12px 12px;
-    }
-
     .da-ai-entries-body {
         padding: 10px 12px 12px;
     }
 
-    .da-ai-binding-item {
-        padding: 12px;
-    }
-
-    .da-ai-preview-scenario-select,
-    .da-ai-binding-select-wrap {
+    .da-ai-preview-scenario-select {
         max-width: none;
         width: 100%;
         flex: 1 1 100%;

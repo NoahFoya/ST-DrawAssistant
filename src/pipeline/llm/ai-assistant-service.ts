@@ -58,6 +58,40 @@ export interface AiChannelStatusSnapshot {
     readonly ready: boolean;
 }
 
+export interface AiTaskReadiness {
+    readonly taskId: AiTaskId;
+    readonly registered: boolean;
+    readonly enabled: boolean;
+    readonly channelReady: boolean;
+    readonly presetBound: boolean;
+    readonly ready: boolean;
+    readonly capability?: LlmCapability;
+    readonly reason?: 'not_registered' | 'disabled' | 'channel_not_ready' | 'preset_not_bound';
+}
+
+/** 任务在「启用设置」中被关闭时抛出的可识别错误 */
+export class TaskDisabledError extends Error {
+    public readonly code = 'TASK_DISABLED';
+
+    public constructor(taskLabel: string) {
+        super(`功能「${taskLabel}」当前已关闭，请前往「AI 助手 → 启用设置」开启后再试`);
+        this.name = 'TaskDisabledError';
+    }
+}
+
+/** 所需能力模型尚未启用或配置不完整时抛出的可识别错误 */
+export class TaskChannelNotReadyError extends Error {
+    public readonly code = 'TASK_CHANNEL_NOT_READY';
+    public readonly capability: LlmCapability;
+
+    public constructor(capability: LlmCapability, message?: string) {
+        const modelLabel = getCapabilityModelLabel(capability);
+        super(message ?? `尚未启用或完整配置「${modelLabel}」，请前往「AI 助手 → 模型设置」完成配置`);
+        this.name = 'TaskChannelNotReadyError';
+        this.capability = capability;
+    }
+}
+
 /** 目标任务尚未绑定有效提示词预设时抛出的可识别错误 */
 export class TaskPresetNotBoundError extends Error {
     public readonly code = 'TASK_PRESET_NOT_BOUND';
@@ -163,6 +197,7 @@ export class AiAssistantService {
         const seededSet = new Set(Array.isArray(current.seededTaskIds) ? current.seededTaskIds : []);
         const nextPresets = { ...(current.promptPresets || {}) };
         const nextActiveIds = { ...(current.activePromptPresetIds || {}) };
+        const nextTaskEnabled = { ...(current.taskEnabled || {}) };
         const nextSeeded = [...seededSet];
         let changed = false;
 
@@ -189,6 +224,9 @@ export class AiAssistantService {
             if (!nextActiveIds[def.taskId] || !nextPresets[nextActiveIds[def.taskId]]) {
                 nextActiveIds[def.taskId] = normalizedTpl.id;
             }
+            if (nextTaskEnabled[def.taskId] === undefined) {
+                nextTaskEnabled[def.taskId] = true;
+            }
         }
 
         if (changed) {
@@ -196,6 +234,7 @@ export class AiAssistantService {
                 ...current,
                 promptPresets: nextPresets,
                 activePromptPresetIds: nextActiveIds,
+                taskEnabled: nextTaskEnabled,
                 seededTaskIds: nextSeeded,
             });
         }
@@ -669,6 +708,99 @@ export class AiAssistantService {
         return compilePromptPreset(preset, baseContext);
     }
 
+    /** 判断指定任务是否处于启用状态（未显式设为 false 时默认启用） */
+    public isTaskEnabled(taskId: AiTaskId): boolean {
+        const ai = this.getAiSettings();
+        return ai.taskEnabled?.[taskId] !== false;
+    }
+
+    /** 切换指定任务在「启用设置」中的开关状态，保留其已绑定的提示词预设 */
+    public setTaskEnabled(taskId: AiTaskId, enabled: boolean): void {
+        const current = this.getAiSettings();
+        const nextTaskEnabled = { ...(current.taskEnabled || {}) };
+        nextTaskEnabled[taskId] = Boolean(enabled);
+        this.store.set('aiAssistant', {
+            ...current,
+            taskEnabled: nextTaskEnabled,
+        });
+    }
+
+    /** 聚合评估指定任务的注册、开关、模型与预设绑定就绪状态 */
+    public getTaskReadiness(taskId: AiTaskId): AiTaskReadiness {
+        const def = this.taskRegistry.get(taskId);
+        if (!def) {
+            return {
+                taskId,
+                registered: false,
+                enabled: false,
+                channelReady: false,
+                presetBound: false,
+                ready: false,
+                reason: 'not_registered',
+            };
+        }
+        const enabled = this.isTaskEnabled(taskId);
+        const channelReady = this.isChannelReady(def.capability);
+        const presetBound = Boolean(this.getBoundPresetForTask(taskId));
+        let reason: AiTaskReadiness['reason'];
+        if (!enabled) {
+            reason = 'disabled';
+        } else if (!channelReady) {
+            reason = 'channel_not_ready';
+        } else if (!presetBound) {
+            reason = 'preset_not_bound';
+        }
+        return {
+            taskId,
+            registered: true,
+            enabled,
+            channelReady,
+            presetBound,
+            ready: Boolean(enabled && channelReady && presetBound),
+            capability: def.capability,
+            ...(reason ? { reason } : {}),
+        };
+    }
+
+    /** 判断指定任务是否完整就绪可执行 */
+    public isTaskReady(taskId: AiTaskId): boolean {
+        return this.getTaskReadiness(taskId).ready;
+    }
+
+    /** 校验指定任务就绪条件，不满足时抛出语义化可识别异常 */
+    public assertTaskReady(
+        taskId: AiTaskId,
+        options?: {
+            readonly presetOverride?: AiPromptPreset;
+            readonly capability?: LlmCapability;
+        }
+    ): {
+        readonly def: AiTaskDefinition | undefined;
+        readonly capability: LlmCapability;
+        readonly preset: AiPromptPreset;
+    } {
+        const def = this.taskRegistry.get(taskId);
+        const capability = options?.capability ?? def?.capability;
+        if (!capability) {
+            throw new Error(`未找到已注册的 AI 任务定义 (${taskId})，无法确定所需模型类型`);
+        }
+
+        const taskLabel = def?.label || taskId;
+        if (!this.isTaskEnabled(taskId)) {
+            throw new TaskDisabledError(taskLabel);
+        }
+        if (!this.isChannelReady(capability)) {
+            throw new TaskChannelNotReadyError(capability);
+        }
+
+        const preset = options?.presetOverride ?? this.getBoundPresetForTask(taskId);
+        if (!preset) {
+            throw new TaskPresetNotBoundError(taskLabel);
+        }
+
+        return { def, capability, preset };
+    }
+
     /** 编译并执行指定 AI 助手任务（严格读取任务已绑定预设的条目前序与请求参数） */
     public async executeTaskPreset(
         taskId: AiTaskId,
@@ -681,17 +813,7 @@ export class AiAssistantService {
             readonly capability?: LlmCapability;
         }
     ): Promise<LlmChatResponse> {
-        const def = this.taskRegistry.get(taskId);
-        const capability = options?.capability ?? def?.capability;
-        if (!capability) {
-            throw new Error(`未找到已注册的 AI 任务定义 (${taskId})，无法确定所需模型类型`);
-        }
-
-        const preset = options?.presetOverride ?? this.getBoundPresetForTask(taskId);
-        if (!preset) {
-            const taskLabel = def?.label || taskId;
-            throw new TaskPresetNotBoundError(taskLabel);
-        }
+        const { def, capability, preset } = this.assertTaskReady(taskId, options);
 
         const compiled = compilePromptPreset(preset, {
             ...runtimeContext,

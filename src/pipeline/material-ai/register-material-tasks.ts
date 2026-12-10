@@ -2,13 +2,12 @@
  * 素材业务模块的 AI 任务注册与示例上下文提供器。
  *
  * @remarks
- * 由调用侧显式向 AI 助手注册「参考图识图建档」「参考图对照修正」与「近期楼层角色追踪」三项任务，
+ * 由调用侧显式向 AI 助手注册「图像识别建档与完善」与「近期楼层角色追踪」两项功能任务，
  * AI 助手核心模块本身不内置、不感知这些业务定义。
  */
 
 import { aiAssistantApi, type AiAssistantPluginApi, type AiTaskDefinition } from '../llm';
 import { BUILTIN_ARCHIVE_FROM_IMAGE_PRESET } from './presets/archive-from-image';
-import { BUILTIN_ARCHIVE_REFINE_FROM_IMAGE_PRESET } from './presets/archive-refine-from-image';
 import { BUILTIN_DNA_TRACK_RECENT_FLOORS_PRESET } from './presets/dna-track-recent-floors';
 import { buildArchiveSchemaSpec, buildDnaTrackSchemaSpec } from './presets/schema-spec-builder';
 
@@ -22,47 +21,26 @@ export const MATERIAL_AI_TASK_DEFINITIONS: readonly AiTaskDefinition[] = [
     {
         taskId: 'archive_from_image',
         capability: 'vision',
-        label: '参考图识图建档',
-        shortLabel: '参考图建档',
-        description: '解析参考图片并提取结构化角色特征或服装档案。',
+        label: '图像识别建档与完善',
+        shortLabel: '识图建档',
+        description: '解析参考图片提取角色与服装档案，并在编辑器中支持结合草稿对照补全与修正。',
         defaultPreset: BUILTIN_ARCHIVE_FROM_IMAGE_PRESET,
         supportedMarkers: [
             { type: 'schema_spec', label: '数据结构规范 (@schema_spec)' },
+            { type: 'existing_archive', label: '已有档案草稿 (@existing_archive)' },
             { type: 'task_instruction', label: '任务指令与备注 (@task_instruction)' },
             { type: 'reference_image', label: '参考图片 (多模态 @reference_image)' },
         ],
-        getSchemaSpec: () => buildArchiveSchemaSpec(false),
+        getSchemaSpec: () => buildArchiveSchemaSpec(),
         buildSampleContext: () => ({
-            schemaSpec: buildArchiveSchemaSpec(false),
+            schemaSpec: buildArchiveSchemaSpec(),
             taskInstruction: '本次识别范围：角色 + 配套服装；补充说明：保留发尾挑染特征。',
-            referenceImage: SAMPLE_REFERENCE_IMAGE,
-            extraVars: { 'task.scope': 'both', 'task.note': '保留发尾挑染特征' },
-        }),
-    },
-    {
-        taskId: 'archive_refine_from_image',
-        capability: 'vision',
-        label: '参考图对照修正',
-        shortLabel: '参考图修正',
-        description: '结合当前编辑中的角色/服装档案与参考图，补全或修正画面特征。',
-        defaultPreset: BUILTIN_ARCHIVE_REFINE_FROM_IMAGE_PRESET,
-        supportedMarkers: [
-            { type: 'schema_spec', label: '数据结构规范 (@schema_spec)' },
-            { type: 'existing_archive', label: '当前已有档案草稿 (@existing_archive)' },
-            { type: 'task_instruction', label: '任务指令与备注 (@task_instruction)' },
-            { type: 'reference_image', label: '参考图片 (多模态 @reference_image)' },
-        ],
-        getSchemaSpec: () => buildArchiveSchemaSpec(true),
-        buildSampleContext: () => ({
-            schemaSpec: buildArchiveSchemaSpec(true),
-            taskInstruction: '本次对照范围：仅角色档案；修正要求：补全颈部与配饰标签。',
             markers: {
                 existing_archive: JSON.stringify(
                     {
                         character: {
                             name: '示例角色',
                             hairAndEye: 'silver hair, blue eyes',
-                            parts: { hair: { covered: 'long hair, twin braids' } },
                         },
                     },
                     null,
@@ -70,7 +48,7 @@ export const MATERIAL_AI_TASK_DEFINITIONS: readonly AiTaskDefinition[] = [
                 ),
             },
             referenceImage: SAMPLE_REFERENCE_IMAGE,
-            extraVars: { 'task.scope': 'character', 'task.note': '补全颈部与配饰标签' },
+            extraVars: { 'task.scope': 'both', 'task.note': '保留发尾挑染特征' },
         }),
     },
     {
@@ -137,9 +115,7 @@ export function ensureMaterialTasksOnApi(
     api.seedRegisteredTaskDefaults?.();
 }
 
-let materialTasksRegistered = false;
-
-/** 幂等向全局 AI 助手注册素材业务的三项内置任务 */
+/** 幂等向全局 AI 助手注册素材业务的两项内置任务 */
 export function ensureMaterialAiTasksRegistered(force = false): void {
     if (force) {
         if (typeof aiAssistantApi.registerTasks === 'function') {
@@ -149,12 +125,7 @@ export function ensureMaterialAiTasksRegistered(force = false): void {
                 aiAssistantApi.registerTask(def);
             }
         }
-        materialTasksRegistered = true;
-        return;
-    }
-    if (materialTasksRegistered) {
         return;
     }
     ensureMaterialTasksOnApi(aiAssistantApi);
-    materialTasksRegistered = true;
 }

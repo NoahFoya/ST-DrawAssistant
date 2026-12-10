@@ -10,9 +10,15 @@
 import type { AiTrackingSettings } from '@types';
 import { signal } from '@preact/signals';
 import { resolveMaterialAiTracking } from '../../domain';
-import { aiAssistantApi } from '../../pipeline/llm';
 import {
-    TextChannelNotConfiguredError,
+    TaskChannelNotReadyError,
+    TaskDisabledError,
+    TaskPresetNotBoundError,
+    aiAssistantApi,
+    type AiTaskReadiness,
+} from '../../pipeline/llm';
+import {
+    ensureMaterialAiTasksRegistered,
     floorTrackerController,
     revertChangeLogEntry,
     revertChangeLogOp,
@@ -29,9 +35,15 @@ export interface MaterialTrackingFeedback {
     readonly message: string;
 }
 
+const DNA_TRACK_TASK_ID = 'dna_track_recent_floors';
+
+function readTrackingTaskReadiness(): AiTaskReadiness {
+    ensureMaterialAiTasksRegistered();
+    return aiAssistantApi.getTaskReadiness(DNA_TRACK_TASK_ID);
+}
+
 export class MaterialTrackingController implements Disposable {
-    public readonly textChannelReady = signal<boolean>(aiAssistantApi.isChannelReady('text'));
-    public readonly trackingPresetBound = signal<boolean>(this.isTrackingPresetBound());
+    public readonly taskReadiness = signal<AiTaskReadiness>(readTrackingTaskReadiness());
     public readonly trackingRunning = signal<boolean>(false);
     public readonly trackingFeedback = signal<MaterialTrackingFeedback>({
         tone: 'idle',
@@ -45,18 +57,10 @@ export class MaterialTrackingController implements Disposable {
     private unlistenAiTasks: (() => void) | null = null;
     private unlistenChangeLog: (() => void) | null = null;
 
-    private isTrackingPresetBound(): boolean {
-        if (typeof aiAssistantApi.getBoundPresetForTask !== 'function') {
-            return true;
-        }
-        return Boolean(aiAssistantApi.getBoundPresetForTask('dna_track_recent_floors'));
-    }
-
     public constructor() {
         const refreshAiState = () => {
             if (this.disposed) return;
-            this.textChannelReady.value = aiAssistantApi.isChannelReady('text');
-            this.trackingPresetBound.value = this.isTrackingPresetBound();
+            this.taskReadiness.value = readTrackingTaskReadiness();
         };
         this.unlistenAiSettings = aiAssistantApi.subscribeSettingsChanged(refreshAiState);
         this.unlistenAiTasks = aiAssistantApi.subscribeTasksChanged?.(refreshAiState) ?? null;
@@ -68,8 +72,7 @@ export class MaterialTrackingController implements Disposable {
 
     public refresh(): void {
         if (this.disposed) return;
-        this.textChannelReady.value = aiAssistantApi.isChannelReady('text');
-        this.trackingPresetBound.value = this.isTrackingPresetBound();
+        this.taskReadiness.value = readTrackingTaskReadiness();
         this.changeLogEntries.value = aiChangeLogStore.listEntries();
     }
 
@@ -139,7 +142,9 @@ export class MaterialTrackingController implements Disposable {
                 return;
             }
             const message =
-                err instanceof TextChannelNotConfiguredError
+                err instanceof TaskDisabledError ||
+                err instanceof TaskChannelNotReadyError ||
+                err instanceof TaskPresetNotBoundError
                     ? err.message
                     : err instanceof Error
                       ? err.message

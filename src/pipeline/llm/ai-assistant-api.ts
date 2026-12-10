@@ -14,7 +14,6 @@ import type {
     CompilePromptResult,
     LlmCapability,
     LlmChannelConfig,
-    LlmChatRequest,
     LlmChatResponse,
     LlmConnectionTestResult,
     PromptRuntimeContext,
@@ -22,13 +21,18 @@ import type {
 import { clearOpenAIModelCompatCache } from '../../provider/llm';
 import { eventBus } from '../../util/event-bus';
 import {
+    TaskChannelNotReadyError,
+    TaskDisabledError,
+    TaskPresetNotBoundError,
     aiAssistantService,
     type AiAssistantService,
     type AiChannelStatusSnapshot,
+    type AiTaskReadiness,
 } from './ai-assistant-service';
 import type { AiTaskDefinition, AiTaskMarkerSpec } from './ai-task-registry';
 
-export type { AiTaskDefinition, AiTaskMarkerSpec };
+export { TaskChannelNotReadyError, TaskDisabledError, TaskPresetNotBoundError };
+export type { AiChannelStatusSnapshot, AiTaskDefinition, AiTaskMarkerSpec, AiTaskReadiness };
 export type AiAssistantSubTabTarget = 'models' | 'prompts' | 'bindings';
 
 export interface AiAssistantExecuteTaskOptions {
@@ -39,6 +43,10 @@ export interface AiAssistantExecuteTaskOptions {
     readonly capability?: LlmCapability;
 }
 
+/**
+ * 面向 AI 助手模块外部（如 `material-ai` 等业务模块）开放的任务调用门面。
+ * 不暴露内部配置仓储修改、原始模型通道直呼或全局服务实例。
+ */
 export interface AiAssistantPluginApi {
     /** 注册外部任务（含任务名称、所需模型类型、初始模板、支持占位标记与示例上下文） */
     registerTask(definition: AiTaskDefinition): void;
@@ -50,70 +58,25 @@ export interface AiAssistantPluginApi {
     getTask(taskId: AiTaskId): AiTaskDefinition | undefined;
     /** 列出所有已注册任务 */
     listTasks(): AiTaskDefinition[];
-    /** 汇总核心及全部已注册任务声明的动态占位符 */
-    listAllMarkers(): AiTaskMarkerSpec[];
     /** 幂等为已注册任务补入默认初始提示词预设与绑定 */
     seedRegisteredTaskDefaults(): void;
-    /** 判断指定能力模型是否启用且关键连接字段完备 */
-    isChannelReady(capability: LlmCapability): boolean;
-    /** 获取指定模型状态快照 */
-    getChannelStatus(capability: LlmCapability): AiChannelStatusSnapshot;
-    /** 读取指定模型配置快照 */
-    getChannelConfig(capability: LlmCapability): LlmChannelConfig;
-    /** 读取 AI 助手完整配置快照（不含外部业务配置） */
-    getSettingsSnapshot(): AiAssistantSettings;
-    /** 更新指定模型配置 */
-    updateChannelConfig(capability: LlmCapability, patch: Partial<LlmChannelConfig>): LlmChannelConfig;
-    /** 测试指定模型直连连通性 */
-    testChannelConnection(
-        capability: LlmCapability,
-        options?: { readonly signal?: AbortSignal; readonly overrideConfig?: LlmChannelConfig }
-    ): Promise<LlmConnectionTestResult>;
-    /** 拉取并缓存模型列表 */
-    fetchChannelModels(
-        capability: LlmCapability,
-        options?: {
-            readonly forceRefresh?: boolean;
-            readonly signal?: AbortSignal;
-            readonly overrideConfig?: LlmChannelConfig;
-            readonly persistCache?: boolean;
-        }
-    ): Promise<string[]>;
-    /** 使用指定模型发送直连对话/多模态请求 */
-    runChat(
-        capability: LlmCapability,
-        request: LlmChatRequest,
-        options?: {
-            readonly overrideConfig?: LlmChannelConfig;
-            readonly requireEnabled?: boolean;
-            readonly scopeKey?: string;
-        }
-    ): Promise<LlmChatResponse>;
+    /** 判断指定任务启用开关是否开启 */
+    isTaskEnabled(taskId: AiTaskId): boolean;
+    /** 判断指定任务是否完全就绪（开启、模型就绪且绑定有效预设） */
+    isTaskReady(taskId: AiTaskId): boolean;
+    /** 聚合返回任务启用、模型就绪与预设绑定详情 */
+    getTaskReadiness(taskId: AiTaskId): AiTaskReadiness;
+    /** 校验任务可执行条件（未就绪时抛出语义化异常） */
+    assertTaskReady(
+        taskId: AiTaskId,
+        options?: Pick<AiAssistantExecuteTaskOptions, 'presetOverride' | 'capability'>
+    ): void;
     /** 编译并执行已注册任务的绑定提示词预设 */
     executeTask(
         taskId: AiTaskId,
         runtimeContext: PromptRuntimeContext,
         options?: AiAssistantExecuteTaskOptions
     ): Promise<LlmChatResponse>;
-    /** 统一预设池管理（不区分任务与通道） */
-    listPresets(): AiPromptPreset[];
-    getPreset(presetId: string): AiPromptPreset | undefined;
-    savePreset(preset: AiPromptPreset): AiPromptPreset;
-    createPreset(name: string, copyFrom?: AiPromptPreset): AiPromptPreset;
-    renamePreset(presetId: string, nextName: string): AiPromptPreset;
-    deletePreset(presetId: string): boolean;
-    importPromptPresetsJson(rawText: string): AiPromptPreset[];
-    exportPromptPresets(presets: readonly AiPromptPreset[]): string;
-    /** 任务预设绑定管理（启用设置） */
-    getTaskPresetId(taskId: AiTaskId): string;
-    getBoundPresetForTask(taskId: AiTaskId): AiPromptPreset | undefined;
-    setTaskPresetId(taskId: AiTaskId, presetId: string): void;
-    /** 在示例或显式上下文下预览编译结果 */
-    previewCompiledPreset(
-        preset: AiPromptPreset,
-        sampleTaskId?: AiTaskId,
-        runtimeContext?: PromptRuntimeContext
-    ): CompilePromptResult;
     /** 引导打开「AI 助手」设置弹窗与指定子页签 */
     openSettings(subTab?: AiAssistantSubTabTarget): void;
     /** 订阅 AI 助手配置变化 */
@@ -126,6 +89,66 @@ export interface AiAssistantPluginApi {
     abortAll(): void;
 }
 
+/** 仅供 AI 助手设置中心工作台 UI 使用的配置、模型测活与自由预设管理门面 */
+export interface AiAssistantWorkbenchApi {
+    listTasks(): AiTaskDefinition[];
+    listAllMarkers(): AiTaskMarkerSpec[];
+    getSettingsSnapshot(): AiAssistantSettings;
+    getChannelStatus(capability: LlmCapability): AiChannelStatusSnapshot;
+    getChannelConfig(capability: LlmCapability): LlmChannelConfig;
+    updateChannelConfig(capability: LlmCapability, patch: Partial<LlmChannelConfig>): LlmChannelConfig;
+    testChannelConnection(
+        capability: LlmCapability,
+        options?: { readonly signal?: AbortSignal; readonly overrideConfig?: LlmChannelConfig }
+    ): Promise<LlmConnectionTestResult>;
+    fetchChannelModels(
+        capability: LlmCapability,
+        options?: {
+            readonly forceRefresh?: boolean;
+            readonly signal?: AbortSignal;
+            readonly overrideConfig?: LlmChannelConfig;
+            readonly persistCache?: boolean;
+        }
+    ): Promise<string[]>;
+    listPresets(): AiPromptPreset[];
+    getPreset(presetId: string): AiPromptPreset | undefined;
+    savePreset(preset: AiPromptPreset): AiPromptPreset;
+    createPreset(name: string, copyFrom?: AiPromptPreset): AiPromptPreset;
+    renamePreset(presetId: string, nextName: string): AiPromptPreset;
+    deletePreset(presetId: string): boolean;
+    importPromptPresetsJson(rawText: string): AiPromptPreset[];
+    exportPromptPresets(presets: readonly AiPromptPreset[]): string;
+    getTaskPresetId(taskId: AiTaskId): string;
+    getBoundPresetForTask(taskId: AiTaskId): AiPromptPreset | undefined;
+    setTaskPresetId(taskId: AiTaskId, presetId: string): void;
+    isTaskEnabled(taskId: AiTaskId): boolean;
+    setTaskEnabled(taskId: AiTaskId, enabled: boolean): void;
+    isTaskReady(taskId: AiTaskId): boolean;
+    getTaskReadiness(taskId: AiTaskId): AiTaskReadiness;
+    previewCompiledPreset(
+        preset: AiPromptPreset,
+        sampleTaskId?: AiTaskId,
+        runtimeContext?: PromptRuntimeContext
+    ): CompilePromptResult;
+    subscribeSettingsChanged(listener: () => void): () => void;
+    subscribeTasksChanged(listener: () => void): () => void;
+    abortScope(scopeKey: string): void;
+}
+
+function subscribeAiSettingsChanged(listener: () => void): () => void {
+    return eventBus.on('settings:updated', (data) => {
+        const hasKey = Boolean(data?.key);
+        const hasKeysArray = Array.isArray(data?.keys);
+        const touchesAi =
+            (!hasKey && !hasKeysArray) ||
+            data?.key === 'aiAssistant' ||
+            (hasKeysArray && data.keys!.includes('aiAssistant'));
+        if (touchesAi) {
+            listener();
+        }
+    });
+}
+
 /** 基于 `AiAssistantService` 构建外部调用使用的标准化 API 门面 */
 export function createAiAssistantApi(
     service: AiAssistantService = aiAssistantService
@@ -136,18 +159,41 @@ export function createAiAssistantApi(
         unregisterTask: (taskId) => service.unregisterTask(taskId),
         getTask: (taskId) => service.getTaskDefinition(taskId),
         listTasks: () => service.listRegisteredTasks(),
-        listAllMarkers: () => service.listAllSupportedMarkers(),
         seedRegisteredTaskDefaults: () => service.seedRegisteredTaskDefaults(),
-        isChannelReady: (capability) => service.isChannelReady(capability),
+        isTaskEnabled: (taskId) => service.isTaskEnabled(taskId),
+        isTaskReady: (taskId) => service.isTaskReady(taskId),
+        getTaskReadiness: (taskId) => service.getTaskReadiness(taskId),
+        assertTaskReady: (taskId, options) => {
+            service.assertTaskReady(taskId, options);
+        },
+        executeTask: (taskId, runtimeContext, options) =>
+            service.executeTaskPreset(taskId, runtimeContext, options),
+        openSettings: (subTab = 'models') => {
+            eventBus.emit('ui:open-settings-tab', {
+                tabId: 'ai-assistant',
+                subTab,
+            });
+        },
+        subscribeSettingsChanged: subscribeAiSettingsChanged,
+        subscribeTasksChanged: (listener) => service.subscribeTasksChanged(listener),
+        abortScope: (scopeKey) => service.abortScope(scopeKey),
+        abortAll: () => service.abortAll(),
+    };
+}
+
+/** 基于 `AiAssistantService` 构建设置工作台专属控制门面 */
+export function createAiAssistantWorkbenchApi(
+    service: AiAssistantService = aiAssistantService
+): AiAssistantWorkbenchApi {
+    return {
+        listTasks: () => service.listRegisteredTasks(),
+        listAllMarkers: () => service.listAllSupportedMarkers(),
+        getSettingsSnapshot: () => service.getAiSettings(),
         getChannelStatus: (capability) => service.getChannelStatus(capability),
         getChannelConfig: (capability) => service.getChannelConfig(capability),
-        getSettingsSnapshot: () => service.getAiSettings(),
         updateChannelConfig: (capability, patch) => service.updateChannelConfig(capability, patch),
         testChannelConnection: (capability, options) => service.testChannelConnection(capability, options),
         fetchChannelModels: (capability, options) => service.fetchChannelModels(capability, options),
-        runChat: (capability, request, options) => service.runChat(capability, request, options),
-        executeTask: (taskId, runtimeContext, options) =>
-            service.executeTaskPreset(taskId, runtimeContext, options),
         listPresets: () => service.listPresets(),
         getPreset: (presetId) => service.getPreset(presetId),
         savePreset: (preset) => service.savePreset(preset),
@@ -159,34 +205,24 @@ export function createAiAssistantApi(
         getTaskPresetId: (taskId) => service.getTaskPresetId(taskId),
         getBoundPresetForTask: (taskId) => service.getBoundPresetForTask(taskId),
         setTaskPresetId: (taskId, presetId) => service.setTaskPresetId(taskId, presetId),
+        isTaskEnabled: (taskId) => service.isTaskEnabled(taskId),
+        setTaskEnabled: (taskId, enabled) => service.setTaskEnabled(taskId, enabled),
+        isTaskReady: (taskId) => service.isTaskReady(taskId),
+        getTaskReadiness: (taskId) => service.getTaskReadiness(taskId),
         previewCompiledPreset: (preset, sampleTaskId, runtimeContext) =>
             service.previewCompiledPreset(preset, sampleTaskId, runtimeContext),
-        openSettings: (subTab = 'models') => {
-            eventBus.emit('ui:open-settings-tab', {
-                tabId: 'ai-assistant',
-                subTab,
-            });
-        },
-        subscribeSettingsChanged: (listener) =>
-            eventBus.on('settings:updated', (data) => {
-                const hasKey = Boolean(data?.key);
-                const hasKeysArray = Array.isArray(data?.keys);
-                const touchesAi =
-                    (!hasKey && !hasKeysArray) ||
-                    data?.key === 'aiAssistant' ||
-                    (hasKeysArray && data.keys!.includes('aiAssistant'));
-                if (touchesAi) {
-                    listener();
-                }
-            }),
+        subscribeSettingsChanged: subscribeAiSettingsChanged,
         subscribeTasksChanged: (listener) => service.subscribeTasksChanged(listener),
         abortScope: (scopeKey) => service.abortScope(scopeKey),
-        abortAll: () => service.abortAll(),
     };
 }
 
-/** 插件内统一调用的全局 AI 助手 API 实例 */
+/** 插件内 AI 助手模块对外开放调用的标准 API 实例 */
 export const aiAssistantApi: AiAssistantPluginApi = createAiAssistantApi(aiAssistantService);
+
+/** 插件内 AI 助手设置台专用的工作台 API 实例 */
+export const aiAssistantWorkbenchApi: AiAssistantWorkbenchApi =
+    createAiAssistantWorkbenchApi(aiAssistantService);
 
 // 当全局配置触发出厂重置并清除了 AI 助手状态时，同步清理通道及兼容缓存并重种初始预设
 eventBus.on('settings:updated', (payload) => {

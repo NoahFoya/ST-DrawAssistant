@@ -23,22 +23,10 @@ import type {
 } from '../../store';
 import type { AiAssistantPluginApi } from '../llm';
 
-/** 纯文本推理模型未启用或缺少关键配置时抛出的可识别错误 */
-export class TextChannelNotConfiguredError extends Error {
-    public readonly code = 'TEXT_CHANNEL_NOT_CONFIGURED';
-
-    public constructor(
-        message = '尚未启用或完整配置「纯文本推理模型」，请前往「AI 助手 → 模型设置」完成配置'
-    ) {
-        super(message);
-        this.name = 'TextChannelNotConfiguredError';
-    }
-}
-
 export interface DnaTrackDeps {
     readonly aiApi?: Pick<
         AiAssistantPluginApi,
-        'isChannelReady' | 'executeTask' | 'getTask' | 'registerTask'
+        'assertTaskReady' | 'executeTask' | 'getTask' | 'registerTask'
     >;
     readonly settings?: Pick<SettingsStore, 'get'>;
     readonly sessionMaterials?: Pick<

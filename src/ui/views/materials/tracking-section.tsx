@@ -93,8 +93,7 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
     const [historyExpanded, setHistoryExpanded] = useState(true);
 
     const tracking = resolveMaterialAiTracking(materialConfigSignal.value);
-    const textReady = trackingController.textChannelReady.value;
-    const presetBound = trackingController.trackingPresetBound.value;
+    const readiness = trackingController.taskReadiness.value;
     const running = trackingController.trackingRunning.value;
     const feedback = trackingController.trackingFeedback.value;
     const entries = [...trackingController.changeLogEntries.value].reverse();
@@ -266,7 +265,20 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
                 </div>
 
                 <div className="da-ai-tracking-exec-box">
-                    {!textReady ? (
+                    {readiness.reason === 'disabled' ? (
+                        <div className="da-ai-vision-unconfigured" role="alert">
+                            <div className="da-ai-vision-unconfigured-text">
+                                <strong>{TRACKING_UI.actionCard.disabledTitle}</strong>
+                                <p>{TRACKING_UI.actionCard.disabledDesc}</p>
+                            </div>
+                            <ButtonControl
+                                size="sm"
+                                variant="primary"
+                                label={TRACKING_UI.actionCard.goBindingsBtn}
+                                onClick={() => trackingController.openAiBindingsSettings()}
+                            />
+                        </div>
+                    ) : !readiness.channelReady ? (
                         <div className="da-ai-vision-unconfigured" role="alert">
                             <div className="da-ai-vision-unconfigured-text">
                                 <strong>{TRACKING_UI.actionCard.notConfiguredTitle}</strong>
@@ -280,7 +292,7 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
                             />
                         </div>
                     ) : (
-                        !presetBound && (
+                        !readiness.presetBound && (
                             <div className="da-ai-vision-unconfigured" role="alert">
                                 <div className="da-ai-vision-unconfigured-text">
                                     <strong>{TRACKING_UI.actionCard.unboundTitle}</strong>
@@ -303,7 +315,7 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
                             icon="sparkles"
                             loading={running}
                             loadingText={TRACKING_UI.actionCard.runningBtn}
-                            disabled={!textReady || !presetBound}
+                            disabled={!readiness.ready}
                             label={TRACKING_UI.actionCard.runNowBtn}
                             onClick={() => void trackingController.runManualTracking()}
                         />

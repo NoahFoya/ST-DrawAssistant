@@ -5,7 +5,7 @@
  * 位于 `pipeline` 层：
  * 1. 前置校验 `vision` 通道启用与配置完备性；
  * 2. 经 `prepareImageForVisionApi` 标准化为视觉 API 兼容的 JPEG 与尺寸；
- * 3. 调用 `aiAssistantService.executeTaskPreset` 并解析 JSON 响应；
+ * 3. 调用 `aiAssistantApi.executeTask` 并解析 JSON 响应；
  * 4. 严格依据 `CHARACTER_PART_KEYS` / `OUTFIT_PART_KEYS` 清洗丢弃非法部位键并规整分层标签；
  * 5. 对「对照修正」模式提供保留未提及字段的草稿合并工具，不直接写盘持久化。
  */
@@ -42,23 +42,6 @@ import { ensureMaterialTasksOnApi } from './register-material-tasks';
 export type ArchiveVisionScope = 'character' | 'both' | 'outfit';
 export type ArchiveVisionMode = 'extract' | 'refine';
 
-/** 多模态推理模型未启用或缺少关键配置时抛出的可识别错误 */
-export class VisionChannelNotConfiguredError extends Error {
-    public readonly code = 'VISION_CHANNEL_NOT_CONFIGURED';
-
-    public constructor(
-        message = '尚未启用或完整配置「多模态推理模型」，请前往「AI 助手 → 模型设置」完成配置'
-    ) {
-        super(message);
-        this.name = 'VisionChannelNotConfiguredError';
-    }
-}
-
-export interface ExistingArchiveDraftInput {
-    readonly character?: Partial<CharacterPresetData>;
-    readonly outfit?: Partial<OutfitPresetData>;
-}
-
 export interface RunArchiveVisionTaskOptions {
     readonly mode: ArchiveVisionMode;
     readonly scope: ArchiveVisionScope;
@@ -70,7 +53,7 @@ export interface RunArchiveVisionTaskOptions {
     readonly signal?: AbortSignal;
     readonly aiApi?: Pick<
         AiAssistantPluginApi,
-        'isChannelReady' | 'executeTask' | 'getTask' | 'registerTask'
+        'assertTaskReady' | 'executeTask' | 'getTask' | 'registerTask'
     >;
 }
 
@@ -283,22 +266,20 @@ function buildExtractedOutfitItem(
     };
 }
 
-/** 校验视觉通道是否已启用且填写了必要参数 */
-function assertVisionChannelReady(
-    aiApi: Pick<AiAssistantPluginApi, 'isChannelReady'> = aiAssistantApi
-): void {
-    if (!aiApi.isChannelReady('vision')) {
-        throw new VisionChannelNotConfiguredError();
-    }
+export interface ExistingArchiveDraftInput {
+    readonly character?: Partial<CharacterPresetData>;
+    readonly outfit?: Partial<OutfitPresetData>;
 }
 
-/** 执行参考图识图建档或参考图对照修正任务 */
+const ARCHIVE_VISION_TASK_ID: AiTaskId = 'archive_from_image';
+
+/** 执行图像识别建档与完善任务（新建提取 / 草稿对照共用同一预设） */
 export async function runArchiveVisionTask(
     options: RunArchiveVisionTaskOptions
 ): Promise<ArchiveVisionTaskResult> {
     const aiApi = options.aiApi ?? aiAssistantApi;
     ensureMaterialTasksOnApi(aiApi);
-    assertVisionChannelReady(aiApi);
+    aiApi.assertTaskReady(ARCHIVE_VISION_TASK_ID);
 
     if (options.signal?.aborted) {
         throw new DOMException('请求已取消', 'AbortError');
@@ -314,10 +295,13 @@ export async function runArchiveVisionTask(
         throw new DOMException('请求已取消', 'AbortError');
     }
 
-    const taskId: AiTaskId =
-        options.mode === 'refine' ? 'archive_refine_from_image' : 'archive_from_image';
     const noteText = (options.userNote || '').trim();
-    const instructionLines = [SCOPE_DESCRIPTIONS[options.scope]];
+    const instructionLines = [
+        options.mode === 'refine'
+            ? '当前模式：结合已有档案草稿对照图像完善并修正偏差；未冲突且图中遮挡部分请保留。'
+            : '当前模式：依据参考图像提取新建角色/服装档案。',
+        SCOPE_DESCRIPTIONS[options.scope],
+    ];
     if (noteText) {
         instructionLines.push(`用户补充说明：${noteText}`);
     }
@@ -328,7 +312,7 @@ export async function runArchiveVisionTask(
             : '';
 
     const response = await aiApi.executeTask(
-        taskId,
+        ARCHIVE_VISION_TASK_ID,
         {
             taskInstruction: instructionLines.join('\n'),
             markers: {
@@ -340,6 +324,7 @@ export async function runArchiveVisionTask(
                 dataUrl: prepared.dataUrl,
             },
             extraVars: {
+                'task.mode': options.mode,
                 'task.scope': options.scope,
                 'task.note': noteText,
             },

@@ -22,9 +22,13 @@ import {
 import { eventBus } from '../../util/event-bus';
 import { logger } from '../../util/logger';
 import { floorCoordinator } from '../floor-coordinator';
-import { TaskPresetNotBoundError, type AiAssistantPluginApi } from '../llm';
 import {
-    TextChannelNotConfiguredError,
+    TaskChannelNotReadyError,
+    TaskDisabledError,
+    TaskPresetNotBoundError,
+    type AiAssistantPluginApi,
+} from '../llm';
+import {
     revertChangeLogEntry,
     runDnaTrackRecentFloorsTask,
     type RevertOpOutcome,
@@ -37,7 +41,7 @@ export interface FloorTrackerControllerDeps {
     readonly settings?: Pick<SettingsStore, 'get'>;
     readonly aiApi?: Pick<
         AiAssistantPluginApi,
-        'isChannelReady' | 'executeTask' | 'getTask' | 'registerTask'
+        'assertTaskReady' | 'executeTask' | 'getTask' | 'registerTask'
     >;
     readonly changeLog?: Pick<AiChangeLogStore, 'markEntriesStaleFromFloor' | 'notifyChatChanged'> &
         Partial<
@@ -382,7 +386,11 @@ export class FloorTrackerController {
             if (err instanceof DOMException && err.name === 'AbortError') {
                 return;
             }
-            if (err instanceof TextChannelNotConfiguredError) {
+            if (err instanceof TaskDisabledError) {
+                logger.info('[FloorTrackerController] 任务开关已关闭，自动追踪已跳过:', err.message);
+                return;
+            }
+            if (err instanceof TaskChannelNotReadyError) {
                 logger.warn('[FloorTrackerController] 纯文本模型未配置，自动追踪已跳过:', err.message);
                 return;
             }

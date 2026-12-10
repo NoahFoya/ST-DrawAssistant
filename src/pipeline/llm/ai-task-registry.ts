@@ -3,7 +3,7 @@
  *
  * @remarks
  * 本模块保持完全领域无关，不内置、不感知任何外部业务任务语义或数据结构；
- * 外部消费模块通过 `registerAiTask` / `AiTaskRegistry` 声明任务元信息、初始模板、支持的占位标记与示例上下文。
+ * 外部消费模块通过 `aiAssistantApi.registerTask` / `AiTaskRegistry` 声明任务元信息、初始模板、支持的占位标记与示例上下文。
  */
 
 import type {
@@ -161,38 +161,3 @@ export class AiTaskRegistry {
 
 /** 全局默认 AI 任务开放注册表 */
 export const globalAiTaskRegistry = new AiTaskRegistry();
-
-/** 注册外部业务任务到全局 AI 助手任务表 */
-export function registerAiTask(definition: AiTaskDefinition): void {
-    globalAiTaskRegistry.register(definition);
-}
-
-/** 从全局任务表注销任务 */
-export function unregisterAiTask(taskId: AiTaskId): boolean {
-    return globalAiTaskRegistry.unregister(taskId);
-}
-
-/** 判断指定任务是否已注册 */
-export function hasAiTask(taskId: AiTaskId): boolean {
-    return globalAiTaskRegistry.has(taskId);
-}
-
-/** 获取指定任务的元信息定义 */
-export function getAiTaskDefinition(taskId: AiTaskId): AiTaskDefinition | undefined {
-    return globalAiTaskRegistry.get(taskId);
-}
-
-/** 列出当前所有已注册的 AI 任务 */
-export function listAiTasks(): AiTaskDefinition[] {
-    return globalAiTaskRegistry.list();
-}
-
-/** 汇总核心及全部已注册任务声明的动态占位符 */
-export function listAllAiMarkers(): AiTaskMarkerSpec[] {
-    return globalAiTaskRegistry.listAllSupportedMarkers();
-}
-
-/** 构造预览用的运行时上下文示例 */
-export function buildSampleRuntimeContext(taskId?: AiTaskId): PromptRuntimeContext {
-    return globalAiTaskRegistry.buildSampleContext(taskId);
-}

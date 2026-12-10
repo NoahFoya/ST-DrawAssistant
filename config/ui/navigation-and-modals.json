@@ -615,6 +615,8 @@
       "notConfiguredTitle": "尚未配置多模态推理模型",
       "notConfiguredDesc": "使用 AI 识图功能前，需在「AI 助手 → 模型设置」开启「多模态推理模型」并填写接口地址与模型标识。",
       "goConfigBtn": "前往模型设置",
+      "disabledTitle": "识图建档功能已关闭",
+      "disabledDesc": "当前功能已在「AI 助手 → 启用设置」关闭，开启开关后即可正常使用图像识别建档与完善。",
       "unboundTitle": "尚未绑定识图提示词预设",
       "unboundDesc": "使用当前功能前，需在「AI 助手 → 启用设置」为「{taskLabel}」绑定提示词预设。",
       "goBindingsBtn": "前往启用设置",

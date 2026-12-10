@@ -1,13 +1,14 @@
 /**
- * 内置默认预设：参考图识图建档 (`archive_from_image`)。
+ * 内置默认预设：图像识别建档与完善 (`archive_from_image`)。
  */
 
 import type { AiPromptPreset } from '../../../domain';
 
 export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
     id: 'preset_archive_from_image',
-    name: '参考图识图建档',
-    description: '分析单张角色或立绘参考图，提取结构化角色特征、分层身体部位与服装 Danbooru 标签。',
+    name: '图像识别建档与完善',
+    description:
+        '根据参考图识别提取角色特征、分层身体部位与服装标签；若同时传入已有档案草稿，则结合图像对照补全并修正偏差。',
     params: {
         temperature: 0.2,
         maxTokens: 2048,
@@ -20,8 +21,8 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
             role: 'system',
             enabled: true,
             content: [
-                '你是面向 AI 绘画提示词整理的视觉特征解析助手。',
-                '请仔细观察用户提供的参考图，客观提取角色的外观体型、五官发色、常见特征与服装分层描述。',
+                '你是面向 AI 绘画提示词整理的角色与服装视觉档案解析助手。',
+                '请仔细观察用户提供的参考图，客观提取或对照校对角色外貌体型、五官发色、体表特征与服装分层标签；若提供了已有档案草稿，请在保留未冲突及图中遮挡设定的前提下重点补全缺漏并纠正明显偏差。',
             ].join('\n'),
         },
         {
@@ -58,6 +59,14 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
             content: '',
         },
         {
+            id: 'afi_existing',
+            name: '动态占位 · 当前已有档案草稿（补全时自动注入）',
+            role: 'user',
+            enabled: true,
+            marker: 'existing_archive',
+            content: '<existing_archive>\n{{marker_content}}\n</existing_archive>',
+        },
+        {
             id: 'afi_task_instruction',
             name: '动态占位 · 识别范围与用户补充要求',
             role: 'user',
@@ -71,7 +80,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
             role: 'user',
             enabled: true,
             marker: 'reference_image',
-            content: '请根据这张参考图完成结构化建档提取。',
+            content: '请根据这张参考图（如附带已有档案草稿请结合对照）输出结构化建档 JSON。',
         },
     ],
 };

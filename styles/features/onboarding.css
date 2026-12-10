@@ -28,7 +28,7 @@
     animation: da-modal-slide-in 0.2s var(--da-ease);
 }
 
-/* 1. 顶部标题区与六大板块导航栏 */
+/* 1. 顶部标题区与七大板块导航栏 */
 .da-onboarding-header {
     display: flex;
     align-items: flex-start;

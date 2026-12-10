@@ -71,7 +71,7 @@ export function supportsLoraSyntax(provider?: ProviderType): boolean {
 }
 
 /** 统一提取不含目录斜杠差异与扩展名的基础 LoRA 名称 */
-export function cleanLoraModelBaseName(modelName: string): string {
+function cleanLoraModelBaseName(modelName: string): string {
     if (!modelName || typeof modelName !== 'string') {
         return '';
     }
@@ -92,7 +92,7 @@ function clampLoraWeight(value: unknown, fallback: number): number {
 /**
  * 按当前执行路径支持的协议白名单剥离不兼容的 LoRA 文本标签，并返回被剥离的标签清单。
  */
-export function stripIncompatibleLoraTags(
+function stripIncompatibleLoraTags(
     text: string,
     options: StripLoraTagsOptions = {}
 ): StripLoraTagsResult {
@@ -136,7 +136,7 @@ export function stripIncompatibleLoraTags(
 /**
  * 格式化被剥离不兼容 LoRA 标签时的面向用户提醒文案；未剥离任何标签时返回 `undefined`。
  */
-export function formatLoraStrippedWarningMessage(
+function formatLoraStrippedWarningMessage(
     sourceLabel: string,
     strippedTags: readonly string[],
     guidance: string

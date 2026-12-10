@@ -22,7 +22,6 @@ import {
     PRESET_CATALOG_REGISTRY,
     PROMPT_CHANNEL_CATEGORY_MAP,
     PROVIDER_SELECT_OPTIONS,
-    VALID_PRESET_CATEGORIES,
     isProviderMapPresetCategory,
     type PresetCategoryMeta,
 } from '../../domain';
@@ -63,8 +62,6 @@ export const PRESET_CATEGORY_DESCRIPTORS: readonly PresetCategoryDescriptor[] =
 
 export const DESCRIPTOR_BY_CATEGORY: ReadonlyMap<PresetCategory, PresetCategoryDescriptor> =
     PRESET_CATALOG_BY_CATEGORY;
-
-export const VALID_CATEGORIES: ReadonlySet<string> = VALID_PRESET_CATEGORIES;
 
 export const VALID_PROVIDERS = new Set<string>(ALL_PROVIDERS);
 

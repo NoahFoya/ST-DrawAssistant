@@ -352,6 +352,9 @@ export function importSettingsSnapshot(
                           ...(importedAiRaw && 'activePromptPresetIds' in importedAiRaw
                               ? { activePromptPresetIds: importedAiRaw.activePromptPresetIds }
                               : {}),
+                          ...(importedAiRaw && 'taskEnabled' in importedAiRaw
+                              ? { taskEnabled: importedAiRaw.taskEnabled }
+                              : {}),
                           ...(importedAiRaw && 'seededTaskIds' in importedAiRaw
                               ? { seededTaskIds: importedAiRaw.seededTaskIds }
                               : {}),

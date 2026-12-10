@@ -6,7 +6,7 @@
  * 职责划分：
  * 1. `LlmChannelConfig`：仅管理模型服务连接地址、鉴权、模型标识与网络超时（固定浏览器直连）；
  * 2. `AiPromptPreset`：独立且与具体任务/通道解耦的提示词预设，直接持有请求参数 (`params`) 与消息条目 (`entries`)；
- * 3. `AiAssistantSettings`：通过 `activePromptPresetIds` 将已注册外部任务 (`AiTaskId`) 绑定到统一预设池。
+ * 3. `AiAssistantSettings`：通过 `activePromptPresetIds` 与 `taskEnabled` 管理已注册外部任务的预设绑定与启用状态。
  */
 
 /** 支持的 AI 助手底层大模型通信协议 */
@@ -72,6 +72,8 @@ export interface AiAssistantSettings {
     readonly channels: Readonly<Record<LlmCapability, LlmChannelConfig>>;
     /** 各任务当前绑定的提示词预设 ID 映射 */
     readonly activePromptPresetIds: Readonly<Record<string, string>>;
+    /** 各已注册任务的独立启用状态映射（未显式设 false 时默认启用） */
+    readonly taskEnabled?: Readonly<Record<string, boolean>>;
     /** 用户保存或编辑后的统一提示词预设集合 */
     readonly promptPresets: Readonly<Record<string, AiPromptPreset>>;
     /** 已执行过首次默认预设写入的外部任务 ID 列表（用于防止用户删空后重载自动复活） */

@@ -173,6 +173,7 @@
       }
     },
     "activePromptPresetIds": {},
+    "taskEnabled": {},
     "promptPresets": {},
     "seededTaskIds": []
   }

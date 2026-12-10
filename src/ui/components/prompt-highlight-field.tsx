@@ -16,7 +16,7 @@ import { Toast } from '../feedback/toast';
 const ACTION_PANEL_UI = uiCatalog.modals.imageActionPanel;
 
 /** 根据 `inspectPromptMacros` 诊断区间生成宏语法高亮 HTML，保留数字金额与非宏 `$` 片段 */
-export function renderHighlightedMacroHtml(text: string): string {
+function renderHighlightedMacroHtml(text: string): string {
     if (!text) {
         return '';
     }

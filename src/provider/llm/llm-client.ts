@@ -84,7 +84,7 @@ export async function executeLlmHttpRequest(
 }
 
 /** 将 HttpClient.ping 结果统一转换为模型通道连通性结果 */
-export function formatLlmPingResult(
+function formatLlmPingResult(
     pingResult: PingResult,
     channelLabel: string
 ): LlmConnectionTestResult {
