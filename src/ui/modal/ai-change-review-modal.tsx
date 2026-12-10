@@ -8,12 +8,15 @@
 import type { VNode } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import type { ValidatedDnaTrackingOp } from '../../domain';
-import { getHostActiveChatId } from '../../host/host-context';
+import { sanitizeDrawingText } from '../../domain';
+import { getHostActiveChatId, getHostChatMessages } from '../../host/host-context';
 import {
     applyValidatedDnaOps,
+    computeFloorTextFingerprint,
     type PlannedDnaOpPreview,
 } from '../../pipeline/material-ai';
-import type { AiChangeFloorFingerprint } from '../../store';
+import { settingsStore, type AiChangeFloorFingerprint } from '../../store';
+import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
 import {
     BadgeView,
@@ -77,6 +80,45 @@ function AiChangeReviewView(props: {
                 Toast.warning('当前聊天会话已切换，已取消应用旧会话的变更');
                 modalCtrlRef.current?.forceClose();
                 return;
+            }
+        }
+        if (
+            !options.onApplySelected &&
+            options.floorFingerprints &&
+            options.floorFingerprints.length > 0
+        ) {
+            const hostMsgs = getHostChatMessages(0);
+            if (hostMsgs.length > 0) {
+                const promptStartTag = settingsStore.get('promptStartTag');
+                const currentFingerprints = new Map<number, string>();
+                for (const item of hostMsgs) {
+                    if (!item.message || item.message.is_system) continue;
+                    const cleaned = sanitizeDrawingText(item.message.mes || '', {
+                        promptStartTag,
+                    });
+                    if (cleaned) {
+                        currentFingerprints.set(
+                            item.index,
+                            computeFloorTextFingerprint(cleaned)
+                        );
+                    }
+                }
+                const hasStaleFloor = options.floorFingerprints.some(
+                    (fp) => currentFingerprints.get(fp.index) !== fp.fingerprint
+                );
+                if (hasStaleFloor) {
+                    const proceed = await ConfirmDialog.confirm({
+                        title: '楼层内容已变化',
+                        message:
+                            '检测到所审阅的剧情楼层在弹窗打开后发生过编辑、分支切换或删除，继续应用可能与当前剧情不一致，确定仍要写入吗？',
+                        confirmText: '仍要应用',
+                        cancelText: '取消',
+                        isDanger: true,
+                    });
+                    if (!proceed) {
+                        return;
+                    }
+                }
             }
         }
         setSubmitting(true);

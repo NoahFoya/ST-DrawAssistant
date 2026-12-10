@@ -42,12 +42,12 @@ import { ensureMaterialTasksOnApi } from './register-material-tasks';
 export type ArchiveVisionScope = 'character' | 'both' | 'outfit';
 export type ArchiveVisionMode = 'extract' | 'refine';
 
-/** `vision` 通道未启用或缺少关键配置时抛出的可识别错误 */
+/** 多模态推理模型未启用或缺少关键配置时抛出的可识别错误 */
 export class VisionChannelNotConfiguredError extends Error {
     public readonly code = 'VISION_CHANNEL_NOT_CONFIGURED';
 
     public constructor(
-        message = '尚未启用或完整配置「多模态视觉」模型通道，请前往「AI 助手 → 模型与接口」完成配置'
+        message = '尚未启用或完整配置「多模态推理模型」，请前往「AI 助手 → 模型设置」完成配置'
     ) {
         super(message);
         this.name = 'VisionChannelNotConfiguredError';

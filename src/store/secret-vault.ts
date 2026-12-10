@@ -15,7 +15,7 @@ import { browserStorage } from '../util/storage-port';
 /** 浏览器本地隔离存储键名 */
 export const LOCAL_SECRETS_KEY = 'st_da_local_secrets';
 
-/** AI 助手双通道独立隔离存储键名 */
+/** AI 助手模型配置独立隔离存储键名 */
 export const LOCAL_AI_SECRETS_KEY = 'st_da_ai_assistant_secrets';
 
 /** 敏感凭据字段名匹配规则 */
@@ -190,7 +190,7 @@ export function persistProviderSecretsToStorage(
     }
 }
 
-/** 从浏览器本地隔离存储载入 AI 助手通道密钥并写回配置对象 */
+/** 从浏览器本地隔离存储载入 AI 助手模型密钥并写回配置对象 */
 export function restoreAiAssistantSecretsFromStorage(
     aiAssistant: unknown,
     storageKey = LOCAL_AI_SECRETS_KEY
@@ -201,7 +201,7 @@ export function restoreAiAssistantSecretsFromStorage(
     restoreProviderSecretsFromStorage(aiAssistant.channels, storageKey);
 }
 
-/** 将 AI 助手通道中的非空 API Key 持久化至浏览器本地隔离存储 */
+/** 将 AI 助手模型配置中的非空 API Key 持久化至浏览器本地隔离存储 */
 export function persistAiAssistantSecretsToStorage(
     aiAssistant: unknown,
     storageKey = LOCAL_AI_SECRETS_KEY,

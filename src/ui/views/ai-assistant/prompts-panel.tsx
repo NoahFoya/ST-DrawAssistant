@@ -1,12 +1,12 @@
 /**
- * 「AI 助手 -> 提示词预设」模块化编排工作台面板 (`PromptsPanel`)。
+ * 「AI 助手 -> 提示词预设」统一预设工作台面板 (`PromptsPanel`)。
  *
  * @remarks
  * 采用与 `PromptsTab` 一致的视觉层级与对齐节奏：
- * 1. 任务选择卡片（`.da-ai-task-card`）：下拉选择目标任务 + 对齐内嵌任务描述条；
- * 2. 独立 PresetToolbar 操作栏（`.da-prompts-preset-bar`）与酒馆导入辅助条；
- * 3. 主工作台卡片（`.da-ai-workbench-card`）：可折叠 `.da-section-banner` 采样覆盖 + 16px 内边距模块化条目区；
- * 4. 实时编译预览卡片（`.da-card--padded`）。
+ * 1. 顶部独立 `PresetToolbar`（`.da-prompts-preset-bar`）：管理自由预设池的新建、保存、重命名、导入、导出与删空；
+ * 2. 当预设池为空时展示引导卡片，支持一键「新建空白预设」或「导入 JSON 预设」；
+ * 3. 主工作台卡片（`.da-ai-workbench-card`）：直接编辑当前预设自带的模型请求参数（采样温度 / 最大输出 Token / 推理强度）及模块化提示词条目；
+ * 4. 实时编译预览卡片（`.da-card--padded`）：支持任选已注册业务场景模拟上下文数据，即时查看编排结果与请求参数摘要。
  */
 
 import type { VNode } from 'preact';
@@ -17,13 +17,12 @@ import type {
     AiPromptEntry,
     AiPromptMarkerType,
     AiPromptPreset,
-    AiPromptSamplingOverride,
     AiTaskId,
     CompilePromptResult,
     LlmReasoningEffort,
 } from '../../../domain';
 import { parseEntryGroupMeta } from '../../../domain';
-import type { AiTaskDefinition } from '../../../pipeline/llm';
+import type { AiTaskDefinition, AiTaskMarkerSpec } from '../../../pipeline/llm';
 import { downloadJsonFile } from '../../../util/browser-io';
 import { Icon } from '../../components/icon';
 import { PresetToolbar, type PresetActionType } from '../../composite/preset-toolbar';
@@ -52,163 +51,49 @@ const QUICK_SNIPPETS: ReadonlyArray<{ readonly label: string; readonly code: str
     { label: '+ 占位外框', code: '<context>\n{{marker_content}}\n</context>' },
 ];
 
-function buildSamplingDraftValue(
-    override: AiPromptSamplingOverride | undefined,
-    patch: Partial<{
-        temperature?: number | null;
-        maxTokens?: number | null;
-        reasoningEffort?: LlmReasoningEffort | 'inherit';
-    }>
-): AiPromptSamplingOverride | undefined {
-    const nextTemp =
-        patch.temperature === null
-            ? undefined
-            : patch.temperature !== undefined
-              ? patch.temperature
-              : override?.temperature;
-    const nextMax =
-        patch.maxTokens === null
-            ? undefined
-            : patch.maxTokens !== undefined
-              ? patch.maxTokens
-              : override?.maxTokens;
-    const nextEffort =
-        patch.reasoningEffort === 'inherit'
-            ? undefined
-            : patch.reasoningEffort !== undefined
-              ? patch.reasoningEffort
-              : override?.reasoningEffort;
-
-    const merged: {
-        temperature?: number;
-        maxTokens?: number;
-        reasoningEffort?: LlmReasoningEffort;
-    } = {};
-    if (typeof nextTemp === 'number' && Number.isFinite(nextTemp)) {
-        merged.temperature = Math.min(2, Math.max(0, Number(nextTemp.toFixed(2))));
-    }
-    if (typeof nextMax === 'number' && Number.isFinite(nextMax)) {
-        merged.maxTokens = Math.min(65536, Math.max(128, Math.round(nextMax)));
-    }
-    if (nextEffort) {
-        merged.reasoningEffort = nextEffort;
-    }
-    return Object.keys(merged).length > 0 ? merged : undefined;
-}
-
 export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode {
     const { state } = props;
-    const activeTaskId = state.activeTaskId.value;
+    void state.aiSettingsSignal.value;
+
+    const emptyImportInputRef = useRef<HTMLInputElement | null>(null);
     const draft = state.draftPreset.value;
     const preview = state.previewCompiled.value;
     const registeredTasks = state.registeredTasks.value;
-    const taskDef =
-        registeredTasks.find((def) => def.taskId === activeTaskId) ?? registeredTasks[0];
-
-    if (!draft || !taskDef || !preview || registeredTasks.length === 0) {
-        return (
-            <div className="da-ai-prompts-panel">
-                <CardView
-                    className="da-card--padded"
-                    title={PROMPTS_UI.taskCard.title}
-                    subtitle={PROMPTS_UI.taskCard.subtitle}
-                >
-                    <div className="da-empty-hint">
-                        暂无外部功能向 AI 助手注册提示词任务，请先启用相关业务功能或前往具体页面触发任务注册。
-                    </div>
-                </CardView>
-            </div>
-        );
-    }
-
-    return (
-        <PromptsWorkbenchBody
-            state={state}
-            activeTaskId={activeTaskId}
-            draft={draft}
-            preview={preview}
-            registeredTasks={registeredTasks}
-            taskDef={taskDef}
-        />
-    );
-}
-
-function PromptsWorkbenchBody(props: {
-    readonly state: AiAssistantState;
-    readonly activeTaskId: AiTaskId;
-    readonly draft: AiPromptPreset;
-    readonly preview: CompilePromptResult;
-    readonly registeredTasks: readonly AiTaskDefinition[];
-    readonly taskDef: AiTaskDefinition;
-}): VNode {
-    const { state, activeTaskId, draft, preview, registeredTasks, taskDef } = props;
-    const stFileInputRef = useRef<HTMLInputElement | null>(null);
-    const [dragFromIdx, setDragFromIdx] = useState<number | null>(null);
-    const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
-    const [samplingOpen, setSamplingOpen] = useState<boolean>(false);
-
+    const availableMarkers = state.availableMarkers.value;
+    const presetsList = state.getPresets();
     const dirty = state.presetDirty.value;
-    const expandedIds = state.expandedEntryIds.value;
-    const collapsedGroups = state.collapsedGroups.value;
-    const warnings = state.stImportWarnings.value;
 
-    const presetsList = state.getPresetsForActiveTask();
-    const channelLabel = taskDef.capability === 'vision' ? '多模态视觉通道' : '纯文本通道';
-
-    const samplingOverrideCount =
-        (typeof draft.sampling?.temperature === 'number' ? 1 : 0) +
-        (typeof draft.sampling?.maxTokens === 'number' ? 1 : 0) +
-        (draft.sampling?.reasoningEffort ? 1 : 0);
-
-    const taskOptions: SelectOption[] = registeredTasks.map((def) => ({
-        value: def.taskId,
-        label: def.label,
-    }));
-
-    const roleOptions: SelectOption[] = [
-        { value: 'system', label: PROMPTS_UI.entryFields.role.options.system },
-        { value: 'user', label: PROMPTS_UI.entryFields.role.options.user },
-        { value: 'assistant', label: PROMPTS_UI.entryFields.role.options.assistant },
-    ];
-
-    const markerOptions: SelectOption[] = [
-        { value: 'none', label: PROMPTS_UI.entryFields.marker.options.none },
-        ...(taskDef.supportedMarkers ?? []).map((spec) => ({
-            value: spec.type,
-            label: spec.label,
-        })),
-    ];
-
-    const effortOptions: SelectOption[] = [
-        { value: 'inherit', label: PROMPTS_UI.samplingFields.reasoningEffort.options.inherit },
-        { value: 'default', label: PROMPTS_UI.samplingFields.reasoningEffort.options.default },
-        { value: 'none', label: PROMPTS_UI.samplingFields.reasoningEffort.options.none },
-        { value: 'low', label: PROMPTS_UI.samplingFields.reasoningEffort.options.low },
-        { value: 'medium', label: PROMPTS_UI.samplingFields.reasoningEffort.options.medium },
-        { value: 'high', label: PROMPTS_UI.samplingFields.reasoningEffort.options.high },
-        { value: 'max', label: PROMPTS_UI.samplingFields.reasoningEffort.options.max },
-    ];
-
-    const handleTaskChange = async (nextTaskRaw: string) => {
-        const nextTask = nextTaskRaw as AiTaskId;
-        if (nextTask === activeTaskId) return;
-        if (state.presetDirty.peek()) {
-            const ok = await ConfirmDialog.confirm({
-                message: '当前提示词预设有未保存的修改，切换任务将放弃这些草稿更改，确定继续吗？',
-                title: '切换 AI 任务',
-                confirmText: '放弃并切换',
-                cancelText: '取消',
-                isDanger: true,
-            });
-            if (!ok) return;
+    const handleImportAiPresetFiles = async (files: File[]) => {
+        try {
+            const texts = await Promise.all(files.map((f) => f.text()));
+            state.importAiPresetTexts(texts);
+        } catch (err: unknown) {
+            Toast.error(err instanceof Error ? err.message : '导入 AI 助手提示词预设失败');
         }
-        state.selectTask(nextTask);
     };
 
-    const handleToolbarAction = async (action: PresetActionType, targetId?: string) => {
+    const handleCreatePresetPrompt = async (copyCurrent: boolean) => {
+        const baseName =
+            copyCurrent && draft?.name ? `${draft.name} (自定义)` : '新建提示词预设';
+        const name = await ConfirmDialog.prompt({
+            message: '请输入提示词预设名称：',
+            title: copyCurrent ? '另存提示词预设' : '新建空白提示词预设',
+            defaultValue: baseName,
+            placeholder: '请输入预设名称',
+            validator: (v: string) => (!v.trim() ? '预设名称不能为空' : null),
+        });
+        if (name && name.trim()) {
+            state.createNewPreset(name.trim(), copyCurrent);
+        }
+    };
+
+    const handleToolbarAction = async (
+        action: PresetActionType,
+        targetId?: string
+    ): Promise<boolean | void> => {
         switch (action) {
             case 'select': {
-                if (!targetId || targetId === draft.id) return;
+                if (!targetId || targetId === draft?.id) return;
                 if (state.presetDirty.peek()) {
                     const ok = await ConfirmDialog.confirm({
                         message: '当前预设有未保存修改，切换预设将丢弃未保存内容，确定继续吗？',
@@ -217,30 +102,35 @@ function PromptsWorkbenchBody(props: {
                         cancelText: '取消',
                         isDanger: true,
                     });
-                    if (!ok) return;
+                    if (!ok) return false;
                 }
-                state.selectPreset(targetId);
-                return;
+                state.selectPresetForEdit(targetId);
+                return true;
             }
             case 'save': {
                 state.saveDraftPreset();
                 return;
             }
-            case 'new':
-            case 'saveAs': {
-                const name = await ConfirmDialog.prompt({
-                    message: '请输入新提示词预设名称：',
-                    title: '另存提示词预设',
-                    defaultValue: `${draft.name} (自定义)`,
-                    placeholder: '请输入预设名称',
-                    validator: (v: string) => (!v.trim() ? '预设名称不能为空' : null),
-                });
-                if (name && name.trim()) {
-                    state.createNewPreset(name.trim(), true);
+            case 'new': {
+                if (state.presetDirty.peek()) {
+                    const ok = await ConfirmDialog.confirm({
+                        message: '当前预设有未保存修改，新建空白预设将丢弃未保存内容，确定继续吗？',
+                        title: '新建空白提示词预设',
+                        confirmText: '放弃并新建',
+                        cancelText: '取消',
+                        isDanger: true,
+                    });
+                    if (!ok) return false;
                 }
+                await handleCreatePresetPrompt(false);
+                return;
+            }
+            case 'saveAs': {
+                await handleCreatePresetPrompt(Boolean(draft));
                 return;
             }
             case 'rename': {
+                if (!draft) return;
                 const name = await ConfirmDialog.prompt({
                     message: '请输入新的提示词预设名称：',
                     title: '重命名提示词预设',
@@ -266,20 +156,17 @@ function PromptsWorkbenchBody(props: {
                 return;
             }
             case 'exportAll': {
-                const payload = state.buildExportTaskAllPayload();
+                const payload = state.buildExportAllPayload();
                 if (payload) {
                     downloadJsonFile(payload.filename, payload.content);
-                    Toast.success('已批量导出当前任务的全部提示词预设');
+                    Toast.success('已批量导出全部提示词预设');
                 }
                 return;
             }
             case 'delete': {
-                if (draft.builtin || draft.id.startsWith('builtin_')) {
-                    Toast.info('内置默认预设不可删除；若已自定义编辑，可点击下方「恢复内置默认」');
-                    return;
-                }
+                if (!draft) return;
                 const ok = await ConfirmDialog.confirm({
-                    message: `确定永久删除自定义提示词预设「${draft.name}」吗？`,
+                    message: `确定永久删除提示词预设「${draft.name}」吗？若有功能任务正在绑定该预设，其绑定状态将被一并解除。`,
                     title: '删除提示词预设',
                     confirmText: '确认删除',
                     cancelText: '取消',
@@ -293,37 +180,120 @@ function PromptsWorkbenchBody(props: {
         }
     };
 
-    const handleImportAiPresetFiles = async (files: File[]) => {
-        try {
-            const texts = await Promise.all(files.map((f) => f.text()));
-            state.importAiPresetTexts(texts);
-        } catch (err: unknown) {
-            Toast.error(err instanceof Error ? err.message : '导入 AI 助手提示词预设失败');
-        }
-    };
+    return (
+        <div className="da-ai-prompts-panel">
+            {/* 1. 顶部统一预设操作栏 */}
+            <div className="da-prompts-preset-bar">
+                <PresetToolbar
+                    presets={presetsList.map((p) => ({
+                        id: p.id,
+                        name: p.name,
+                    }))}
+                    activePresetId={draft?.id ?? ''}
+                    dirty={dirty}
+                    onAction={(act, id) => handleToolbarAction(act, id)}
+                    onImportFiles={(files) => void handleImportAiPresetFiles(files)}
+                />
+            </div>
 
-    const handleImportStFile = async (file: File) => {
-        try {
-            const rawText = await file.text();
-            const fallbackName = file.name.replace(/\.json$/i, '').trim() || undefined;
-            state.importStPresetText(rawText, fallbackName);
-        } catch (err: unknown) {
-            Toast.error(err instanceof Error ? err.message : '导入 SillyTavern 对话预设失败');
-        }
-    };
+            {!draft || !preview ? (
+                <CardView
+                    className="da-card--padded da-ai-empty-presets"
+                    title={PROMPTS_UI.emptyCard.title}
+                    subtitle={PROMPTS_UI.emptyCard.subtitle}
+                >
+                    <p className="da-ai-empty-presets-desc">{PROMPTS_UI.emptyCard.description}</p>
+                    <div className="da-ai-empty-presets-actions">
+                        <ButtonControl
+                            size="md"
+                            variant="primary"
+                            icon="plus"
+                            label={PROMPTS_UI.emptyCard.newBtn}
+                            onClick={() => void handleCreatePresetPrompt(false)}
+                        />
+                        <ButtonControl
+                            size="md"
+                            variant="secondary"
+                            icon="fileImport"
+                            label={PROMPTS_UI.emptyCard.importBtn}
+                            onClick={() => emptyImportInputRef.current?.click()}
+                        />
+                        <input
+                            ref={emptyImportInputRef}
+                            type="file"
+                            accept=".json,application/json"
+                            multiple={true}
+                            className="da-hidden"
+                            onChange={(e) => {
+                                const inputEl = e.currentTarget as HTMLInputElement;
+                                const files = inputEl.files ? Array.from(inputEl.files) : [];
+                                if (files.length > 0) {
+                                    void handleImportAiPresetFiles(files);
+                                    inputEl.value = '';
+                                }
+                            }}
+                        />
+                    </div>
+                </CardView>
+            ) : (
+                <PromptsWorkbenchBody
+                    state={state}
+                    draft={draft}
+                    preview={preview}
+                    registeredTasks={registeredTasks}
+                    availableMarkers={availableMarkers}
+                />
+            )}
+        </div>
+    );
+}
 
-    const handleRestoreBuiltin = async () => {
-        const taskTitle = taskDef.label ?? activeTaskId;
-        const ok = await ConfirmDialog.confirm({
-            message: `确定将「${taskTitle}」恢复为出厂默认内置预设吗？自定义命名预设不会被删除，内置基准内容将被还原。`,
-            title: '恢复内置默认预设',
-            confirmText: '恢复默认',
-            cancelText: '取消',
-        });
-        if (ok) {
-            state.restoreBuiltinDefault();
-        }
-    };
+function PromptsWorkbenchBody(props: {
+    readonly state: AiAssistantState;
+    readonly draft: AiPromptPreset;
+    readonly preview: CompilePromptResult;
+    readonly registeredTasks: readonly AiTaskDefinition[];
+    readonly availableMarkers: readonly AiTaskMarkerSpec[];
+}): VNode {
+    const { state, draft, preview, registeredTasks, availableMarkers } = props;
+    const [dragFromIdx, setDragFromIdx] = useState<number | null>(null);
+    const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+    const [paramsOpen, setParamsOpen] = useState<boolean>(true);
+
+    const expandedIds = state.expandedEntryIds.value;
+    const collapsedGroups = state.collapsedGroups.value;
+    const previewTaskId = state.previewTaskId.value;
+
+    const roleOptions: SelectOption[] = [
+        { value: 'system', label: PROMPTS_UI.entryFields.role.options.system },
+        { value: 'user', label: PROMPTS_UI.entryFields.role.options.user },
+        { value: 'assistant', label: PROMPTS_UI.entryFields.role.options.assistant },
+    ];
+
+    const markerOptions: SelectOption[] = [
+        { value: 'none', label: PROMPTS_UI.entryFields.marker.options.none },
+        ...availableMarkers.map((spec) => ({
+            value: spec.type,
+            label: spec.label,
+        })),
+    ];
+
+    const effortOptions: SelectOption[] = [
+        { value: 'default', label: PROMPTS_UI.paramsFields.reasoningEffort.options.default },
+        { value: 'none', label: PROMPTS_UI.paramsFields.reasoningEffort.options.none },
+        { value: 'low', label: PROMPTS_UI.paramsFields.reasoningEffort.options.low },
+        { value: 'medium', label: PROMPTS_UI.paramsFields.reasoningEffort.options.medium },
+        { value: 'high', label: PROMPTS_UI.paramsFields.reasoningEffort.options.high },
+        { value: 'max', label: PROMPTS_UI.paramsFields.reasoningEffort.options.max },
+    ];
+
+    const scenarioOptions: SelectOption[] = [
+        { value: '', label: PROMPTS_UI.previewCard.defaultScenario },
+        ...registeredTasks.map((def) => ({
+            value: def.taskId,
+            label: `${def.label} (${def.capability === 'vision' ? '多模态推理模型' : '纯文本推理模型'})`,
+        })),
+    ];
 
     const groupRuns = new Map<number, { group: string; enabledCount: number; totalCount: number }>();
     for (let i = 0; i < draft.entries.length; i += 1) {
@@ -341,103 +311,12 @@ function PromptsWorkbenchBody(props: {
     }
 
     return (
-        <div className="da-ai-prompts-panel">
-            {/* 1. 目标任务选择卡片 */}
-            <CardView
-                title={PROMPTS_UI.taskCard.title}
-                subtitle={PROMPTS_UI.taskCard.subtitle}
-                className="da-ai-task-card"
-                titleBadges={<BadgeView text={channelLabel} variant="primary" />}
-            >
-                <FormFieldView
-                    label={PROMPTS_UI.taskSelector.label}
-                    tooltip={PROMPTS_UI.taskSelector.tooltip}
-                    width="w-240"
-                >
-                    <SelectControl
-                        value={activeTaskId}
-                        options={taskOptions}
-                        onChange={(val) => void handleTaskChange(val)}
-                    />
-                </FormFieldView>
-
-                {taskDef.description && (
-                    <div className="da-ai-task-desc-row">{taskDef.description}</div>
-                )}
-            </CardView>
-
-            {/* 2. 独立预设管理工具栏（与 PromptsTab 保持同一水平节奏） */}
-            <div className="da-prompts-preset-bar">
-                <PresetToolbar
-                    presets={presetsList.map((p) => ({
-                        id: p.id,
-                        name: p.builtin ? `${p.name} [内置]` : p.name,
-                    }))}
-                    activePresetId={draft.id}
-                    dirty={dirty}
-                    onAction={(act, id) => handleToolbarAction(act, id)}
-                    onImportFiles={(files) => void handleImportAiPresetFiles(files)}
-                />
-            </div>
-
-            <div className="da-ai-prompts-utility-bar">
-                <ButtonControl
-                    size="sm"
-                    variant="secondary"
-                    icon="fileImport"
-                    label={PROMPTS_UI.actions.importSt}
-                    onClick={() => stFileInputRef.current?.click()}
-                />
-                <ButtonControl
-                    size="sm"
-                    variant="ghost"
-                    icon="refresh"
-                    label={PROMPTS_UI.actions.restoreBuiltin}
-                    onClick={() => void handleRestoreBuiltin()}
-                />
-                <input
-                    ref={stFileInputRef}
-                    type="file"
-                    accept=".json,application/json"
-                    className="da-hidden"
-                    onChange={(e) => {
-                        const inputEl = e.currentTarget as HTMLInputElement;
-                        const file = inputEl.files?.[0];
-                        if (file) {
-                            void handleImportStFile(file);
-                            inputEl.value = '';
-                        }
-                    }}
-                />
-            </div>
-
-            {warnings.length > 0 && (
-                <div className="da-ai-import-warnings" role="status">
-                    <div className="da-ai-import-warnings-head">
-                        <strong>酒馆预设导入提示（{warnings.length} 项）</strong>
-                        <ButtonControl
-                            size="sm"
-                            variant="ghost"
-                            label={PROMPTS_UI.actions.clearWarnings}
-                            onClick={() => state.clearStImportWarnings()}
-                        />
-                    </div>
-                    <ul className="da-ai-import-warnings-list">
-                        {warnings.slice(0, 8).map((w, idx) => (
-                            <li key={`${idx}_${w}`}>{w}</li>
-                        ))}
-                        {warnings.length > 8 && (
-                            <li>……其余 {warnings.length - 8} 条已折叠</li>
-                        )}
-                    </ul>
-                </div>
-            )}
-
-            {/* 3. 主工作台卡片（含可折叠采样参数覆盖与模块化条目清单） */}
+        <>
+            {/* 2. 主工作台卡片（含预设自带模型请求参数与模块化条目清单） */}
             <CardView
                 className="da-ai-workbench-card"
-                title={PROMPTS_UI.entriesCard.title}
-                subtitle={PROMPTS_UI.entriesCard.subtitle}
+                title={PROMPTS_UI.workbenchCard.title}
+                subtitle={PROMPTS_UI.workbenchCard.subtitle}
                 actions={
                     <div className="da-ai-entries-toolbar">
                         <ButtonControl
@@ -466,154 +345,68 @@ function PromptsWorkbenchBody(props: {
             >
                 <button
                     type="button"
-                    className="da-section-banner da-ai-sampling-banner"
-                    aria-expanded={samplingOpen}
-                    onClick={() => setSamplingOpen((v) => !v)}
+                    className="da-section-banner da-ai-params-banner"
+                    aria-expanded={paramsOpen}
+                    onClick={() => setParamsOpen((v) => !v)}
                 >
                     <span className="da-ai-group-arrow">
-                        <Icon name={samplingOpen ? 'chevronDown' : 'chevronRight'} />
+                        <Icon name={paramsOpen ? 'chevronDown' : 'chevronRight'} />
                     </span>
-                    <span className="da-section-banner__title">{PROMPTS_UI.samplingCard.title}</span>
-                    <span className="da-ai-sampling-banner-meta">
+                    <span className="da-section-banner__title">{PROMPTS_UI.paramsBanner.title}</span>
+                    <span className="da-ai-params-banner-meta">
                         <BadgeView
-                            text={
-                                samplingOverrideCount > 0
-                                    ? `已覆盖 ${samplingOverrideCount} 项`
-                                    : '继承通道默认'
-                            }
-                            variant={samplingOverrideCount > 0 ? 'primary' : 'neutral'}
+                            text={`Temp ${draft.params.temperature} · Max ${draft.params.maxTokens} · 思考 ${draft.params.reasoningEffort}`}
+                            variant="neutral"
                         />
                     </span>
                 </button>
 
-                {samplingOpen && (
-                    <div className="da-ai-sampling-rows">
+                {paramsOpen && (
+                    <div className="da-ai-params-rows">
                         <FormFieldView
-                            label={PROMPTS_UI.samplingFields.temperature.label}
-                            tooltip={PROMPTS_UI.samplingFields.temperature.tooltip}
-                            width="w-240"
+                            label={PROMPTS_UI.paramsFields.temperature.label}
+                            tooltip={PROMPTS_UI.paramsFields.temperature.tooltip}
+                            width="w-120"
                         >
-                            <div className="da-ai-sampling-override-control">
-                                {typeof draft.sampling?.temperature === 'number' ? (
-                                    <>
-                                        <NumberInputControl
-                                            value={draft.sampling.temperature}
-                                            min={0}
-                                            max={2}
-                                            step={0.1}
-                                            precision={1}
-                                            onChange={(val) =>
-                                                state.updateDraftSampling(
-                                                    buildSamplingDraftValue(draft.sampling, {
-                                                        temperature: val,
-                                                    })
-                                                )
-                                            }
-                                        />
-                                        <ButtonControl
-                                            size="sm"
-                                            variant="ghost"
-                                            label="继承"
-                                            tooltip="清除覆盖并恢复跟随通道默认 Temperature"
-                                            onClick={() =>
-                                                state.updateDraftSampling(
-                                                    buildSamplingDraftValue(draft.sampling, {
-                                                        temperature: null,
-                                                    })
-                                                )
-                                            }
-                                        />
-                                    </>
-                                ) : (
-                                    <>
-                                        <BadgeView text="跟随通道" variant="neutral" />
-                                        <ButtonControl
-                                            size="sm"
-                                            variant="secondary"
-                                            label="覆盖"
-                                            onClick={() =>
-                                                state.updateDraftSampling(
-                                                    buildSamplingDraftValue(draft.sampling, {
-                                                        temperature: 0.7,
-                                                    })
-                                                )
-                                            }
-                                        />
-                                    </>
-                                )}
-                            </div>
+                            <NumberInputControl
+                                value={draft.params.temperature}
+                                min={0}
+                                max={2}
+                                step={0.1}
+                                precision={2}
+                                onChange={(val) => state.updateDraftParams({ temperature: val })}
+                            />
                         </FormFieldView>
 
                         <FormFieldView
-                            label={PROMPTS_UI.samplingFields.maxTokens.label}
-                            tooltip={PROMPTS_UI.samplingFields.maxTokens.tooltip}
-                            width="w-240"
+                            label={PROMPTS_UI.paramsFields.maxTokens.label}
+                            tooltip={PROMPTS_UI.paramsFields.maxTokens.tooltip}
+                            width="w-120"
                         >
-                            <div className="da-ai-sampling-override-control">
-                                {typeof draft.sampling?.maxTokens === 'number' ? (
-                                    <>
-                                        <NumberInputControl
-                                            value={draft.sampling.maxTokens}
-                                            min={128}
-                                            max={65536}
-                                            step={256}
-                                            precision={0}
-                                            onChange={(val) =>
-                                                state.updateDraftSampling(
-                                                    buildSamplingDraftValue(draft.sampling, {
-                                                        maxTokens: val,
-                                                    })
-                                                )
-                                            }
-                                        />
-                                        <ButtonControl
-                                            size="sm"
-                                            variant="ghost"
-                                            label="继承"
-                                            tooltip="清除覆盖并恢复跟随通道默认 Max Tokens"
-                                            onClick={() =>
-                                                state.updateDraftSampling(
-                                                    buildSamplingDraftValue(draft.sampling, {
-                                                        maxTokens: null,
-                                                    })
-                                                )
-                                            }
-                                        />
-                                    </>
-                                ) : (
-                                    <>
-                                        <BadgeView text="跟随通道" variant="neutral" />
-                                        <ButtonControl
-                                            size="sm"
-                                            variant="secondary"
-                                            label="覆盖"
-                                            onClick={() =>
-                                                state.updateDraftSampling(
-                                                    buildSamplingDraftValue(draft.sampling, {
-                                                        maxTokens: 2048,
-                                                    })
-                                                )
-                                            }
-                                        />
-                                    </>
-                                )}
-                            </div>
+                            <NumberInputControl
+                                value={draft.params.maxTokens}
+                                min={128}
+                                max={65536}
+                                step={256}
+                                precision={0}
+                                onChange={(val) =>
+                                    state.updateDraftParams({ maxTokens: Math.round(val) })
+                                }
+                            />
                         </FormFieldView>
 
                         <FormFieldView
-                            label={PROMPTS_UI.samplingFields.reasoningEffort.label}
-                            tooltip={PROMPTS_UI.samplingFields.reasoningEffort.tooltip}
+                            label={PROMPTS_UI.paramsFields.reasoningEffort.label}
+                            tooltip={PROMPTS_UI.paramsFields.reasoningEffort.tooltip}
                             width="w-240"
                         >
                             <SelectControl
-                                value={draft.sampling?.reasoningEffort ?? 'inherit'}
+                                value={draft.params.reasoningEffort}
                                 options={effortOptions}
                                 onChange={(val) =>
-                                    state.updateDraftSampling(
-                                        buildSamplingDraftValue(draft.sampling, {
-                                            reasoningEffort: val as LlmReasoningEffort | 'inherit',
-                                        })
-                                    )
+                                    state.updateDraftParams({
+                                        reasoningEffort: val as LlmReasoningEffort,
+                                    })
                                 }
                             />
                         </FormFieldView>
@@ -621,7 +414,7 @@ function PromptsWorkbenchBody(props: {
                 )}
 
                 <div className="da-section-banner">
-                    <span className="da-section-banner__title">条目前序与启用编排</span>
+                    <span className="da-section-banner__title">{PROMPTS_UI.entriesBanner.title}</span>
                 </div>
 
                 <div className="da-ai-entries-body">
@@ -870,7 +663,7 @@ function PromptsWorkbenchBody(props: {
                 </div>
             </CardView>
 
-            {/* 4. 实时编译预览（da-card--padded 提供标题底线与标准内边距） */}
+            {/* 3. 实时编译预览 */}
             <CardView
                 className="da-card--padded da-ai-preview-card"
                 title={PROMPTS_UI.previewCard.title}
@@ -892,6 +685,17 @@ function PromptsWorkbenchBody(props: {
                     </div>
                 }
             >
+                <div className="da-ai-preview-scenario-bar">
+                    <span className="da-ai-inline-label">{PROMPTS_UI.previewCard.scenarioLabel}</span>
+                    <div className="da-ai-preview-scenario-select">
+                        <SelectControl
+                            value={previewTaskId}
+                            options={scenarioOptions}
+                            onChange={(val) => state.setPreviewTaskId(val as AiTaskId)}
+                        />
+                    </div>
+                </div>
+
                 <div className="da-ai-preview-list">
                     {preview.previews.map((item, idx) => (
                         <div key={`${item.entryId}_${idx}`} className="da-ai-preview-item">
@@ -911,6 +715,6 @@ function PromptsWorkbenchBody(props: {
                     ))}
                 </div>
             </CardView>
-        </div>
+        </>
     );
 }

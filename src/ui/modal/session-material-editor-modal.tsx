@@ -527,6 +527,8 @@ function SessionMaterialEditorView(props: {
                             existingArchive: isChar
                                 ? { character: draft as CharacterPresetData }
                                 : { outfit: draft as OutfitPresetData },
+                            onNavigateToSettings: () =>
+                                modalCtrlRef.current?.requestClose() ?? true,
                             onRefinedDraft: ({ character, outfit }) => {
                                 if (isChar && character) {
                                     setDraft((prev) => ({

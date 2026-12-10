@@ -2,7 +2,7 @@
  * 「AI 助手」主设置选项卡视图 (`AiAssistantTab`)。
  *
  * @remarks
- * 基于声明式 Tab 描述符与 `SegmentedControlView` 组织「模型与接口」与「提示词预设」两个子页签；
+ * 基于声明式 Tab 描述符与 `SegmentedControlView` 组织「模型设置」「提示词预设」与「启用设置」三个子页签；
  * 本页签本身完全不感知任何外部业务功能模块。
  */
 
@@ -12,6 +12,7 @@ import { uiCatalog } from '../../config/ui-catalog';
 import { SegmentedControlView } from '../framework';
 import type { StatefulSettingsTabDescriptor } from '../types';
 import { AiAssistantState, type AiAssistantSubTab } from '../state/ai-assistant-state';
+import { BindingsPanel } from './ai-assistant/bindings-panel';
 import { ModelsPanel } from './ai-assistant/models-panel';
 import { PromptsPanel } from './ai-assistant/prompts-panel';
 
@@ -30,6 +31,7 @@ export function AiAssistantTab(props: { readonly state: AiAssistantState }): VNo
                     options={[
                         { label: AI_UI.subTabs.models, value: 'models' },
                         { label: AI_UI.subTabs.prompts, value: 'prompts' },
+                        { label: AI_UI.subTabs.bindings, value: 'bindings' },
                     ]}
                     onChange={(val) => {
                         state.subTab.value = val as AiAssistantSubTab;
@@ -39,6 +41,7 @@ export function AiAssistantTab(props: { readonly state: AiAssistantState }): VNo
 
             {currentTab === 'models' && <ModelsPanel state={state} />}
             {currentTab === 'prompts' && <PromptsPanel state={state} />}
+            {currentTab === 'bindings' && <BindingsPanel state={state} />}
         </div>
     );
 }

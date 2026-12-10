@@ -17,6 +17,7 @@ import type {
 } from '@types';
 import defaultSettingsData from '../../config/default-settings.json';
 import {
+    normalizeAiAssistantSettings,
     resolveProviderServiceSwitchPatch,
     type AiAssistantSettings,
     type ProviderServiceSwitchOverrides,
@@ -164,7 +165,14 @@ export class SettingsRepository {
         const normalizedInitial = isPlainObject(initialData)
             ? pickKnownSettingsKeys(initialData, baseDefaults)
             : undefined;
-        this._settings = deepMerge(baseDefaults, normalizedInitial);
+        const mergedInitial = deepMerge(baseDefaults, normalizedInitial);
+        this._settings = {
+            ...mergedInitial,
+            aiAssistant: normalizeAiAssistantSettings(
+                mergedInitial.aiAssistant,
+                baseDefaults.aiAssistant
+            ),
+        };
 
         this._settingsSig = signal(this._settings);
         this._enabledSig = signal(this._settings.enabled);

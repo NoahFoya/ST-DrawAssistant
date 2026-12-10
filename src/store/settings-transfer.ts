@@ -22,6 +22,7 @@ import {
     sanitizeImportedObject,
     validatePresetPayloadError,
 } from '../domain/preset/preset-validation';
+import { normalizeAiAssistantSettings } from '../domain';
 import { eventBus } from '../util/event-bus';
 import { logger } from '../util/logger';
 import { FORBIDDEN_MERGE_KEYS, isPlainObject } from '../util/object-safety';
@@ -335,7 +336,30 @@ export function importSettingsSnapshot(
         const current = repo.getRaw();
         const importedPatch = filteredRecord as Partial<DrawAssistantSettings>;
         const patchKeys = new Set<string>(Object.keys(importedPatch));
-        const next = deepMerge(current, importedPatch);
+        const mergedNext = deepMerge(current, importedPatch);
+        const importedAiRaw = isPlainObject(importedPatch.aiAssistant)
+            ? (importedPatch.aiAssistant as unknown as Record<string, unknown>)
+            : undefined;
+        const next: DrawAssistantSettings = hasIncomingAiAssistant
+            ? {
+                  ...mergedNext,
+                  aiAssistant: normalizeAiAssistantSettings(
+                      {
+                          ...mergedNext.aiAssistant,
+                          ...(importedAiRaw && 'promptPresets' in importedAiRaw
+                              ? { promptPresets: importedAiRaw.promptPresets }
+                              : {}),
+                          ...(importedAiRaw && 'activePromptPresetIds' in importedAiRaw
+                              ? { activePromptPresetIds: importedAiRaw.activePromptPresetIds }
+                              : {}),
+                          ...(importedAiRaw && 'seededTaskIds' in importedAiRaw
+                              ? { seededTaskIds: importedAiRaw.seededTaskIds }
+                              : {}),
+                      },
+                      baseDefaults.aiAssistant
+                  ),
+              }
+            : mergedNext;
         if (
             (next.isInitialized || 'presets' in filteredRecord) &&
             presets.reconcileActivePresetPointers(next)
@@ -392,21 +416,29 @@ export async function resetPartialSettingsToDefaults(
         : null;
 
     // 构造深拷贝副本后再修改各区块，保证 Signal 切片的引用比较严格感知变更
-    const next = structuredClone(repo.getRaw());
+    const prevRaw = repo.getRaw();
+    const next = structuredClone(prevRaw);
+    const changedKeys = new Set<string>();
+    if (!prevRaw.isInitialized) {
+        changedKeys.add('isInitialized');
+    }
 
     if (options.general) {
         const nextRecord = next as unknown as Record<string, unknown>;
         for (const key of GENERAL_RESET_SCALAR_KEYS) {
             nextRecord[key] = baseDefaults[key];
+            changedKeys.add(key);
         }
     }
 
     if (options.providers) {
         next.providers = structuredClone(baseDefaults.providers);
+        changedKeys.add('providers');
     }
 
     if (options.ui) {
         next.ui = structuredClone(baseDefaults.ui);
+        changedKeys.add('ui');
     }
 
     if (options.aiAssistant) {
@@ -420,15 +452,20 @@ export async function resetPartialSettingsToDefaults(
             );
         }
         next.aiAssistant = resetAi;
+        changedKeys.add('aiAssistant');
     }
 
     if (options.themePresets && officialPresets) {
         next.presets.themes = structuredClone(officialPresets.themes);
         next.activeThemePresetId = officialPresets.themes[0]?.id || '';
+        changedKeys.add('presets');
+        changedKeys.add('activeThemePresetId');
     }
 
     if (options.drawingPresets && officialPresets) {
         next.presets.drawing = structuredClone(officialPresets.drawing);
+        changedKeys.add('presets');
+        changedKeys.add('providers');
         for (const provKey of Object.keys(officialPresets.drawing)) {
             const provCfg = next.providers[provKey];
             if (isPlainObject(provCfg)) {
@@ -447,21 +484,27 @@ export async function resetPartialSettingsToDefaults(
 
     if (options.promptPresets && officialPresets) {
         next.presets.prompts = structuredClone(officialPresets.prompts);
+        changedKeys.add('presets');
     }
 
     if (options.workflowPresets && officialPresets) {
         next.presets.workflows = structuredClone(officialPresets.workflows);
+        changedKeys.add('presets');
     }
 
     if (options.characterPresets && officialPresets) {
         next.presets.characters = structuredClone(officialPresets.characters);
         next.materialConfig.activeCharacterPresetId =
             officialPresets.characters[0]?.id || '';
+        changedKeys.add('presets');
+        changedKeys.add('materialConfig');
     }
 
     if (options.outfitPresets && officialPresets) {
         next.presets.outfits = structuredClone(officialPresets.outfits);
         next.materialConfig.activeOutfitPresetId = officialPresets.outfits[0]?.id || '';
+        changedKeys.add('presets');
+        changedKeys.add('materialConfig');
     }
 
     if (options.materialExtractionPresets && officialPresets) {
@@ -472,6 +515,8 @@ export async function resetPartialSettingsToDefaults(
             officialPresets.material_extractions[0]?.id ||
             getPresetCategoryMeta('material_extractions').materialDefaultActiveId ||
             '';
+        changedKeys.add('presets');
+        changedKeys.add('materialConfig');
     }
 
     if (options.materialFormatPresets && officialPresets) {
@@ -480,6 +525,8 @@ export async function resetPartialSettingsToDefaults(
             officialPresets.material_formats[0]?.id ||
             getPresetCategoryMeta('material_formats').materialDefaultActiveId ||
             '';
+        changedKeys.add('presets');
+        changedKeys.add('materialConfig');
     }
 
     if (
@@ -534,20 +581,28 @@ export async function resetPartialSettingsToDefaults(
     if (options.promptStoryPresets && officialPresets) {
         next.presets.prompt_story = structuredClone(officialPresets.prompt_story);
         next.promptInjection.story = structuredClone(baseDefaults.promptInjection.story);
+        changedKeys.add('presets');
+        changedKeys.add('promptInjection');
     }
     if (options.promptCharacterPresets && officialPresets) {
         next.presets.prompt_character = structuredClone(officialPresets.prompt_character);
         next.promptInjection.character = structuredClone(
             baseDefaults.promptInjection.character
         );
+        changedKeys.add('presets');
+        changedKeys.add('promptInjection');
     }
     if (options.promptVocabPresets && officialPresets) {
         next.presets.prompt_vocab = structuredClone(officialPresets.prompt_vocab);
         next.promptInjection.vocab = structuredClone(baseDefaults.promptInjection.vocab);
+        changedKeys.add('presets');
+        changedKeys.add('promptInjection');
     }
     if (options.promptMaterialPresets && officialPresets) {
         next.presets.prompt_material = structuredClone(officialPresets.prompt_material);
         next.promptInjection.material = structuredClone(baseDefaults.promptInjection.material);
+        changedKeys.add('presets');
+        changedKeys.add('promptInjection');
     }
 
     if (options.resetLocalLexicon) {
@@ -560,7 +615,12 @@ export async function resetPartialSettingsToDefaults(
     }
 
     next.isInitialized = true;
-    presets.reconcileActivePresetPointers(next);
+    if (presets.reconcileActivePresetPointers(next)) {
+        changedKeys.add('activeThemePresetId');
+        changedKeys.add('promptInjection');
+        changedKeys.add('materialConfig');
+        changedKeys.add('providers');
+    }
     repo.replaceRaw(next, { forceAllSlices: true });
 
     repo.saveToHost({
@@ -570,6 +630,6 @@ export async function resetPartialSettingsToDefaults(
 
     eventBus.emit('settings:updated', {
         isReset: true,
-        keys: Object.keys(next),
+        keys: Array.from(changedKeys),
     });
 }

@@ -23,12 +23,12 @@ import type {
 } from '../../store';
 import type { AiAssistantPluginApi } from '../llm';
 
-/** `text` 通道未启用或缺少关键配置时抛出的可识别错误 */
+/** 纯文本推理模型未启用或缺少关键配置时抛出的可识别错误 */
 export class TextChannelNotConfiguredError extends Error {
     public readonly code = 'TEXT_CHANNEL_NOT_CONFIGURED';
 
     public constructor(
-        message = '尚未启用或完整配置「纯文本推理」模型通道，请前往「AI 助手 → 模型与接口」完成配置'
+        message = '尚未启用或完整配置「纯文本推理模型」，请前往「AI 助手 → 模型设置」完成配置'
     ) {
         super(message);
         this.name = 'TextChannelNotConfiguredError';
@@ -101,13 +101,41 @@ export type { CharacterPartKey, OutfitPartKey };
 
 // 单聊天互斥队列，避免追踪应用与用户/AI 回退并发读写引发竞态覆盖
 const chatMutexQueues = new Map<string, Promise<void>>();
+// 按 chatId 统计进行中的手动追踪次数，供后台自动调度主动让步而不抢占用户操作
+const activeManualTrackingCounts = new Map<string, number>();
+
+export function normalizeTrackingChatKey(chatId?: string): string {
+    return (chatId || '__memory__').trim() || '__memory__';
+}
+
+/** 登记指定聊天会话当前正处于显式手动追踪中，返回幂等释放句柄 */
+export function acquireManualTrackingGuard(chatId?: string): () => void {
+    const key = normalizeTrackingChatKey(chatId);
+    activeManualTrackingCounts.set(key, (activeManualTrackingCounts.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+        if (released) return;
+        released = true;
+        const next = (activeManualTrackingCounts.get(key) ?? 1) - 1;
+        if (next <= 0) {
+            activeManualTrackingCounts.delete(key);
+        } else {
+            activeManualTrackingCounts.set(key, next);
+        }
+    };
+}
+
+/** 查询指定聊天会话当前是否存在进行中的手动追踪 */
+export function isManualTrackingActive(chatId?: string): boolean {
+    return (activeManualTrackingCounts.get(normalizeTrackingChatKey(chatId)) ?? 0) > 0;
+}
 
 /** 按 `chatId` 串行化异步变更与回退操作 */
 export async function withChatTrackingMutex<T>(
     chatId: string,
     task: () => Promise<T>
 ): Promise<T> {
-    const key = (chatId || '__memory__').trim() || '__memory__';
+    const key = normalizeTrackingChatKey(chatId);
     const prev = chatMutexQueues.get(key) ?? Promise.resolve();
     let release!: () => void;
     const nextGate = new Promise<void>((resolve) => {

@@ -8,9 +8,9 @@
 import type { VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CharacterPresetData, OutfitPresetData } from '@types';
-import { uiCatalog } from '../../config/ui-catalog';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import type { ArchiveMergeStrategy, ExtractedArchiveItem } from '../../pipeline/archive-extractor';
-import { aiAssistantApi } from '../../pipeline/llm';
+import { TaskPresetNotBoundError, aiAssistantApi } from '../../pipeline/llm';
 import {
     VisionChannelNotConfiguredError,
     applyRefinedArchiveToDraft,
@@ -54,8 +54,8 @@ export interface AiVisionArchiveModalOptions {
     readonly initialImageOrigin?: 'material' | 'temp';
     /** 对照修正模式下当前编辑器草稿 */
     readonly existingArchive?: ExistingArchiveDraftInput;
-    /** 若从模型/图片详情等外层弹窗拉起，跳转配置前关闭外层弹窗 */
-    readonly onNavigateToSettings?: () => void;
+    /** 若从模型/图片详情等外层弹窗拉起，跳转配置前关闭外层弹窗（返回 false 时中止跳转） */
+    readonly onNavigateToSettings?: () => boolean | Promise<boolean> | void;
     /** 修正模式合并完成后回调，将补全/更新后的草稿回填编辑器 */
     readonly onRefinedDraft?: (payload: {
         readonly character?: CharacterPresetData;
@@ -77,6 +77,17 @@ export interface AiVisionArchiveModalOptions {
 
 function isVisionConfigured(): boolean {
     return aiAssistantApi.isChannelReady('vision');
+}
+
+function getVisionTaskId(mode: ArchiveVisionMode): 'archive_from_image' | 'archive_refine_from_image' {
+    return mode === 'extract' ? 'archive_from_image' : 'archive_refine_from_image';
+}
+
+function isVisionTaskPresetBound(mode: ArchiveVisionMode): boolean {
+    if (typeof aiAssistantApi.getBoundPresetForTask !== 'function') {
+        return true;
+    }
+    return Boolean(aiAssistantApi.getBoundPresetForTask(getVisionTaskId(mode)));
 }
 
 function AiVisionArchiveView(props: {
@@ -103,6 +114,9 @@ function AiVisionArchiveView(props: {
     const [running, setRunning] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
     const [visionReady, setVisionReady] = useState<boolean>(() => isVisionConfigured());
+    const [presetBound, setPresetBound] = useState<boolean>(() =>
+        isVisionTaskPresetBound(options.mode)
+    );
 
     // 若未传入 Blob 但存在 sourceAvatarId，自动读取当前素材预览图
     useEffect(() => {
@@ -133,20 +147,43 @@ function AiVisionArchiveView(props: {
     }, [imageBlob]);
 
     useEffect(() => {
-        const unlisten = aiAssistantApi.subscribeSettingsChanged(() => {
+        const refreshStatus = () => {
             setVisionReady(isVisionConfigured());
-        });
+            setPresetBound(isVisionTaskPresetBound(options.mode));
+        };
+        refreshStatus();
+        const unlisten = aiAssistantApi.subscribeSettingsChanged(refreshStatus);
+        const unlistenTasks = aiAssistantApi.subscribeTasksChanged?.(refreshStatus);
         return () => {
             unlisten();
+            unlistenTasks?.();
             abortCtrlRef.current?.abort(new DOMException('弹窗已关闭', 'AbortError'));
             abortCtrlRef.current = null;
         };
-    }, []);
+    }, [options.mode]);
+
+    const navigateToAiSettings = (subTab: 'models' | 'bindings') => {
+        modalCtrlRef.current?.forceClose();
+        const result = options.onNavigateToSettings?.();
+        if (result && typeof (result as Promise<unknown>).then === 'function') {
+            void (result as Promise<unknown>).then((proceed) => {
+                if (proceed !== false) {
+                    aiAssistantApi.openSettings(subTab);
+                }
+            });
+            return;
+        }
+        if (result !== false) {
+            aiAssistantApi.openSettings(subTab);
+        }
+    };
 
     const handleGoConfig = () => {
-        modalCtrlRef.current?.forceClose();
-        options.onNavigateToSettings?.();
-        aiAssistantApi.openSettings('models');
+        navigateToAiSettings('models');
+    };
+
+    const handleGoBindings = () => {
+        navigateToAiSettings('bindings');
     };
 
     const handleSelectTempFile = async (file: File) => {
@@ -180,6 +217,10 @@ function AiVisionArchiveView(props: {
         if (running) return;
         if (!isVisionConfigured()) {
             setVisionReady(false);
+            return;
+        }
+        if (!isVisionTaskPresetBound(options.mode)) {
+            setPresetBound(false);
             return;
         }
         if (!imageBlob) {
@@ -265,6 +306,11 @@ function AiVisionArchiveView(props: {
                 setErrorMsg(err.message);
                 return;
             }
+            if (err instanceof TaskPresetNotBoundError) {
+                setPresetBound(false);
+                setErrorMsg(err.message);
+                return;
+            }
             const msg = err instanceof Error ? err.message : String(err || '识图分析失败');
             setErrorMsg(msg);
             Toast.error(`识图处理失败: ${msg}`);
@@ -326,7 +372,7 @@ function AiVisionArchiveView(props: {
                         icon="sparkles"
                         loading={running}
                         loadingText={VISION_UI.runningBtn}
-                        disabled={!visionReady || !imageBlob}
+                        disabled={!visionReady || !presetBound || !imageBlob}
                         label={
                             options.mode === 'extract'
                                 ? VISION_UI.startExtractBtn
@@ -338,7 +384,7 @@ function AiVisionArchiveView(props: {
             }
         >
             <div className="da-ai-vision-modal-body">
-                {!visionReady && (
+                {!visionReady ? (
                     <div className="da-ai-vision-unconfigured" role="alert">
                         <div className="da-ai-vision-unconfigured-text">
                             <strong>{VISION_UI.notConfiguredTitle}</strong>
@@ -351,6 +397,28 @@ function AiVisionArchiveView(props: {
                             onClick={handleGoConfig}
                         />
                     </div>
+                ) : (
+                    !presetBound && (
+                        <div className="da-ai-vision-unconfigured" role="alert">
+                            <div className="da-ai-vision-unconfigured-text">
+                                <strong>{VISION_UI.unboundTitle}</strong>
+                                <p>
+                                    {formatUiText(VISION_UI.unboundDesc, {
+                                        taskLabel:
+                                            options.mode === 'extract'
+                                                ? '参考图识图建档'
+                                                : '参考图对照修正',
+                                    })}
+                                </p>
+                            </div>
+                            <ButtonControl
+                                size="sm"
+                                variant="primary"
+                                label={VISION_UI.goBindingsBtn}
+                                onClick={handleGoBindings}
+                            />
+                        </div>
+                    )
                 )}
 
                 <div className="da-ai-vision-image-section">

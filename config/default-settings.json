@@ -160,11 +160,7 @@
         "apiKey": "",
         "model": "",
         "cachedModels": [],
-        "transport": "follow_global",
-        "timeoutMs": 60000,
-        "temperature": 0.3,
-        "maxTokens": 2048,
-        "reasoningEffort": "default"
+        "timeoutMs": 60000
       },
       "vision": {
         "enabled": false,
@@ -173,14 +169,11 @@
         "apiKey": "",
         "model": "",
         "cachedModels": [],
-        "transport": "follow_global",
-        "timeoutMs": 90000,
-        "temperature": 0.2,
-        "maxTokens": 2048,
-        "reasoningEffort": "default"
+        "timeoutMs": 90000
       }
     },
     "activePromptPresetIds": {},
-    "promptPresets": {}
+    "promptPresets": {},
+    "seededTaskIds": []
   }
 }

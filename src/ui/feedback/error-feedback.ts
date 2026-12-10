@@ -44,6 +44,8 @@ export interface ConnectionDiagnosticsOptions {
     readonly serviceLabel?: string;
     /** 生效的连接通道（未传时读取全局 transport 设置） */
     readonly transport?: TransportMode;
+    /** 仅支持浏览器直连的模块标记，不输出切换全局酒馆代理的误导提示 */
+    readonly directOnly?: boolean;
     /** 可选的「重新检测」触发回调；传入时渲染双按钮确认弹窗 */
     readonly onRetry?: () => void;
 }
@@ -109,6 +111,7 @@ export async function showConnectionDiagnosticsModal(
         transport,
         providerType,
         hostRuntime,
+        directOnly: options.directOnly,
     });
     const transportLabel = transport === 'relay' ? '酒馆代理 (relay)' : '浏览器直连 (direct)';
     const formattedMsg = [

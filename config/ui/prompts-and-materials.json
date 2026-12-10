@@ -473,10 +473,13 @@
         },
         "actionCard": {
           "title": "手动执行与诊断",
-          "subtitle": "对当前聊天近期对话立即执行一次追踪分析，调用前会自动校验「纯文本推理」模型通道",
-          "notConfiguredTitle": "尚未配置纯文本推理模型通道",
-          "notConfiguredDesc": "运行角色追踪前需先在「AI 助手 → 模型与接口」开启「纯文本推理通道」并完成服务地址与模型填写。",
-          "goModelsBtn": "前往配置纯文本模型",
+          "subtitle": "对当前聊天近期对话立即执行一次追踪分析，调用前会自动校验「纯文本推理模型」及任务预设绑定",
+          "notConfiguredTitle": "尚未配置纯文本推理模型",
+          "notConfiguredDesc": "运行角色追踪前需先在「AI 助手 → 模型设置」开启「纯文本推理模型」并完成服务地址与模型填写。",
+          "goModelsBtn": "前往模型设置",
+          "unboundTitle": "尚未绑定楼层追踪提示词预设",
+          "unboundDesc": "运行角色追踪前需先在「AI 助手 → 启用设置」为「近期楼层角色追踪」绑定提示词预设。",
+          "goBindingsBtn": "前往启用设置",
           "runNowBtn": "立即追踪近期楼层",
           "runningBtn": "正在分析近期楼层...",
           "cancelBtn": "取消本次追踪"

@@ -32,6 +32,7 @@ import { aiAssistantApi, type AiAssistantPluginApi } from '../llm';
 import { ensureMaterialTasksOnApi } from './register-material-tasks';
 import { applyValidatedDnaOps, previewValidatedDnaOps } from './dna-track-planner';
 import {
+    acquireManualTrackingGuard,
     TextChannelNotConfiguredError,
     type RunDnaTrackOptions,
     type RunDnaTrackResult,
@@ -170,189 +171,208 @@ function buildCardInfoText(): string {
 export async function runDnaTrackRecentFloorsTask(
     options: RunDnaTrackOptions = {}
 ): Promise<RunDnaTrackResult> {
+    if (options.signal?.aborted) {
+        throw options.signal.reason ?? new DOMException('追踪已取消', 'AbortError');
+    }
     const aiApi = options.aiApi ?? aiAssistantApi;
     ensureMaterialTasksOnApi(aiApi);
     const settings = options.settings ?? settingsStore;
     const sessionStore = options.sessionMaterials ?? settingsStore.sessionMaterials;
     const changeLog = options.changeLog ?? aiChangeLogStore;
     const chatId = options.getChatId?.() ?? getHostActiveChatId() ?? '__memory__';
-    const trackingCfg = resolveMaterialAiTracking(settings.get('materialConfig'));
-    const promptStartTag = settings.get('promptStartTag');
+    const releaseManualGuard =
+        options.source === 'manual' ? acquireManualTrackingGuard(chatId) : () => {};
 
-    const { formattedText, floorRange, fingerprints } = collectRecentCleanFloors(
-        trackingCfg.windowFloors,
-        promptStartTag,
-        options.explicitMessages,
-        options.getChatMessages
-    );
+    try {
+        const trackingCfg = resolveMaterialAiTracking(settings.get('materialConfig'));
+        const promptStartTag = settings.get('promptStartTag');
 
-    if (!formattedText) {
-        return {
-            status: 'skipped',
-            skipReason: 'empty_floors',
-            summary: '当前没有可分析的有效故事对话楼层',
-            floorRange,
-            floorFingerprints: [],
-            ops: [],
-            rejectedCount: 0,
-        };
-    }
+        const { formattedText, floorRange, fingerprints } = collectRecentCleanFloors(
+            trackingCfg.windowFloors,
+            promptStartTag,
+            options.explicitMessages,
+            options.getChatMessages
+        );
 
-    // 读取当前会话档案，按设定过滤出场角色；未命中角色时跳过文本大模型调用
-    const resolved = sessionStore.getResolvedMaterials();
-    const floorsLower = formattedText.toLowerCase();
-    const matchedCharacters = trackingCfg.onlyMatchedCharacters
-        ? resolved.characters.filter((c) =>
-              doesCharacterMatchFloors(
-                  c.item,
-                  c.rule.enabled,
-                  c.rule.triggerMode,
-                  formattedText,
-                  floorsLower
+        if (!formattedText) {
+            return {
+                status: 'skipped',
+                skipReason: 'empty_floors',
+                summary: '当前没有可分析的有效故事对话楼层',
+                floorRange,
+                floorFingerprints: [],
+                ops: [],
+                rejectedCount: 0,
+            };
+        }
+
+        // 读取当前会话档案，按设定过滤出场角色；未命中角色时跳过文本大模型调用
+        const resolved = sessionStore.getResolvedMaterials();
+        const floorsLower = formattedText.toLowerCase();
+        const matchedCharacters = trackingCfg.onlyMatchedCharacters
+            ? resolved.characters.filter((c) =>
+                  doesCharacterMatchFloors(
+                      c.item,
+                      c.rule.enabled,
+                      c.rule.triggerMode,
+                      formattedText,
+                      floorsLower
+                  )
               )
-          )
-        : resolved.characters;
+            : resolved.characters;
 
-    if (trackingCfg.onlyMatchedCharacters && matchedCharacters.length === 0) {
-        return {
-            status: 'skipped',
-            skipReason: 'no_matched_characters',
-            summary: '近期楼层未匹配到当前会话中的出场角色档案，已跳过追踪请求',
+        if (trackingCfg.onlyMatchedCharacters && matchedCharacters.length === 0) {
+            return {
+                status: 'skipped',
+                skipReason: 'no_matched_characters',
+                summary: '近期楼层未匹配到当前会话中的出场角色档案，已跳过追踪请求',
+                floorRange,
+                floorFingerprints: fingerprints,
+                ops: [],
+                rejectedCount: 0,
+            };
+        }
+
+        assertTextChannelReady(aiApi);
+
+        if (options.signal?.aborted) {
+            throw options.signal.reason ?? new DOMException('追踪已取消', 'AbortError');
+        }
+
+        const activeOutfitIds = new Set<string>();
+        for (const c of matchedCharacters) {
+            for (const oid of c.item.data.boundOutfitIds || []) {
+                activeOutfitIds.add(oid);
+            }
+        }
+        const relevantOutfits = resolved.outfits.filter(
+            (o) => activeOutfitIds.has(o.id) || o.rule.enabled
+        );
+
+        const sessionMaterialsPayload = {
+            characters: matchedCharacters.map((c) => ({
+                id: c.id,
+                name: c.item.data.name || c.item.name,
+                aliases: c.item.data.aliases,
+                description: c.item.data.description,
+                boundOutfitIds: c.item.data.boundOutfitIds,
+                parts: serializeParts('character', c.item.data.parts),
+            })),
+            outfits: (relevantOutfits.length > 0 ? relevantOutfits : resolved.outfits).map((o) => ({
+                id: o.id,
+                name: o.item.data.name || o.item.name,
+                aliases: o.item.data.aliases,
+                description: o.item.data.description,
+                parts: serializeParts('outfit', o.item.data.parts),
+            })),
+        };
+
+        const cardInfo = trackingCfg.includeCardInfo ? buildCardInfoText() : '';
+        const recentChanges = buildRecentChangesText(changeLog.listEntries());
+        const instruction = `允许新建服装档案：${
+            trackingCfg.allowNewOutfits ? '是' : '否'
+        }；仅追踪已匹配且活跃角色：${trackingCfg.onlyMatchedCharacters ? '是' : '否'}。`;
+
+        const scopeChannel = options.source === 'manual' ? 'manual' : 'auto';
+        const response = await aiApi.executeTask(
+            'dna_track_recent_floors',
+            {
+                taskInstruction: instruction,
+                markers: {
+                    card_info: cardInfo,
+                    session_materials: JSON.stringify(sessionMaterialsPayload, null, 2),
+                    recent_changes: recentChanges,
+                    recent_floors: formattedText,
+                },
+                extraVars: {
+                    'task.allow_new_outfits': String(trackingCfg.allowNewOutfits),
+                    'task.window_floors': String(trackingCfg.windowFloors),
+                },
+            },
+            {
+                signal: options.signal,
+                jsonMode: true,
+                scopeKey: `task:dna_track:${scopeChannel}:${chatId}`,
+            }
+        );
+
+        if (options.signal?.aborted) {
+            throw options.signal.reason ?? new DOMException('追踪已取消', 'AbortError');
+        }
+
+        const extracted = extractJsonFromLlmOutput<unknown>(response.text);
+        if (!extracted.ok) {
+            throw new Error(extracted.error);
+        }
+
+        const validated = validateDnaPatchPayload(extracted.data, {
+            allowNewOutfits: trackingCfg.allowNewOutfits,
+        });
+        if (validated.rejected.length > 0) {
+            logger.debug('[DnaTrackTask] 已忽略部分越界或不合法追踪操作:', validated.rejected);
+        }
+
+        if (validated.ops.length === 0) {
+            return {
+                status: 'noop',
+                summary: validated.summary,
+                floorRange,
+                floorFingerprints: fingerprints,
+                ops: [],
+                rejectedCount: validated.rejected.length,
+            };
+        }
+
+        if (options.dryRun) {
+            const plannedPreviews = previewValidatedDnaOps(validated.ops, sessionStore);
+            return {
+                status: plannedPreviews.length > 0 ? 'preview' : 'noop',
+                summary: validated.summary,
+                floorRange,
+                floorFingerprints: fingerprints,
+                plannedPreviews,
+                ops: validated.ops,
+                rejectedCount: validated.rejected.length,
+            };
+        }
+
+        if (options.signal?.aborted) {
+            throw options.signal.reason ?? new DOMException('追踪已取消', 'AbortError');
+        }
+
+        const entry = await applyValidatedDnaOps({
+            ops: validated.ops,
+            summary: validated.summary,
+            source: options.source ?? 'manual',
             floorRange,
             floorFingerprints: fingerprints,
-            ops: [],
-            rejectedCount: 0,
-        };
-    }
+            sessionMaterials: sessionStore,
+            changeLog,
+            getChatId: () => chatId,
+            schedulePromptSync: options.schedulePromptSync,
+        });
 
-    assertTextChannelReady(aiApi);
-
-    if (options.signal?.aborted) {
-        throw new DOMException('追踪已取消', 'AbortError');
-    }
-
-    const activeOutfitIds = new Set<string>();
-    for (const c of matchedCharacters) {
-        for (const oid of c.item.data.boundOutfitIds || []) {
-            activeOutfitIds.add(oid);
+        if (!entry) {
+            return {
+                status: 'noop',
+                summary: validated.summary,
+                floorRange,
+                floorFingerprints: fingerprints,
+                ops: validated.ops,
+                rejectedCount: validated.rejected.length,
+            };
         }
-    }
-    const relevantOutfits = resolved.outfits.filter(
-        (o) => activeOutfitIds.has(o.id) || o.rule.enabled
-    );
 
-    const sessionMaterialsPayload = {
-        characters: matchedCharacters.map((c) => ({
-            id: c.id,
-            name: c.item.data.name || c.item.name,
-            aliases: c.item.data.aliases,
-            description: c.item.data.description,
-            boundOutfitIds: c.item.data.boundOutfitIds,
-            parts: serializeParts('character', c.item.data.parts),
-        })),
-        outfits: (relevantOutfits.length > 0 ? relevantOutfits : resolved.outfits).map((o) => ({
-            id: o.id,
-            name: o.item.data.name || o.item.name,
-            aliases: o.item.data.aliases,
-            description: o.item.data.description,
-            parts: serializeParts('outfit', o.item.data.parts),
-        })),
-    };
-
-    const cardInfo = trackingCfg.includeCardInfo ? buildCardInfoText() : '';
-    const recentChanges = buildRecentChangesText(changeLog.listEntries());
-    const instruction = `允许新建服装档案：${
-        trackingCfg.allowNewOutfits ? '是' : '否'
-    }；仅追踪已匹配且活跃角色：${trackingCfg.onlyMatchedCharacters ? '是' : '否'}。`;
-
-    const response = await aiApi.executeTask(
-        'dna_track_recent_floors',
-        {
-            taskInstruction: instruction,
-            markers: {
-                card_info: cardInfo,
-                session_materials: JSON.stringify(sessionMaterialsPayload, null, 2),
-                recent_changes: recentChanges,
-                recent_floors: formattedText,
-            },
-            extraVars: {
-                'task.allow_new_outfits': String(trackingCfg.allowNewOutfits),
-                'task.window_floors': String(trackingCfg.windowFloors),
-            },
-        },
-        {
-            signal: options.signal,
-            jsonMode: true,
-            scopeKey: `task:dna_track:${chatId}`,
-        }
-    );
-
-    const extracted = extractJsonFromLlmOutput<unknown>(response.text);
-    if (!extracted.ok) {
-        throw new Error(extracted.error);
-    }
-
-    const validated = validateDnaPatchPayload(extracted.data, {
-        allowNewOutfits: trackingCfg.allowNewOutfits,
-    });
-    if (validated.rejected.length > 0) {
-        logger.debug('[DnaTrackTask] 已忽略部分越界或不合法追踪操作:', validated.rejected);
-    }
-
-    if (validated.ops.length === 0) {
         return {
-            status: 'noop',
+            status: 'applied',
             summary: validated.summary,
             floorRange,
             floorFingerprints: fingerprints,
-            ops: [],
-            rejectedCount: validated.rejected.length,
-        };
-    }
-
-    if (options.dryRun) {
-        const plannedPreviews = previewValidatedDnaOps(validated.ops, sessionStore);
-        return {
-            status: plannedPreviews.length > 0 ? 'preview' : 'noop',
-            summary: validated.summary,
-            floorRange,
-            floorFingerprints: fingerprints,
-            plannedPreviews,
+            entry,
             ops: validated.ops,
             rejectedCount: validated.rejected.length,
         };
+    } finally {
+        releaseManualGuard();
     }
-
-    const entry = await applyValidatedDnaOps({
-        ops: validated.ops,
-        summary: validated.summary,
-        source: options.source ?? 'manual',
-        floorRange,
-        floorFingerprints: fingerprints,
-        sessionMaterials: sessionStore,
-        changeLog,
-        getChatId: () => chatId,
-        schedulePromptSync: options.schedulePromptSync,
-    });
-
-    if (!entry) {
-        return {
-            status: 'noop',
-            summary: validated.summary,
-            floorRange,
-            floorFingerprints: fingerprints,
-            ops: validated.ops,
-            rejectedCount: validated.rejected.length,
-        };
-    }
-
-    return {
-        status: 'applied',
-        summary: validated.summary,
-        floorRange,
-        floorFingerprints: fingerprints,
-        entry,
-        ops: validated.ops,
-        rejectedCount: validated.rejected.length,
-    };
 }

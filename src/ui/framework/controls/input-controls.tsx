@@ -282,6 +282,20 @@ export function TextInputControl(props: TextInputControlProps) {
                 onInput={(e) => {
                     triggerChange((e.currentTarget as HTMLInputElement).value);
                 }}
+                onBlur={(e) => {
+                    if (debounceMs > 0 && timerRef.current) {
+                        clearTimeout(timerRef.current);
+                        timerRef.current = null;
+                        props.onChange?.((e.currentTarget as HTMLInputElement).value);
+                    }
+                }}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter' && debounceMs > 0 && timerRef.current) {
+                        clearTimeout(timerRef.current);
+                        timerRef.current = null;
+                        props.onChange?.((e.currentTarget as HTMLInputElement).value);
+                    }
+                }}
             />
             {props.clearable && (
                 <button

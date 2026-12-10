@@ -11,6 +11,7 @@ import { HostEventBridge, isHostContextAvailable } from './host';
 import { AssetSyncCoordinator } from './pipeline/asset-sync-coordinator';
 import { floorCoordinator } from './pipeline/floor-coordinator';
 import { generationOrchestrator } from './pipeline/generation-orchestrator';
+import { aiAssistantApi } from './pipeline/llm';
 import {
     ensureMaterialAiTasksRegistered,
     floorTrackerController,
@@ -423,7 +424,7 @@ export async function initOnce(): Promise<void> {
                         messageDecorator.clearCurrentButtons({ preserveFloorSlots: true });
                     }
                 }
-                if (!trackingCfg?.enabled || trackingCfg.mode === 'manual') {
+                if (!nowEnabled || !trackingCfg?.enabled || trackingCfg.mode === 'manual') {
                     floorTrackerController.dispose();
                 }
                 if (shouldSyncHostRegexOnSettingsUpdate(payload)) {
@@ -475,6 +476,7 @@ export async function onDisable(): Promise<void> {
 export function disposeExtension(): void {
     floorCoordinator.resetLifecycle();
     floorTrackerController.dispose();
+    aiAssistantApi.abortAll();
     lifecycleAbortController?.abort();
     lifecycleAbortController = null;
     initPromise = null;

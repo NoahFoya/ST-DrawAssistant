@@ -128,7 +128,7 @@
       "dividerBefore": false,
       "isProvider": false,
       "guideSection": "ai-assistant",
-      "description": "纯文本与视觉模型通道配置及开放任务模块化提示词预设工作台"
+      "description": "纯文本与多模态推理模型设置、统一提示词预设及任务启用绑定工作台"
     },
     {
       "id": "gallery",
@@ -323,7 +323,7 @@
         },
         "aiAssistant": {
           "label": "AI 助手设置与提示词",
-          "desc": "文本与视觉模型通道参数及开放任务模块化提示词预设（保留本地隔离密钥）"
+          "desc": "纯文本与多模态推理模型配置、提示词预设池与任务绑定（保留本地隔离密钥）"
         },
         "resetLocalLexicon": {
           "label": "清空本机联想词库",
@@ -593,7 +593,7 @@
     },
     "visionArchive": {
       "extractTitle": "AI 参考图识图建档",
-      "extractSubtitle": "调用多模态视觉模型分析参考图像，提取角色与服装标签后提交审阅确认",
+      "extractSubtitle": "调用多模态推理模型分析参考图像，提取角色与服装标签后提交审阅确认",
       "refineTitle": "AI 对照参考图修正档案",
       "refineSubtitle": "对照参考图像与当前编辑器草稿合并修补字段（仅写入草稿区，确认无误后需手动保存）",
       "scopeLabel": "识别范围",
@@ -612,9 +612,12 @@
       "uploadTempBtn": "选择/上传临时图片",
       "noteLabel": "补充识别提示（可选）",
       "notePlaceholder": "例如：重点关注发型颜色、耳饰细节或外衣层搭结构...",
-      "notConfiguredTitle": "尚未配置多模态视觉模型通道",
-      "notConfiguredDesc": "使用 AI 识图功能前，需在「AI 助手 → 模型与接口」开启「多模态视觉通道」并填写接口地址与模型 ID。",
-      "goConfigBtn": "前往配置视觉模型",
+      "notConfiguredTitle": "尚未配置多模态推理模型",
+      "notConfiguredDesc": "使用 AI 识图功能前，需在「AI 助手 → 模型设置」开启「多模态推理模型」并填写接口地址与模型标识。",
+      "goConfigBtn": "前往模型设置",
+      "unboundTitle": "尚未绑定识图提示词预设",
+      "unboundDesc": "使用当前功能前，需在「AI 助手 → 启用设置」为「{taskLabel}」绑定提示词预设。",
+      "goBindingsBtn": "前往启用设置",
       "startExtractBtn": "开始识图建档",
       "startRefineBtn": "开始对照修正",
       "runningBtn": "正在识别分析...",

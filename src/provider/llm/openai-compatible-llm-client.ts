@@ -38,7 +38,7 @@ import {
 
 const CHANNEL_LABEL = 'OpenAI 兼容';
 const OPENAI_COMPAT_CACHE_MAX_ENTRIES = 128;
-const MAX_DEGRADE_RETRIES = 3;
+const MAX_DEGRADE_RETRIES = 5;
 
 interface OpenAIModelCompatProfile {
     tokenParamMode: 'max_tokens' | 'max_completion_tokens' | 'omit';
@@ -90,7 +90,8 @@ interface OpenAIChatCompletionResponse {
     choices?: Array<{
         finish_reason?: string;
         message?: {
-            content?: string | Array<{ type?: string; text?: string }>;
+            content?: string | Array<{ type?: string; text?: string }> | null;
+            reasoning_content?: string | null;
         };
     }>;
     usage?: {
@@ -121,7 +122,7 @@ function mapOpenAIMessages(messages: readonly LlmMessage[]): Array<Record<string
 }
 
 function extractOpenAITextContent(
-    content: string | Array<{ type?: string; text?: string }> | undefined
+    content: string | Array<{ type?: string; text?: string }> | null | undefined
 ): string {
     if (typeof content === 'string') {
         return content;
@@ -138,13 +139,11 @@ function extractOpenAITextContent(
 export class OpenAICompatibleLlmClient implements LlmClient {
     public readonly protocol = 'openai_compatible' as const;
     private readonly config: LlmChannelConfig;
-    private readonly transport: LlmClientContext['transport'];
     private readonly http: Pick<HttpClient, 'fetch' | 'ping'>;
     private readonly modelCache = new CloudModelListCache();
 
     public constructor(context: LlmClientContext) {
         this.config = context.config;
-        this.transport = context.transport;
         this.http = context.httpClient ?? defaultHttpClient;
     }
 
@@ -180,12 +179,12 @@ export class OpenAICompatibleLlmClient implements LlmClient {
 
         const compatKey = buildCompatCacheKey(apiBase, model);
         const compat = readCompatProfile(compatKey);
-        const temp = request.temperature ?? this.config.temperature;
+        const temp = request.temperature;
         const hasTemp = typeof temp === 'number' && Number.isFinite(temp);
-        const rawMaxTokens = request.maxTokens ?? this.config.maxTokens;
+        const rawMaxTokens = request.maxTokens;
         const hasMaxTokens =
             typeof rawMaxTokens === 'number' && Number.isFinite(rawMaxTokens) && rawMaxTokens > 0;
-        const effort = request.reasoningEffort ?? this.config.reasoningEffort;
+        const effort = request.reasoningEffort;
         const hasEffort = Boolean(effort && effort !== 'default');
         const hasJsonMode = Boolean(request.jsonMode);
 
@@ -198,7 +197,7 @@ export class OpenAICompatibleLlmClient implements LlmClient {
             if (hasTemp && !compat.omitTemperature) {
                 payload.temperature = temp;
             }
-            if (hasMaxTokens && compat.tokenParamMode !== 'omit') {
+            if (hasMaxTokens && rawMaxTokens !== undefined && compat.tokenParamMode !== 'omit') {
                 const roundedTokens = Math.round(rawMaxTokens);
                 if (compat.tokenParamMode === 'max_completion_tokens') {
                     payload.max_completion_tokens = roundedTokens;
@@ -226,8 +225,7 @@ export class OpenAICompatibleLlmClient implements LlmClient {
                     timeoutMs,
                     retries: 0,
                     signal: request.signal,
-                },
-                this.transport
+                }
             );
             return await parseJsonResponseSafely<OpenAIChatCompletionResponse>(
                 response,
@@ -280,7 +278,7 @@ export class OpenAICompatibleLlmClient implements LlmClient {
                     if (
                         hasJsonMode &&
                         !compat.omitResponseFormat &&
-                        isUnsupportedFieldHttpError(err, ['response_format', 'json_object'])
+                        isUnsupportedFieldHttpError(err, ['response_format', 'json_object', 'json mode'])
                     ) {
                         compat.omitResponseFormat = true;
                         changed = true;
@@ -306,6 +304,19 @@ export class OpenAICompatibleLlmClient implements LlmClient {
                 );
             }
             const text = extractOpenAITextContent(choice.message?.content);
+            const reasoningText =
+                typeof choice.message?.reasoning_content === 'string'
+                    ? choice.message.reasoning_content.trim()
+                    : '';
+            if (!text.trim() && (choice.finish_reason === 'length' || reasoningText.length > 0)) {
+                const reasonDetail =
+                    choice.finish_reason === 'length'
+                        ? '输出达到最大 Token 上限 (finish_reason=length)'
+                        : '推理过程未产出正文内容';
+                throw new Error(
+                    `${CHANNEL_LABEL} 返回正文为空（${reasonDetail}），建议在「提示词预设」调大最大输出 Token 后重试`
+                );
+            }
             return {
                 text,
                 finishReason: choice.finish_reason,
@@ -329,7 +340,6 @@ export class OpenAICompatibleLlmClient implements LlmClient {
         return testLlmEndpointConnection({
             http: this.http,
             rawBaseUrl: this.config.baseUrl || '',
-            transport: this.transport,
             channelLabel: CHANNEL_LABEL,
             modelsUrl: `${apiBase}/models`,
             fallbackPostUrl: `${apiBase}/chat/completions`,
@@ -345,7 +355,7 @@ export class OpenAICompatibleLlmClient implements LlmClient {
             throw new Error(`请先填写 ${CHANNEL_LABEL} 服务地址 (Base URL)`);
         }
 
-        const cacheKey = buildLlmModelCacheKey(apiBase, this.transport, this.config.apiKey);
+        const cacheKey = buildLlmModelCacheKey(apiBase, this.config.apiKey);
         const url = `${apiBase}/models`;
         const timeoutMs = resolveLlmTimeoutMs(undefined, this.config.timeoutMs, 15_000);
 
@@ -367,8 +377,7 @@ export class OpenAICompatibleLlmClient implements LlmClient {
                         timeoutMs: Math.min(timeoutMs, 15_000),
                         retries: 0,
                         signal,
-                    },
-                    this.transport
+                    }
                 );
                 const raw = await parseJsonResponseSafely<
                     { data?: Array<{ id?: string }> } | Array<{ id?: string }>

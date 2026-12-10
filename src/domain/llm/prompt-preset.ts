@@ -1,20 +1,23 @@
 /**
- * AI 助手模块化提示词预设结构规范、分组解析与集合序列化工具。
+ * AI 助手模块化提示词预设结构规范、参数清洗与集合序列化工具。
  *
  * @remarks
  * 纯领域模块（无 DOM / 存储 / 网络依赖）：
- * - 解析 `[分组] 名称 [单选]` / `[多选]` 命名约定；
- * - 提供不可变的条目 `[单选]` 同组互斥切换与排序纯函数；
+ * - 解析 `[分组] 名称 [单选]` / `[多选]` 命名约定与不可变切换/重排；
+ * - 规范化 `AiPromptRequestParams`、`AiPromptPreset` 及 `AiAssistantSettings`，自然剔除遗留旧字段；
  * - 校验并解析单个及批量 AI 助手提示词预设 JSON 导入文本。
  */
 
 import type {
+    AiAssistantSettings,
     AiMessageRole,
     AiPromptEntry,
     AiPromptMarkerType,
     AiPromptPreset,
-    AiPromptSamplingOverride,
-    AiTaskId,
+    AiPromptRequestParams,
+    LlmCapability,
+    LlmChannelConfig,
+    LlmProtocol,
     LlmReasoningEffort,
 } from './types';
 
@@ -31,12 +34,19 @@ export const AI_CORE_PROMPT_MARKERS: readonly AiPromptMarkerType[] = Object.free
     'task_instruction',
 ]);
 
+/** 提示词预设默认请求参数 */
+export const DEFAULT_AI_PROMPT_PARAMS: AiPromptRequestParams = Object.freeze({
+    temperature: 0.2,
+    maxTokens: 2048,
+    reasoningEffort: 'default',
+});
+
 const AI_MESSAGE_ROLE_SET = new Set<string>(AI_MESSAGE_ROLES);
+const LLM_PROTOCOL_SET = new Set<string>(['openai_compatible', 'gemini_native']);
 const REASONING_EFFORT_SET = new Set<string>(['default', 'none', 'low', 'medium', 'high', 'max']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export interface AiPresetNormalizeOptions {
-    readonly allowedTaskIds?: ReadonlySet<string>;
     readonly allowedMarkers?: ReadonlySet<string>;
 }
 
@@ -142,47 +152,39 @@ export function generatePromptEntryId(prefix = 'entry'): string {
     return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
-/** 生成不冲突的提示词预设唯一 ID */
-export function generatePromptPresetId(taskId: AiTaskId): string {
+/** 生成不冲突的通用提示词预设唯一 ID */
+export function generatePromptPresetId(prefix = 'ai_preset'): string {
     const rand = Math.random().toString(36).slice(2, 7);
-    return `${taskId}_custom_${Date.now().toString(36)}_${rand}`;
+    return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
-/** 规范化采样参数覆盖配置 */
-export function sanitizeSamplingOverride(
-    raw: unknown
-): AiPromptSamplingOverride | undefined {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        return undefined;
-    }
-    const obj = raw as Record<string, unknown>;
-    const next: {
-        temperature?: number;
-        maxTokens?: number;
-        reasoningEffort?: LlmReasoningEffort;
-    } = {};
+/** 规范化并补全提示词预设持有的请求参数 */
+export function sanitizePromptRequestParams(raw: unknown): AiPromptRequestParams {
+    const obj =
+        raw && typeof raw === 'object' && !Array.isArray(raw)
+            ? (raw as Record<string, unknown>)
+            : {};
 
-    if (typeof obj.temperature === 'number' && Number.isFinite(obj.temperature)) {
-        next.temperature = Math.min(2, Math.max(0, Number(obj.temperature.toFixed(2))));
-    }
-    if (typeof obj.maxTokens === 'number' && Number.isFinite(obj.maxTokens)) {
-        next.maxTokens = Math.min(65536, Math.max(128, Math.round(obj.maxTokens)));
-    }
-    if (typeof obj.reasoningEffort === 'string' && REASONING_EFFORT_SET.has(obj.reasoningEffort)) {
-        next.reasoningEffort = obj.reasoningEffort as LlmReasoningEffort;
-    }
+    const temperature =
+        typeof obj.temperature === 'number' && Number.isFinite(obj.temperature)
+            ? Math.min(2, Math.max(0, Number(obj.temperature.toFixed(2))))
+            : DEFAULT_AI_PROMPT_PARAMS.temperature;
 
-    return Object.keys(next).length > 0 ? next : undefined;
-}
+    const maxTokens =
+        typeof obj.maxTokens === 'number' && Number.isFinite(obj.maxTokens)
+            ? Math.min(65536, Math.max(128, Math.round(obj.maxTokens)))
+            : DEFAULT_AI_PROMPT_PARAMS.maxTokens;
 
-export function isValidAiTaskId(
-    value: unknown,
-    allowedTaskIds?: ReadonlySet<string>
-): value is AiTaskId {
-    if (typeof value !== 'string') return false;
-    const trimmed = value.trim();
-    if (!trimmed || FORBIDDEN_KEYS.has(trimmed)) return false;
-    return allowedTaskIds ? allowedTaskIds.has(trimmed) : true;
+    const reasoningEffort: LlmReasoningEffort =
+        typeof obj.reasoningEffort === 'string' && REASONING_EFFORT_SET.has(obj.reasoningEffort)
+            ? (obj.reasoningEffort as LlmReasoningEffort)
+            : DEFAULT_AI_PROMPT_PARAMS.reasoningEffort;
+
+    return {
+        temperature,
+        maxTokens,
+        reasoningEffort,
+    };
 }
 
 export function isValidAiMessageRole(value: unknown): value is AiMessageRole {
@@ -228,34 +230,28 @@ export function normalizePromptEntry(
         : { id, name, role, enabled, content };
 }
 
-/** 规范化并清洗完整 AI 助手提示词预设对象 */
+/** 规范化并清洗完整 AI 助手提示词预设对象（自然过滤遗留的 taskId / builtin 等废弃字段） */
 export function normalizeAiPromptPreset(
     raw: unknown,
-    fallbackTaskId?: AiTaskId,
     options?: AiPresetNormalizeOptions
 ): AiPromptPreset | null {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return null;
     }
     const obj = raw as Record<string, unknown>;
-    const taskId = isValidAiTaskId(obj.taskId, options?.allowedTaskIds)
-        ? obj.taskId.trim()
-        : fallbackTaskId;
-    if (!taskId) {
+    if (!Array.isArray(obj.entries)) {
         return null;
     }
 
     const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
-    const id =
-        rawId && !FORBIDDEN_KEYS.has(rawId) ? rawId : generatePromptPresetId(taskId);
+    const id = rawId && !FORBIDDEN_KEYS.has(rawId) ? rawId : generatePromptPresetId();
     const name =
         typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '未命名预设';
-    const rawEntries = Array.isArray(obj.entries) ? obj.entries : [];
     const seenEntryIds = new Set<string>();
     const entries: AiPromptEntry[] = [];
 
-    for (let i = 0; i < rawEntries.length; i += 1) {
-        const normalized = normalizePromptEntry(rawEntries[i], i, options);
+    for (let i = 0; i < obj.entries.length; i += 1) {
+        const normalized = normalizePromptEntry(obj.entries[i], i, options);
         if (!normalized) continue;
         let finalId = normalized.id;
         if (seenEntryIds.has(finalId)) {
@@ -265,21 +261,125 @@ export function normalizeAiPromptPreset(
         entries.push(finalId === normalized.id ? normalized : { ...normalized, id: finalId });
     }
 
-    const sampling = sanitizeSamplingOverride(obj.sampling);
+    const params = sanitizePromptRequestParams(obj.params);
     const description =
         typeof obj.description === 'string' && obj.description.trim()
             ? obj.description.trim()
             : undefined;
-    const builtin = obj.builtin === true ? true : undefined;
 
     return {
         id,
         name,
-        taskId,
-        ...(builtin ? { builtin: true } : {}),
         ...(description ? { description } : {}),
-        ...(sampling ? { sampling } : {}),
+        params,
         entries,
+    };
+}
+
+/** 按现行 Schema 规范化单能力模型连接配置，自然剔除代理及采样等遗留字段 */
+export function normalizeLlmChannelConfig(
+    raw: unknown,
+    fallback: LlmChannelConfig
+): LlmChannelConfig {
+    const obj =
+        raw && typeof raw === 'object' && !Array.isArray(raw)
+            ? (raw as Record<string, unknown>)
+            : {};
+
+    const protocol: LlmProtocol =
+        typeof obj.protocol === 'string' && LLM_PROTOCOL_SET.has(obj.protocol)
+            ? (obj.protocol as LlmProtocol)
+            : fallback.protocol;
+
+    const cachedModels = Array.isArray(obj.cachedModels)
+        ? obj.cachedModels
+              .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+              .map((item) => item.trim())
+        : [...fallback.cachedModels];
+
+    const timeoutMs =
+        typeof obj.timeoutMs === 'number' && Number.isFinite(obj.timeoutMs) && obj.timeoutMs > 0
+            ? Math.min(600_000, Math.max(1000, Math.round(obj.timeoutMs)))
+            : fallback.timeoutMs;
+
+    return {
+        enabled: typeof obj.enabled === 'boolean' ? obj.enabled : fallback.enabled,
+        protocol,
+        baseUrl: typeof obj.baseUrl === 'string' ? obj.baseUrl : fallback.baseUrl,
+        apiKey: typeof obj.apiKey === 'string' ? obj.apiKey : fallback.apiKey,
+        model: typeof obj.model === 'string' ? obj.model : fallback.model,
+        cachedModels,
+        timeoutMs,
+    };
+}
+
+/** 严格按现行 Schema 规范化 `settings.aiAssistant`，剔除所有历史废弃字段与悬空绑定 */
+export function normalizeAiAssistantSettings(
+    raw: unknown,
+    defaults: AiAssistantSettings
+): AiAssistantSettings {
+    const obj =
+        raw && typeof raw === 'object' && !Array.isArray(raw)
+            ? (raw as Record<string, unknown>)
+            : {};
+    const rawChannels =
+        obj.channels && typeof obj.channels === 'object' && !Array.isArray(obj.channels)
+            ? (obj.channels as Record<string, unknown>)
+            : {};
+
+    const channels: Record<LlmCapability, LlmChannelConfig> = {
+        text: normalizeLlmChannelConfig(rawChannels.text, defaults.channels.text),
+        vision: normalizeLlmChannelConfig(rawChannels.vision, defaults.channels.vision),
+    };
+
+    const promptPresets: Record<string, AiPromptPreset> = {};
+    if (obj.promptPresets && typeof obj.promptPresets === 'object' && !Array.isArray(obj.promptPresets)) {
+        for (const [key, item] of Object.entries(obj.promptPresets)) {
+            if (FORBIDDEN_KEYS.has(key) || !item || typeof item !== 'object') continue;
+            const normalized = normalizeAiPromptPreset({
+                ...(item as Record<string, unknown>),
+                id: (item as Record<string, unknown>).id ?? key,
+            });
+            if (normalized) {
+                promptPresets[normalized.id] = normalized;
+            }
+        }
+    }
+
+    const activePromptPresetIds: Record<string, string> = {};
+    if (
+        obj.activePromptPresetIds &&
+        typeof obj.activePromptPresetIds === 'object' &&
+        !Array.isArray(obj.activePromptPresetIds)
+    ) {
+        for (const [taskId, presetId] of Object.entries(obj.activePromptPresetIds)) {
+            if (FORBIDDEN_KEYS.has(taskId) || typeof presetId !== 'string') continue;
+            const cleanTaskId = taskId.trim();
+            const cleanPresetId = presetId.trim();
+            if (cleanTaskId && cleanPresetId && promptPresets[cleanPresetId]) {
+                activePromptPresetIds[cleanTaskId] = cleanPresetId;
+            }
+        }
+    }
+
+    const seededTaskIds: string[] = [];
+    if (Array.isArray(obj.seededTaskIds)) {
+        const seen = new Set<string>();
+        for (const item of obj.seededTaskIds) {
+            if (typeof item !== 'string') continue;
+            const clean = item.trim();
+            if (clean && !FORBIDDEN_KEYS.has(clean) && !seen.has(clean)) {
+                seen.add(clean);
+                seededTaskIds.push(clean);
+            }
+        }
+    }
+
+    return {
+        channels,
+        activePromptPresetIds,
+        promptPresets,
+        seededTaskIds,
     };
 }
 
@@ -298,6 +398,7 @@ export function serializeAiPromptPresets(presets: readonly AiPromptPreset[]): st
         exportedAt: new Date().toISOString(),
         presets: presets.map((p) => ({
             ...p,
+            params: { ...p.params },
             entries: p.entries.map((e) => ({ ...e })),
         })),
     };
@@ -307,7 +408,6 @@ export function serializeAiPromptPresets(presets: readonly AiPromptPreset[]): st
 /** 解析单个预设对象或合集 JSON 导入文本 */
 export function parseAiPromptPresetJson(
     rawText: string,
-    fallbackTaskId?: AiTaskId,
     options?: AiPresetNormalizeOptions
 ): AiPromptPreset[] {
     let parsed: unknown;
@@ -331,7 +431,7 @@ export function parseAiPromptPresetJson(
 
     const results: AiPromptPreset[] = [];
     for (const item of candidates) {
-        const preset = normalizeAiPromptPreset(item, fallbackTaskId, options);
+        const preset = normalizeAiPromptPreset(item, options);
         if (preset) {
             results.push(preset);
         }

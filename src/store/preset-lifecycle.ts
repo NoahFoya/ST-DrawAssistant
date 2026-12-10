@@ -7,6 +7,7 @@
  */
 
 import { sanitizeImportedObject } from '../domain/preset/preset-validation';
+import { normalizeAiAssistantSettings } from '../domain';
 import { getHostContext } from '../host';
 import { eventBus } from '../util/event-bus';
 import { logger } from '../util/logger';
@@ -67,7 +68,13 @@ export class PresetLifecycle {
                 const cleanHostRecord = sanitizeImportedObject(rawSettings);
                 const knownHostPatch = pickKnownSettingsKeys(cleanHostRecord, baseDefaults);
                 const mergedRaw = deepMerge(this.repo.getRaw(), knownHostPatch);
-                this.repo.replaceRaw(mergedRaw);
+                this.repo.replaceRaw({
+                    ...mergedRaw,
+                    aiAssistant: normalizeAiAssistantSettings(
+                        mergedRaw.aiAssistant,
+                        baseDefaults.aiAssistant
+                    ),
+                });
             }
 
             this.repo.restoreLocalSecrets();

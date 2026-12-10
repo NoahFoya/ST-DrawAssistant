@@ -188,13 +188,11 @@ function buildGeminiRequestParts(messages: readonly LlmMessage[]): {
 export class GeminiNativeLlmClient implements LlmClient {
     public readonly protocol = 'gemini_native' as const;
     private readonly config: LlmChannelConfig;
-    private readonly transport: LlmClientContext['transport'];
     private readonly http: Pick<HttpClient, 'fetch' | 'ping'>;
     private readonly modelCache = new CloudModelListCache();
 
     public constructor(context: LlmClientContext) {
         this.config = context.config;
-        this.transport = context.transport;
         this.http = context.httpClient ?? defaultHttpClient;
     }
 
@@ -226,23 +224,23 @@ export class GeminiNativeLlmClient implements LlmClient {
         const { systemTexts, contents } = buildGeminiRequestParts(request.messages);
 
         if (contents.length === 0) {
-            contents.push({ role: 'user', parts: [{ text: systemTexts.join('\n\n') || ' ' }] });
+            contents.push({
+                role: 'user',
+                parts: [{ text: systemTexts.length > 0 ? '请严格按照系统指令完成任务。' : ' ' }],
+            });
         }
 
-        let thinkingConfig = resolveInitialGeminiThinkingConfig(
-            rawModel,
-            request.reasoningEffort ?? this.config.reasoningEffort
-        );
+        let thinkingConfig = resolveInitialGeminiThinkingConfig(rawModel, request.reasoningEffort);
 
         const buildPayload = (
             activeThinking: GeminiThinkingConfig | undefined
         ): Record<string, unknown> => {
             const generationConfig: Record<string, unknown> = {};
-            const temp = request.temperature ?? this.config.temperature;
+            const temp = request.temperature;
             if (typeof temp === 'number' && Number.isFinite(temp)) {
                 generationConfig.temperature = temp;
             }
-            const maxTokens = request.maxTokens ?? this.config.maxTokens;
+            const maxTokens = request.maxTokens;
             if (typeof maxTokens === 'number' && Number.isFinite(maxTokens) && maxTokens > 0) {
                 generationConfig.maxOutputTokens = Math.round(maxTokens);
             }
@@ -278,8 +276,7 @@ export class GeminiNativeLlmClient implements LlmClient {
                     timeoutMs,
                     retries: 0,
                     signal: request.signal,
-                },
-                this.transport
+                }
             );
             return await parseJsonResponseSafely<GeminiGenerateContentResponse>(
                 response,
@@ -375,7 +372,6 @@ export class GeminiNativeLlmClient implements LlmClient {
         return testLlmEndpointConnection({
             http: this.http,
             rawBaseUrl: this.config.baseUrl || '',
-            transport: this.transport,
             channelLabel: CHANNEL_LABEL,
             modelsUrl: `${apiBase}/models`,
             fallbackPostUrl: `${apiBase}/models/${encodeURIComponent(probeModel)}:generateContent`,
@@ -391,7 +387,7 @@ export class GeminiNativeLlmClient implements LlmClient {
             throw new Error(`请先填写 ${CHANNEL_LABEL} 服务地址 (Base URL)`);
         }
 
-        const cacheKey = buildLlmModelCacheKey(apiBase, this.transport, this.config.apiKey);
+        const cacheKey = buildLlmModelCacheKey(apiBase, this.config.apiKey);
         const url = `${apiBase}/models`;
         const timeoutMs = resolveLlmTimeoutMs(undefined, this.config.timeoutMs, 15_000);
 
@@ -432,8 +428,7 @@ export class GeminiNativeLlmClient implements LlmClient {
                             timeoutMs: pageTimeoutMs,
                             retries: 0,
                             signal,
-                        },
-                        this.transport
+                        }
                     );
                     const data = await parseJsonResponseSafely<GeminiModelListResponse>(
                         response,

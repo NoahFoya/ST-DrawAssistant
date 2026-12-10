@@ -80,7 +80,6 @@ export const MATERIAL_AI_TASK_DEFINITIONS: readonly AiTaskDefinition[] = [
         shortLabel: '楼层追踪',
         description: '分析近期剧情楼层变化，以标签级增量操作动态同步角色与服装档案。',
         defaultPreset: BUILTIN_DNA_TRACK_RECENT_FLOORS_PRESET,
-        chatHistoryMarker: 'recent_floors',
         supportedMarkers: [
             { type: 'schema_spec', label: '数据结构规范 (@schema_spec)' },
             { type: 'card_info', label: '当前角色卡基础信息 (@card_info)' },
@@ -120,13 +119,22 @@ export const MATERIAL_AI_TASK_DEFINITIONS: readonly AiTaskDefinition[] = [
 
 /** 确保目标 AI 助手 API 实例已注册全部素材业务任务（幂等，支持测试隔离实例） */
 export function ensureMaterialTasksOnApi(
-    api: Pick<AiAssistantPluginApi, 'getTask' | 'registerTask'> = aiAssistantApi
+    api: Pick<AiAssistantPluginApi, 'getTask' | 'registerTask'> &
+        Partial<Pick<AiAssistantPluginApi, 'registerTasks' | 'seedRegisteredTaskDefaults'>> = aiAssistantApi
 ): void {
-    for (const def of MATERIAL_AI_TASK_DEFINITIONS) {
-        if (!api.getTask(def.taskId)) {
-            api.registerTask(def);
-        }
+    const missing = MATERIAL_AI_TASK_DEFINITIONS.filter((def) => !api.getTask(def.taskId));
+    if (missing.length === 0) {
+        api.seedRegisteredTaskDefaults?.();
+        return;
     }
+    if (typeof api.registerTasks === 'function') {
+        api.registerTasks(missing);
+        return;
+    }
+    for (const def of missing) {
+        api.registerTask(def);
+    }
+    api.seedRegisteredTaskDefaults?.();
 }
 
 let materialTasksRegistered = false;
@@ -134,8 +142,12 @@ let materialTasksRegistered = false;
 /** 幂等向全局 AI 助手注册素材业务的三项内置任务 */
 export function ensureMaterialAiTasksRegistered(force = false): void {
     if (force) {
-        for (const def of MATERIAL_AI_TASK_DEFINITIONS) {
-            aiAssistantApi.registerTask(def);
+        if (typeof aiAssistantApi.registerTasks === 'function') {
+            aiAssistantApi.registerTasks(MATERIAL_AI_TASK_DEFINITIONS);
+        } else {
+            for (const def of MATERIAL_AI_TASK_DEFINITIONS) {
+                aiAssistantApi.registerTask(def);
+            }
         }
         materialTasksRegistered = true;
         return;

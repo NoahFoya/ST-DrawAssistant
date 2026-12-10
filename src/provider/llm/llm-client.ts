@@ -1,12 +1,11 @@
 /**
- * AI 助手大模型协议客户端统一接口与共用传输/报错辅助。
+ * AI 助手大模型协议客户端统一接口与共用直连传输/报错辅助。
  *
  * @remarks
- * 严格保持 `provider` 层边界：仅通过构造函数或入参接收 `LlmChannelConfig`、
- * 已解析的 `TransportMode` 与可选 `HttpClient`，不直接读取 `store`。
+ * 严格保持 `provider` 层边界：仅通过构造函数或入参接收 `LlmChannelConfig` 与可选 `HttpClient`，
+ * 统一固定走浏览器直连 (`direct`) 而不依赖宿主代理，亦不直接读取 `store`。
  */
 
-import type { TransportMode } from '@types';
 import type {
     LlmChannelConfig,
     LlmChatRequest,
@@ -34,11 +33,10 @@ import { DEFAULT_REACHABLE_ERROR_STATUSES } from '../base-provider';
 /** 实例化 LLM 客户端所需显式上下文参数 */
 export interface LlmClientContext {
     readonly config: LlmChannelConfig;
-    readonly transport: TransportMode;
     readonly httpClient?: Pick<HttpClient, 'fetch' | 'ping'>;
 }
 
-/** 大模型通道统一接口 */
+/** 大模型能力统一接口 */
 export interface LlmClient {
     readonly protocol: LlmProtocol;
     chat(request: LlmChatRequest): Promise<LlmChatResponse>;
@@ -47,13 +45,9 @@ export interface LlmClient {
     clearModelCache(): void;
 }
 
-/** 构造统一模型缓存键（按归一化地址 + 传输模式 + 密钥指纹隔离） */
-export function buildLlmModelCacheKey(
-    apiBase: string,
-    transport: TransportMode,
-    apiKey?: string
-): string {
-    return `${apiBase}::${transport}::${hashKeyFingerprint(apiKey)}`;
+/** 构造统一模型缓存键（按归一化地址 + 密钥指纹隔离） */
+export function buildLlmModelCacheKey(apiBase: string, apiKey?: string): string {
+    return `${apiBase}::${hashKeyFingerprint(apiKey)}`;
 }
 
 /** 校验并解析有效超时毫秒数 */
@@ -79,15 +73,14 @@ function isUserAbortedError(err: unknown, externalSignal?: AbortSignal): boolean
     return err instanceof DOMException && err.name === 'AbortError';
 }
 
-/** 通过传入或默认 HttpClient 执行支持 direct / relay 通道的网络请求 */
+/** 通过传入或默认 HttpClient 执行浏览器直连 (`direct`) 网络请求 */
 export async function executeLlmHttpRequest(
     client: Pick<HttpClient, 'fetch'> | undefined,
     url: string,
-    init: HttpRequestOptions,
-    transport: TransportMode
+    init: HttpRequestOptions
 ): Promise<Response> {
     const activeClient = client ?? defaultHttpClient;
-    return activeClient.fetch(url, { ...init, transport });
+    return activeClient.fetch(url, { ...init, transport: 'direct' });
 }
 
 /** 将 HttpClient.ping 结果统一转换为模型通道连通性结果 */
@@ -128,11 +121,10 @@ export function formatLlmPingResult(
 
 const LLM_MODELS_FALLBACK_STATUSES = new Set([404, 405, 501]);
 
-/** 大模型通道统一连通性检查选项 */
+/** 大模型连通性检查选项 */
 export interface LlmEndpointProbeOptions {
     readonly http: Pick<HttpClient, 'ping'>;
     readonly rawBaseUrl: string;
-    readonly transport: TransportMode;
     readonly channelLabel: string;
     readonly modelsUrl: string;
     readonly fallbackPostUrl: string;
@@ -166,7 +158,7 @@ export async function testLlmEndpointConnection(
 
     const startedAt = Date.now();
     const modelsPing = await options.http.ping(options.modelsUrl, {
-        transport: options.transport,
+        transport: 'direct',
         timeoutMs: 8000,
         headers: options.headers,
         signal: options.signal,
@@ -198,7 +190,7 @@ export async function testLlmEndpointConnection(
                 'Content-Type': 'application/json',
             },
             body: '{}',
-            transport: options.transport,
+            transport: 'direct',
             timeoutMs: remainingMs,
             signal: options.signal,
         });

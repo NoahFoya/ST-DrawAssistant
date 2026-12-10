@@ -3,14 +3,15 @@
  *
  * @remarks
  * 严格遵循全局 `CardView`、`FormFieldView`、`.da-section-banner` 与 `.da-card--padded` 节奏：
- * - 非 `--padded` 配置卡片内部通过 `.da-section-banner` 与 `.da-form-row` 实现通栏分隔与 16px 对齐；
- * - 错误横幅、条目容器与采样覆盖控制统一对齐卡片 16px 左右边界（窄屏 12px）；
+ * - 统一管理「模型设置」「提示词预设」「启用设置」三大子面板布局；
+ * - 错误横幅、条目容器、参数区与绑定列表统一对齐卡片 16px 左右边界（窄屏 12px）；
  * - 全部色彩与层级使用 `--da-*` 令牌以同时兼容暗色与亮色阅读主题。
  */
 
 .da-ai-view-container,
 .da-ai-models-panel,
-.da-ai-prompts-panel {
+.da-ai-prompts-panel,
+.da-ai-bindings-panel {
     display: flex;
     flex-direction: column;
     gap: var(--da-space-card-gap, 14px);
@@ -20,11 +21,12 @@
 
 .da-ai-view-container > .da-card + .da-card,
 .da-ai-models-panel > .da-card + .da-card,
-.da-ai-prompts-panel > .da-card + .da-card {
+.da-ai-prompts-panel > .da-card + .da-card,
+.da-ai-bindings-panel > .da-card + .da-card {
     margin-top: 0;
 }
 
-/* ─── 1. 模型与接口 (ModelsPanel) ───────────────────────── */
+/* ─── 1. 模型设置 (ModelsPanel) ─────────────────────────── */
 
 .da-ai-channel-actions {
     display: inline-flex;
@@ -58,47 +60,21 @@
 
 /* ─── 2. 提示词预设工作台 (PromptsPanel) ────────────────── */
 
-.da-ai-task-desc-row {
-    padding: 10px 16px 12px;
-    border-top: 1px solid var(--da-separator);
-    color: var(--da-text-secondary);
+.da-ai-empty-presets-desc {
+    margin: 0 0 12px;
     font-size: var(--da-font-size-xs, 12px);
-    line-height: 1.5;
-    background: var(--da-bg-surface-subtle, rgba(255, 255, 255, 0.02));
+    line-height: 1.6;
+    color: var(--da-text-secondary);
 }
 
-.da-ai-prompts-utility-bar {
+.da-ai-empty-presets-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
 }
 
-.da-ai-import-warnings {
-    padding: 10px 14px;
-    border-radius: var(--da-radius-md, 8px);
-    border: 1px solid rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.35);
-    background: var(--da-color-warn-subtle, rgba(245, 158, 11, 0.12));
-    font-size: var(--da-font-size-xs, 12px);
-    color: var(--da-text-primary);
-}
-
-.da-ai-import-warnings-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 6px;
-}
-
-.da-ai-import-warnings-list {
-    margin: 0;
-    padding-left: 18px;
-    line-height: 1.5;
-    color: var(--da-text-secondary);
-}
-
-.da-ai-sampling-banner {
+.da-ai-params-banner {
     border-left: none;
     border-right: none;
     border-top: none;
@@ -107,32 +83,18 @@
     transition: background-color 0.15s ease;
 }
 
-.da-ai-sampling-banner:hover {
+.da-ai-params-banner:hover {
     background: var(--da-bg-hover);
 }
 
-.da-ai-sampling-banner-meta {
+.da-ai-params-banner-meta {
     margin-left: auto;
     display: inline-flex;
     align-items: center;
 }
 
-.da-ai-sampling-rows {
+.da-ai-params-rows {
     border-bottom: 1px solid var(--da-separator);
-}
-
-.da-ai-sampling-override-control {
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-    width: 100%;
-    min-width: 0;
-}
-
-.da-ai-sampling-override-control .da-number-input {
-    width: 120px;
-    min-width: 108px;
 }
 
 .da-ai-entries-toolbar {
@@ -306,6 +268,7 @@
 .da-ai-inline-label {
     font-size: var(--da-font-size-xs, 12px);
     color: var(--da-text-secondary);
+    flex-shrink: 0;
 }
 
 .da-ai-entry-snippets {
@@ -336,6 +299,20 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
+}
+
+.da-ai-preview-scenario-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-bottom: 10px;
+}
+
+.da-ai-preview-scenario-select {
+    flex: 1 1 240px;
+    min-width: 0;
+    max-width: 420px;
 }
 
 .da-ai-preview-list {
@@ -388,17 +365,107 @@
     overflow-y: auto;
 }
 
+/* ─── 4. 任务启用与绑定 (BindingsPanel) ─────────────────── */
+
+.da-ai-bindings-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.da-ai-binding-item {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--da-separator);
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+.da-ai-binding-item:last-child {
+    border-bottom: none;
+}
+
+.da-ai-binding-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.da-ai-binding-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.da-ai-binding-title {
+    font-size: var(--da-font-size-sm, 13px);
+    font-weight: 600;
+    color: var(--da-text-primary);
+}
+
+.da-ai-binding-badges {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.da-ai-binding-desc {
+    margin: 0;
+    font-size: var(--da-font-size-xs, 12px);
+    line-height: 1.5;
+    color: var(--da-text-secondary);
+}
+
+.da-ai-binding-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.da-ai-binding-selector {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.da-ai-binding-select-wrap {
+    flex: 1 1 240px;
+    min-width: 0;
+    max-width: 440px;
+}
+
+.da-ai-binding-warn {
+    font-size: var(--da-font-size-xs, 12px);
+    color: var(--da-color-warn, #f59e0b);
+    line-height: 1.45;
+}
+
 @media (max-width: 640px) {
     .da-ai-channel-error {
         margin: 8px 12px 12px;
     }
 
-    .da-ai-task-desc-row {
-        padding: 8px 12px 10px;
-    }
-
     .da-ai-entries-body {
         padding: 10px 12px 12px;
+    }
+
+    .da-ai-binding-item {
+        padding: 12px;
+    }
+
+    .da-ai-preview-scenario-select,
+    .da-ai-binding-select-wrap {
+        max-width: none;
+        width: 100%;
+        flex: 1 1 100%;
     }
 
     .da-ai-entry-ops {

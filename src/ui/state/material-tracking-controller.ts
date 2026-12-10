@@ -13,6 +13,7 @@ import { resolveMaterialAiTracking } from '../../domain';
 import { aiAssistantApi } from '../../pipeline/llm';
 import {
     TextChannelNotConfiguredError,
+    floorTrackerController,
     revertChangeLogEntry,
     revertChangeLogOp,
     runDnaTrackRecentFloorsTask,
@@ -30,6 +31,7 @@ export interface MaterialTrackingFeedback {
 
 export class MaterialTrackingController implements Disposable {
     public readonly textChannelReady = signal<boolean>(aiAssistantApi.isChannelReady('text'));
+    public readonly trackingPresetBound = signal<boolean>(this.isTrackingPresetBound());
     public readonly trackingRunning = signal<boolean>(false);
     public readonly trackingFeedback = signal<MaterialTrackingFeedback>({
         tone: 'idle',
@@ -40,13 +42,24 @@ export class MaterialTrackingController implements Disposable {
     private disposed = false;
     private abortCtrl: AbortController | null = null;
     private unlistenAiSettings: (() => void) | null = null;
+    private unlistenAiTasks: (() => void) | null = null;
     private unlistenChangeLog: (() => void) | null = null;
 
+    private isTrackingPresetBound(): boolean {
+        if (typeof aiAssistantApi.getBoundPresetForTask !== 'function') {
+            return true;
+        }
+        return Boolean(aiAssistantApi.getBoundPresetForTask('dna_track_recent_floors'));
+    }
+
     public constructor() {
-        this.unlistenAiSettings = aiAssistantApi.subscribeSettingsChanged(() => {
+        const refreshAiState = () => {
             if (this.disposed) return;
             this.textChannelReady.value = aiAssistantApi.isChannelReady('text');
-        });
+            this.trackingPresetBound.value = this.isTrackingPresetBound();
+        };
+        this.unlistenAiSettings = aiAssistantApi.subscribeSettingsChanged(refreshAiState);
+        this.unlistenAiTasks = aiAssistantApi.subscribeTasksChanged?.(refreshAiState) ?? null;
         this.unlistenChangeLog = eventBus.on('ai-change-log:updated', () => {
             if (this.disposed) return;
             this.changeLogEntries.value = aiChangeLogStore.listEntries();
@@ -56,11 +69,16 @@ export class MaterialTrackingController implements Disposable {
     public refresh(): void {
         if (this.disposed) return;
         this.textChannelReady.value = aiAssistantApi.isChannelReady('text');
+        this.trackingPresetBound.value = this.isTrackingPresetBound();
         this.changeLogEntries.value = aiChangeLogStore.listEntries();
     }
 
     public openAiModelsSettings(): void {
         aiAssistantApi.openSettings('models');
+    }
+
+    public openAiBindingsSettings(): void {
+        aiAssistantApi.openSettings('bindings');
     }
 
     public updateTracking(patch: Partial<AiTrackingSettings>): void {
@@ -86,6 +104,7 @@ export class MaterialTrackingController implements Disposable {
         if (this.trackingRunning.peek()) return;
         this.trackingRunning.value = true;
         this.trackingFeedback.value = { tone: 'idle', message: '' };
+        floorTrackerController.abortPendingAutoRun();
         const controller = new AbortController();
         this.abortCtrl = controller;
 
@@ -173,6 +192,10 @@ export class MaterialTrackingController implements Disposable {
         if (this.unlistenAiSettings) {
             this.unlistenAiSettings();
             this.unlistenAiSettings = null;
+        }
+        if (this.unlistenAiTasks) {
+            this.unlistenAiTasks();
+            this.unlistenAiTasks = null;
         }
         if (this.unlistenChangeLog) {
             this.unlistenChangeLog();

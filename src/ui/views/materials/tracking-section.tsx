@@ -94,6 +94,7 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
 
     const tracking = resolveMaterialAiTracking(materialConfigSignal.value);
     const textReady = trackingController.textChannelReady.value;
+    const presetBound = trackingController.trackingPresetBound.value;
     const running = trackingController.trackingRunning.value;
     const feedback = trackingController.trackingFeedback.value;
     const entries = [...trackingController.changeLogEntries.value].reverse();
@@ -265,7 +266,7 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
                 </div>
 
                 <div className="da-ai-tracking-exec-box">
-                    {!textReady && (
+                    {!textReady ? (
                         <div className="da-ai-vision-unconfigured" role="alert">
                             <div className="da-ai-vision-unconfigured-text">
                                 <strong>{TRACKING_UI.actionCard.notConfiguredTitle}</strong>
@@ -278,6 +279,21 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
                                 onClick={() => trackingController.openAiModelsSettings()}
                             />
                         </div>
+                    ) : (
+                        !presetBound && (
+                            <div className="da-ai-vision-unconfigured" role="alert">
+                                <div className="da-ai-vision-unconfigured-text">
+                                    <strong>{TRACKING_UI.actionCard.unboundTitle}</strong>
+                                    <p>{TRACKING_UI.actionCard.unboundDesc}</p>
+                                </div>
+                                <ButtonControl
+                                    size="sm"
+                                    variant="primary"
+                                    label={TRACKING_UI.actionCard.goBindingsBtn}
+                                    onClick={() => trackingController.openAiBindingsSettings()}
+                                />
+                            </div>
+                        )
                     )}
 
                     <div className="da-ai-tracking-actions-bar">
@@ -287,7 +303,7 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
                             icon="sparkles"
                             loading={running}
                             loadingText={TRACKING_UI.actionCard.runningBtn}
-                            disabled={!textReady}
+                            disabled={!textReady || !presetBound}
                             label={TRACKING_UI.actionCard.runNowBtn}
                             onClick={() => void trackingController.runManualTracking()}
                         />

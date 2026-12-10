@@ -1,9 +1,10 @@
 /**
- * AI 助手「模型与接口」子页签视图 (ModelsPanel)。
+ * AI 助手「模型设置」子页签视图 (ModelsPanel)。
  *
  * @remarks
- * 分别呈现「纯文本推理通道 (Text)」与「多模态视觉通道 (Vision)」两张独立配置卡片，
- * 支持接口协议切换、API Key 隔离输入、连接测试、模型拉取与采样/推理参数配置。
+ * 分别呈现「纯文本推理模型」与「多模态推理模型」两张独立连接卡片：
+ * 仅管理开关、接口协议、服务地址、API Key、模型选择与超时参数（固定浏览器直连）；
+ * 采样与推理参数已移交「提示词预设」按预设动态传参。
  */
 
 import type { VNode } from 'preact';
@@ -11,8 +12,6 @@ import type {
     LlmCapability,
     LlmChannelConfig,
     LlmProtocol,
-    LlmReasoningEffort,
-    LlmTransportSetting,
 } from '../../../domain';
 import { uiCatalog } from '../../../config/ui-catalog';
 import {
@@ -60,6 +59,11 @@ function buildBadgeInfo(
     if (!channel.enabled) {
         return { variant: 'neutral', text: PANEL_UI.badges.disabled, dot: false };
     }
+    const hasBaseUrl = Boolean((channel.baseUrl || '').trim());
+    const hasModel = Boolean((channel.model || '').trim());
+    if (!hasBaseUrl || !hasModel) {
+        return { variant: 'warning', text: PANEL_UI.badges.incomplete, dot: true };
+    }
     return { variant: 'info', text: PANEL_UI.badges.ready, dot: true };
 }
 
@@ -96,19 +100,6 @@ function ChannelConfigCard(props: {
     const protocolOptions = [
         { value: 'openai_compatible', label: FIELDS_UI.protocol.options.openai_compatible },
         { value: 'gemini_native', label: FIELDS_UI.protocol.options.gemini_native },
-    ];
-    const transportOptions = [
-        { value: 'follow_global', label: FIELDS_UI.transport.options.follow_global },
-        { value: 'direct', label: FIELDS_UI.transport.options.direct },
-        { value: 'relay', label: FIELDS_UI.transport.options.relay },
-    ];
-    const effortOptions = [
-        { value: 'default', label: FIELDS_UI.reasoningEffort.options.default },
-        { value: 'none', label: FIELDS_UI.reasoningEffort.options.none },
-        { value: 'low', label: FIELDS_UI.reasoningEffort.options.low },
-        { value: 'medium', label: FIELDS_UI.reasoningEffort.options.medium },
-        { value: 'high', label: FIELDS_UI.reasoningEffort.options.high },
-        { value: 'max', label: FIELDS_UI.reasoningEffort.options.max },
     ];
 
     return (
@@ -158,7 +149,7 @@ function ChannelConfigCard(props: {
             }
         >
             <div className="da-section-banner">
-                <span className="da-section-banner__title">连接配置</span>
+                <span className="da-section-banner__title">连接配置（浏览器直连）</span>
             </div>
 
             <FormFieldView
@@ -215,20 +206,8 @@ function ChannelConfigCard(props: {
                 />
             </FormFieldView>
 
-            <FormFieldView
-                label={FIELDS_UI.transport.label}
-                tooltip={FIELDS_UI.transport.tooltip}
-                width="w-240"
-            >
-                <SelectControl
-                    value={channel.transport}
-                    options={transportOptions}
-                    onChange={(val) => onUpdate({ transport: val as LlmTransportSetting })}
-                />
-            </FormFieldView>
-
             <div className="da-section-banner">
-                <span className="da-section-banner__title">模型选择</span>
+                <span className="da-section-banner__title">模型选择与超时</span>
             </div>
 
             {cachedOptions.length > 0 && (
@@ -262,10 +241,6 @@ function ChannelConfigCard(props: {
                 />
             </FormFieldView>
 
-            <div className="da-section-banner">
-                <span className="da-section-banner__title">采样与推理参数</span>
-            </div>
-
             <FormFieldView
                 label={FIELDS_UI.timeoutSec.label}
                 tooltip={FIELDS_UI.timeoutSec.tooltip}
@@ -279,48 +254,6 @@ function ChannelConfigCard(props: {
                     precision={0}
                     unit={FIELDS_UI.timeoutSec.unit}
                     onChange={(sec) => onUpdate({ timeoutMs: Math.round(sec) * 1000 })}
-                />
-            </FormFieldView>
-
-            <FormFieldView
-                label={FIELDS_UI.temperature.label}
-                tooltip={FIELDS_UI.temperature.tooltip}
-                width="w-120"
-            >
-                <NumberInputControl
-                    value={channel.temperature}
-                    min={0}
-                    max={2}
-                    step={0.1}
-                    precision={1}
-                    onChange={(val) => onUpdate({ temperature: val })}
-                />
-            </FormFieldView>
-
-            <FormFieldView
-                label={FIELDS_UI.maxTokens.label}
-                tooltip={FIELDS_UI.maxTokens.tooltip}
-                width="w-120"
-            >
-                <NumberInputControl
-                    value={channel.maxTokens}
-                    min={256}
-                    max={32768}
-                    step={256}
-                    precision={0}
-                    onChange={(val) => onUpdate({ maxTokens: Math.round(val) })}
-                />
-            </FormFieldView>
-
-            <FormFieldView
-                label={FIELDS_UI.reasoningEffort.label}
-                tooltip={FIELDS_UI.reasoningEffort.tooltip}
-                width="w-240"
-            >
-                <SelectControl
-                    value={channel.reasoningEffort}
-                    options={effortOptions}
-                    onChange={(val) => onUpdate({ reasoningEffort: val as LlmReasoningEffort })}
                 />
             </FormFieldView>
 
@@ -371,7 +304,8 @@ export function ModelsPanel(props: { readonly state: AiAssistantState }): VNode 
                             void showConnectionDiagnosticsModal({
                                 url: feedback.targetUrl || channel.baseUrl || '',
                                 message: feedback.message || '连接异常',
-                                transport: feedback.transport,
+                                transport: 'direct',
+                                directOnly: true,
                                 serviceLabel: feedback.serviceLabel || channelCopy.title,
                                 onRetry: () => void state.testChannelConnection(capability),
                             });

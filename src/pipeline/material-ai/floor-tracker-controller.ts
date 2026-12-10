@@ -22,7 +22,7 @@ import {
 import { eventBus } from '../../util/event-bus';
 import { logger } from '../../util/logger';
 import { floorCoordinator } from '../floor-coordinator';
-import type { AiAssistantPluginApi } from '../llm';
+import { TaskPresetNotBoundError, type AiAssistantPluginApi } from '../llm';
 import {
     TextChannelNotConfiguredError,
     revertChangeLogEntry,
@@ -31,6 +31,7 @@ import {
     type RunDnaTrackOptions,
     type RunDnaTrackResult,
 } from './dna-track-task';
+import { isManualTrackingActive, normalizeTrackingChatKey } from './dna-track-types';
 
 export interface FloorTrackerControllerDeps {
     readonly settings?: Pick<SettingsStore, 'get'>;
@@ -66,6 +67,11 @@ export class FloorTrackerController {
 
     public constructor(deps: FloorTrackerControllerDeps = {}) {
         this.deps = deps;
+    }
+
+    private isHostMasterEnabled(): boolean {
+        const store = this.deps.settings ?? settingsStore;
+        return store.get('enabled') !== false;
     }
 
     private getTrackingSettings(): AiTrackingSettings {
@@ -107,6 +113,9 @@ export class FloorTrackerController {
         readonly messageId: number;
         readonly type?: unknown;
     }): void {
+        if (!this.isHostMasterEnabled()) {
+            return;
+        }
         const tracking = this.getTrackingSettings();
         if (!tracking.enabled || tracking.mode === 'manual') {
             return;
@@ -214,14 +223,33 @@ export class FloorTrackerController {
         }, debounceMs);
     }
 
+    /** 用户手动发起追踪时暂停当前聊天的后台定时防抖与在途自动请求，避免竞态冲突 */
+    public abortPendingAutoRun(targetChatId?: string): void {
+        if (
+            targetChatId !== undefined &&
+            normalizeTrackingChatKey(this.getChatId()) !== normalizeTrackingChatKey(targetChatId)
+        ) {
+            return;
+        }
+        this.controllerGeneration += 1;
+        this.clearDebounceTimer();
+        this.abortInFlightRequest('用户已发起手动追踪，暂停后台自动调度');
+    }
+
     /** 执行已调度的追踪任务，并在完成后校验快照一致性防过期写入 */
     public async executeScheduledRun(triggerMessageId: number): Promise<void> {
+        if (!this.isHostMasterEnabled()) {
+            return;
+        }
         const tracking = this.getTrackingSettings();
         if (!tracking.enabled || tracking.mode === 'manual') {
             return;
         }
 
         const capturedChatId = this.getChatId();
+        if (isManualTrackingActive(capturedChatId)) {
+            return;
+        }
         const capturedLifecycleGen = this.getLifecycleGeneration();
         const capturedControllerGen = this.controllerGeneration;
         const initialSnapshot = this.getMessageSnapshot(triggerMessageId);
@@ -356,6 +384,10 @@ export class FloorTrackerController {
             }
             if (err instanceof TextChannelNotConfiguredError) {
                 logger.warn('[FloorTrackerController] 纯文本模型未配置，自动追踪已跳过:', err.message);
+                return;
+            }
+            if (err instanceof TaskPresetNotBoundError) {
+                logger.warn('[FloorTrackerController] 任务未绑定提示词预设，自动追踪已跳过:', err.message);
                 return;
             }
             logger.warn('[FloorTrackerController] 自动楼层追踪异常:', err);

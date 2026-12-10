@@ -1,18 +1,18 @@
 /**
- * AI 助手双能力模型通道与模块化提示词预设领域类型定义。
+ * AI 助手双能力模型配置与通用模块化提示词预设领域类型定义。
  *
  * @remarks
  * 本模块保持完全领域无关（不引用任何业务消费域类型），
- * 任务标识 (`AiTaskId`) 与占位标记 (`AiPromptMarkerType`) 均为开放可扩展字符串。
+ * 职责划分：
+ * 1. `LlmChannelConfig`：仅管理模型服务连接地址、鉴权、模型标识与网络超时（固定浏览器直连）；
+ * 2. `AiPromptPreset`：独立且与具体任务/通道解耦的提示词预设，直接持有请求参数 (`params`) 与消息条目 (`entries`)；
+ * 3. `AiAssistantSettings`：通过 `activePromptPresetIds` 将已注册外部任务 (`AiTaskId`) 绑定到统一预设池。
  */
 
 /** 支持的 AI 助手底层大模型通信协议 */
 export type LlmProtocol = 'openai_compatible' | 'gemini_native';
 
-/** 模型通道传输方式设置（follow_global 表示沿用全局连接方式） */
-export type LlmTransportSetting = 'follow_global' | 'direct' | 'relay';
-
-/** 模型能力通道标识（纯文本 / 多模态视觉） */
+/** 模型能力标识（纯文本推理模型 / 多模态推理模型） */
 export type LlmCapability = 'text' | 'vision';
 
 /** 推理强度控制档位 */
@@ -21,7 +21,7 @@ export type LlmReasoningEffort = 'default' | 'none' | 'low' | 'medium' | 'high' 
 /** AI 助手开放任务标识（由业务调用方注册具体任务 ID） */
 export type AiTaskId = string;
 
-/** 单能力模型通道配置 */
+/** 单能力模型连接配置（仅负责连接、鉴权、模型选择与超时） */
 export interface LlmChannelConfig {
     readonly enabled: boolean;
     readonly protocol: LlmProtocol;
@@ -30,11 +30,7 @@ export interface LlmChannelConfig {
     readonly apiKey: string;
     readonly model: string;
     readonly cachedModels: readonly string[];
-    readonly transport: LlmTransportSetting;
     readonly timeoutMs: number;
-    readonly temperature: number;
-    readonly maxTokens: number;
-    readonly reasoningEffort: LlmReasoningEffort;
 }
 
 /** 对话消息角色 */
@@ -55,31 +51,31 @@ export interface AiPromptEntry {
     readonly content: string;
 }
 
-/** 提示词预设可选的采样参数覆盖配置 */
-export interface AiPromptSamplingOverride {
-    readonly temperature?: number;
-    readonly maxTokens?: number;
-    readonly reasoningEffort?: LlmReasoningEffort;
+/** 提示词预设直接持有的模型请求参数 */
+export interface AiPromptRequestParams {
+    readonly temperature: number;
+    readonly maxTokens: number;
+    readonly reasoningEffort: LlmReasoningEffort;
 }
 
-/** 面向特定任务的模块化提示词预设 */
+/** 通用模块化提示词预设（脱离目标任务与模型通道区分） */
 export interface AiPromptPreset {
     readonly id: string;
     readonly name: string;
-    readonly taskId: AiTaskId;
-    readonly builtin?: boolean;
     readonly description?: string;
-    readonly sampling?: AiPromptSamplingOverride;
+    readonly params: AiPromptRequestParams;
     readonly entries: readonly AiPromptEntry[];
 }
 
-/** 插件配置中心内 `settings.aiAssistant` 根节点结构（仅持有通道配置与提示词预设，不含外部业务参数） */
+/** 插件配置中心内 `settings.aiAssistant` 根节点结构 */
 export interface AiAssistantSettings {
     readonly channels: Readonly<Record<LlmCapability, LlmChannelConfig>>;
-    /** 各任务当前选中的提示词预设 ID 映射 */
+    /** 各任务当前绑定的提示词预设 ID 映射 */
     readonly activePromptPresetIds: Readonly<Record<string, string>>;
-    /** 用户保存或自定义修改后的提示词预设集合 */
+    /** 用户保存或编辑后的统一提示词预设集合 */
     readonly promptPresets: Readonly<Record<string, AiPromptPreset>>;
+    /** 已执行过首次默认预设写入的外部任务 ID 列表（用于防止用户删空后重载自动复活） */
+    readonly seededTaskIds: readonly string[];
 }
 
 /** 多模态消息内容分片 */
@@ -125,7 +121,7 @@ export interface LlmChatResponse {
     };
 }
 
-/** 模型通道连通性测试结果 */
+/** 模型连通性测试结果 */
 export interface LlmConnectionTestResult {
     readonly ok: boolean;
     readonly latencyMs: number;

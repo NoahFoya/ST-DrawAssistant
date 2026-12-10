@@ -5,12 +5,10 @@
 import type { AiPromptPreset } from '../../../domain';
 
 export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
-    id: 'builtin_archive_from_image',
-    name: '内置默认 · 参考图识图建档',
-    taskId: 'archive_from_image',
-    builtin: true,
+    id: 'preset_archive_from_image',
+    name: '参考图识图建档',
     description: '分析单张角色或立绘参考图，提取结构化角色特征、分层身体部位与服装 Danbooru 标签。',
-    sampling: {
+    params: {
         temperature: 0.2,
         maxTokens: 2048,
         reasoningEffort: 'default',

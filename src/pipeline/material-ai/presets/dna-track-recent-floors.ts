@@ -5,12 +5,10 @@
 import type { AiPromptPreset } from '../../../domain';
 
 export const BUILTIN_DNA_TRACK_RECENT_FLOORS_PRESET: AiPromptPreset = {
-    id: 'builtin_dna_track_recent_floors',
-    name: '内置默认 · 近期楼层角色追踪',
-    taskId: 'dna_track_recent_floors',
-    builtin: true,
+    id: 'preset_dna_track_recent_floors',
+    name: '近期楼层角色追踪',
     description: '阅读近期对话楼层正文与当前会话档案状态，输出标签级增量调整与换装记录。',
-    sampling: {
+    params: {
         temperature: 0.2,
         maxTokens: 2048,
         reasoningEffort: 'default',

@@ -5,12 +5,10 @@
 import type { AiPromptPreset } from '../../../domain';
 
 export const BUILTIN_ARCHIVE_REFINE_FROM_IMAGE_PRESET: AiPromptPreset = {
-    id: 'builtin_archive_refine_from_image',
-    name: '内置默认 · 参考图对照修正',
-    taskId: 'archive_refine_from_image',
-    builtin: true,
+    id: 'preset_archive_refine_from_image',
+    name: '参考图对照修正',
     description: '结合当前编辑中的档案草稿与参考图片，修补遗漏特征、纠正错漏部位并保留未提及字段。',
-    sampling: {
+    params: {
         temperature: 0.2,
         maxTokens: 2048,
         reasoningEffort: 'default',

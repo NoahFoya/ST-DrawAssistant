@@ -162,6 +162,20 @@ export function tryConsumeContextualGuide(
         };
     }
 
+    if (resolvedTabId === 'ai-assistant') {
+        if (Boolean(seenGuides.aiAssistant)) {
+            return null;
+        }
+        settingsStore.set('ui', {
+            ...uiCfg,
+            seenGuides: {
+                ...seenGuides,
+                aiAssistant: true,
+            },
+        });
+        return { section: 'ai-assistant', provider: activeProvider };
+    }
+
     if (KNOWN_PROVIDER_IDS.has(resolvedTabId)) {
         const prov = resolvedTabId as ProviderType;
         if (Boolean(seenGuides.providers?.[prov])) {

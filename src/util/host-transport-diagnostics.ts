@@ -261,6 +261,7 @@ export function buildTransportTroubleshootingLines(options: {
     readonly transport: TransportMode;
     readonly providerType?: ProviderType;
     readonly hostRuntime?: HostRuntimeInfo;
+    readonly directOnly?: boolean;
 }): string[] {
     const runtime = options.hostRuntime ?? detectHostRuntime();
     const providerType = options.providerType;
@@ -302,6 +303,14 @@ export function buildTransportTroubleshootingLines(options: {
             runtime.supportsRelayProxy
                 ? '3. 若酒馆位于远程 HTTPS 域名而本地服务为 HTTP，请在「插件设置」切换为「酒馆代理」（需开启 enableCorsProxy: true）。'
                 : '3. 当前 TauriTavern 宿主不支持「酒馆代理」，跨主机或远程场景请使用「浏览器直连」并确保服务端正确返回 CORS 响应头或配置 HTTPS。',
+        ];
+    }
+
+    if (options.directOnly) {
+        return [
+            '1. 请核对上方服务商地址 (Base URL) 与 API Key 是否有效（注意官方与第三方中转密钥不可混用）；',
+            '2. 本功能固定从浏览器直接发起请求，不经过酒馆代理队列；',
+            '3. 若浏览器控制台出现 CORS 跨域或网络拦截错误，请确认服务商支持跨域直连或更换支持 CORS 的反代地址。',
         ];
     }
 
