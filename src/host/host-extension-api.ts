@@ -14,10 +14,10 @@ export interface HostExtensionTarget {
 }
 
 export const DEFAULT_HOST_EXTENSION_TARGETS: ReadonlyArray<HostExtensionTarget> = [
-    { extensionName: 'third-party/ST-DrawAssistant', global: false },
     { extensionName: 'ST-DrawAssistant', global: false },
-    { extensionName: 'third-party/ST-DrawAssistant', global: true },
     { extensionName: 'ST-DrawAssistant', global: true },
+    { extensionName: 'third-party/ST-DrawAssistant', global: false },
+    { extensionName: 'third-party/ST-DrawAssistant', global: true },
 ];
 
 export interface HostExtensionVersionResponse {
@@ -110,10 +110,23 @@ export async function discoverHostExtensionTargets(
                     name &&
                     (name === 'ST-DrawAssistant' || name.endsWith('/ST-DrawAssistant'))
                 ) {
-                    discovered.push({
-                        extensionName: name,
-                        global: rec.type === 'global',
-                    });
+                    const isGlobal = rec.type === 'global';
+                    // SillyTavern /api/extensions/version 与 /update 服务端会对 extensionName 执行文件名净化并剥离斜杠，
+                    // 直接传入 discover 返回的 "third-party/..." 会拼接为不存在目录 "third-partyST-DrawAssistant"。
+                    // 优先发送剥离 "third-party/" 前缀的目录名，再保留原名仅作极少数旧端兼容备选。
+                    const dirName = name.replace(/^third-party\//, '').trim();
+                    if (dirName) {
+                        discovered.push({
+                            extensionName: dirName,
+                            global: isGlobal,
+                        });
+                    }
+                    if (dirName !== name) {
+                        discovered.push({
+                            extensionName: name,
+                            global: isGlobal,
+                        });
+                    }
                 }
             }
         }
