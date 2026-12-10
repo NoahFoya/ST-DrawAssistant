@@ -8,6 +8,16 @@ function pad2(n: number): string {
     return String(n).padStart(2, '0');
 }
 
+/** 转义 HTML 文本特殊字符，防止片段拼接导致标签注入 */
+export function escapeHtml(str: string): string {
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 /** 转义 CSS 属性选择器中的字符串值，在缺乏 `CSS.escape` 时回退反斜杠与双引号转义 */
 export function escapeCssAttrValue(value: string): string {
     if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {

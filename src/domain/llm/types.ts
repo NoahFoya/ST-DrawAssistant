@@ -1,9 +1,9 @@
 /**
- * AI 助手双能力模型通道、模块化提示词预设与楼层追踪领域类型定义。
+ * AI 助手双能力模型通道与模块化提示词预设领域类型定义。
  *
  * @remarks
- * 本模块仅包含纯 TypeScript 类型与接口声明，不依赖浏览器宿主、存储或请求实现，
- * 同时为后续多配置与多协议扩展保留配置结构兼容性。
+ * 本模块保持完全领域无关（不引用任何业务消费域类型），
+ * 任务标识 (`AiTaskId`) 与占位标记 (`AiPromptMarkerType`) 均为开放可扩展字符串。
  */
 
 /** 支持的 AI 助手底层大模型通信协议 */
@@ -18,14 +18,8 @@ export type LlmCapability = 'text' | 'vision';
 /** 推理强度控制档位 */
 export type LlmReasoningEffort = 'default' | 'none' | 'low' | 'medium' | 'high' | 'max';
 
-/** AI 助手内置任务标识 */
-export type AiTaskId =
-    | 'archive_from_image'
-    | 'archive_refine_from_image'
-    | 'dna_track_recent_floors';
-
-/** 楼层特征追踪触发与执行模式 */
-export type AiTrackingMode = 'manual' | 'confirm' | 'auto';
+/** AI 助手开放任务标识（由业务调用方注册具体任务 ID） */
+export type AiTaskId = string;
 
 /** 单能力模型通道配置 */
 export interface LlmChannelConfig {
@@ -46,16 +40,8 @@ export interface LlmChannelConfig {
 /** 对话消息角色 */
 export type AiMessageRole = 'system' | 'user' | 'assistant';
 
-/** 模块化提示词预设的动态上下文占位标记类型 */
-export type AiPromptMarkerType =
-    | 'schema_spec'
-    | 'reference_image'
-    | 'existing_archive'
-    | 'session_materials'
-    | 'recent_floors'
-    | 'recent_changes'
-    | 'card_info'
-    | 'task_instruction';
+/** 模块化提示词预设的动态上下文占位标记类型（核心内置与外部任务扩展标记统一按字符串表示） */
+export type AiPromptMarkerType = string;
 
 /** 模块化提示词单条消息条目 */
 export interface AiPromptEntry {
@@ -87,26 +73,13 @@ export interface AiPromptPreset {
     readonly entries: readonly AiPromptEntry[];
 }
 
-/** 近期楼层角色特征追踪配置 */
-export interface AiTrackingSettings {
-    readonly enabled: boolean;
-    readonly mode: AiTrackingMode;
-    readonly windowFloors: number;
-    readonly everyNFloors: number;
-    readonly debounceMs: number;
-    readonly allowNewOutfits: boolean;
-    readonly onlyMatchedCharacters: boolean;
-    readonly includeCardInfo: boolean;
-}
-
-/** 插件配置中心内 `settings.aiAssistant` 根节点结构 */
+/** 插件配置中心内 `settings.aiAssistant` 根节点结构（仅持有通道配置与提示词预设，不含外部业务参数） */
 export interface AiAssistantSettings {
     readonly channels: Readonly<Record<LlmCapability, LlmChannelConfig>>;
     /** 各任务当前选中的提示词预设 ID 映射 */
     readonly activePromptPresetIds: Readonly<Record<string, string>>;
     /** 用户保存或自定义修改后的提示词预设集合 */
     readonly promptPresets: Readonly<Record<string, AiPromptPreset>>;
-    readonly tracking: AiTrackingSettings;
 }
 
 /** 多模态消息内容分片 */

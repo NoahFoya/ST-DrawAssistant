@@ -12,7 +12,7 @@ import { getHostActiveChatId } from '../../host/host-context';
 import {
     applyValidatedDnaOps,
     type PlannedDnaOpPreview,
-} from '../../pipeline/llm/tasks/dna-track-task';
+} from '../../pipeline/material-ai';
 import type { AiChangeFloorFingerprint } from '../../store';
 import { Toast } from '../feedback/toast';
 import {

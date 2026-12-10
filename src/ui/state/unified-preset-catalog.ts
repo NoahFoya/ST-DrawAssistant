@@ -16,6 +16,7 @@ import type {
     WorkflowPresetData,
 } from '@types';
 import {
+    ALL_PROVIDERS,
     MATERIAL_CONFIG_ACTIVE_FIELD_MAP,
     PRESET_CATALOG_BY_CATEGORY,
     PRESET_CATALOG_REGISTRY,
@@ -25,7 +26,6 @@ import {
     isProviderMapPresetCategory,
     type PresetCategoryMeta,
 } from '../../domain';
-import { ALL_PROVIDERS } from '../../store/preset-repository';
 import type { DrawAssistantSettings } from '../../store/settings-store';
 import type { SelectOption } from '../types';
 

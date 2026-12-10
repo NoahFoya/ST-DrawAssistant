@@ -6,8 +6,8 @@
  * 与 `.da-card` / `.da-form-row` / `.da-badge` 样式表保持一致。
  */
 
-import { render, type ComponentChild, type ComponentChildren } from 'preact';
-import type { BadgeVariant, Disposable, FormFieldControlWidth } from '../../types';
+import type { ComponentChildren } from 'preact';
+import type { BadgeVariant, FormFieldControlWidth } from '../../types';
 
 // 1. 通用卡片容器组件 (CardView)
 
@@ -185,28 +185,4 @@ export function BadgeView(props: BadgeViewProps) {
             <span className="da-badge__text">{props.text}</span>
         </span>
     );
-}
-
-// 4. 命令式容器内单控件挂载容器 (createControlSlot)
-
-export interface ControlSlotHandle extends Disposable {
-    readonly host: HTMLElement;
-    readonly update: () => void;
-}
-
-/** 在命令式原生 DOM 节点中创建并更新 Preact 局部控件挂载容器 */
-export function createControlSlot(renderNode: () => ComponentChild): ControlSlotHandle {
-    const host = document.createElement('div');
-    host.className = 'da-control-slot';
-    const update = (): void => {
-        render(renderNode(), host);
-    };
-    update();
-    return {
-        host,
-        update,
-        dispose: () => {
-            render(null, host);
-        },
-    };
 }

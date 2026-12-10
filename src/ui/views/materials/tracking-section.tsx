@@ -1,10 +1,18 @@
 /**
- * 「AI 助手 -> 楼层追踪」设置、手动执行与变更历史回退面板 (`TrackingPanel`)。
+ * 素材管理 -> 启用设置：AI 自动追踪设置与变更历史分区 (`MaterialTrackingSection`)。
+ *
+ * @remarks
+ * 此前置于 AI 助手页签，现作为素材业务功能卡片整合至「素材管理 → 启用设置」底部；
+ * 卡片排版严格遵循全局 `CardView`、`da-section-banner` 与 `.da-card--padded` 规范，
+ * 且仅通过 `MaterialTrackingController` 调用 `aiAssistantApi` 与追踪执行器。
  */
 
 import type { VNode } from 'preact';
+import { useState } from 'preact/hooks';
+import type { Signal } from '@preact/signals';
+import type { AiTrackingMode, MaterialLibraryConfig } from '@types';
+import { resolveMaterialAiTracking } from '../../../domain';
 import { uiCatalog } from '../../../config/ui-catalog';
-import type { AiTrackingMode } from '../../../domain';
 import type { AiChangeLogEntry, AiChangeOpRecord } from '../../../store';
 import { ConfirmDialog } from '../../feedback/confirm-dialog';
 import {
@@ -16,9 +24,9 @@ import {
     SelectControl,
     SwitchControl,
 } from '../../framework';
-import type { AiAssistantState } from '../../state/ai-assistant-state';
+import type { MaterialTrackingController } from '../../state/material-tracking-controller';
 
-const TRACKING_UI = uiCatalog.aiAssistant.trackingPanel;
+const TRACKING_UI = uiCatalog.promptsAndMaterials.materialsTab.activationPanel.trackingSection;
 
 function formatSnapshotValue(val: unknown): string {
     if (val === null || val === undefined || val === '') return '（空）';
@@ -75,16 +83,20 @@ function formatEntryTime(ts: number): string {
     }
 }
 
-export function TrackingPanel(props: { readonly state: AiAssistantState }): VNode {
-    const { state } = props;
-    const aiSettings = state.aiSettingsSignal.value;
-    const tracking = aiSettings.tracking;
-    const textCh = aiSettings.channels.text;
-    const textReady = Boolean(textCh.enabled && (textCh.baseUrl || '').trim() && (textCh.model || '').trim());
+export interface MaterialTrackingSectionProps {
+    readonly materialConfigSignal: Signal<MaterialLibraryConfig>;
+    readonly trackingController: MaterialTrackingController;
+}
 
-    const running = state.trackingRunning.value;
-    const feedback = state.trackingFeedback.value;
-    const entries = [...state.changeLogEntries.value].reverse();
+export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VNode {
+    const { materialConfigSignal, trackingController } = props;
+    const [historyExpanded, setHistoryExpanded] = useState(true);
+
+    const tracking = resolveMaterialAiTracking(materialConfigSignal.value);
+    const textReady = trackingController.textChannelReady.value;
+    const running = trackingController.trackingRunning.value;
+    const feedback = trackingController.trackingFeedback.value;
+    const entries = [...trackingController.changeLogEntries.value].reverse();
 
     const modeOptions = [
         { value: 'manual', label: TRACKING_UI.fields.mode.options.manual },
@@ -101,17 +113,18 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
             isDanger: true,
         });
         if (ok) {
-            state.clearChangeLogs();
+            trackingController.clearChangeLogs();
         }
     };
 
     return (
         <div className="da-ai-tracking-panel">
-            {/* 1. 基础追踪设置卡片 */}
+            {/* 1. AI 自动追踪配置与手动触发卡片 */}
             <CardView
+                className="da-ai-tracking-card"
                 title={TRACKING_UI.settingsCard.title}
                 subtitle={TRACKING_UI.settingsCard.subtitle}
-                badges={
+                titleBadges={
                     <BadgeView
                         text={tracking.enabled ? '已开启' : '未启用'}
                         variant={tracking.enabled ? 'success' : 'neutral'}
@@ -119,6 +132,10 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                     />
                 }
             >
+                <div className="da-section-banner">
+                    <span className="da-section-banner__title">触发策略与读取范围</span>
+                </div>
+
                 <FormFieldView
                     label={TRACKING_UI.fields.enabled.label}
                     tooltip={TRACKING_UI.fields.enabled.tooltip}
@@ -126,7 +143,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                 >
                     <SwitchControl
                         value={tracking.enabled}
-                        onChange={(checked) => state.updateTracking({ enabled: checked })}
+                        onChange={(checked) => trackingController.updateTracking({ enabled: checked })}
                     />
                 </FormFieldView>
 
@@ -139,7 +156,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                         value={tracking.mode}
                         options={modeOptions}
                         onChange={(val) =>
-                            state.updateTracking({ mode: val as AiTrackingMode })
+                            trackingController.updateTracking({ mode: val as AiTrackingMode })
                         }
                     />
                 </FormFieldView>
@@ -157,7 +174,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                         precision={0}
                         unit={TRACKING_UI.fields.windowFloors.unit}
                         onChange={(val) =>
-                            state.updateTracking({
+                            trackingController.updateTracking({
                                 windowFloors: Math.min(10, Math.max(1, Math.round(val))),
                             })
                         }
@@ -177,7 +194,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                         precision={0}
                         unit={TRACKING_UI.fields.everyNFloors.unit}
                         onChange={(val) =>
-                            state.updateTracking({
+                            trackingController.updateTracking({
                                 everyNFloors: Math.min(20, Math.max(1, Math.round(val))),
                             })
                         }
@@ -197,7 +214,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                         precision={0}
                         unit={TRACKING_UI.fields.debounceMs.unit}
                         onChange={(val) =>
-                            state.updateTracking({
+                            trackingController.updateTracking({
                                 debounceMs: Math.min(10000, Math.max(300, Math.round(val))),
                             })
                         }
@@ -212,7 +229,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                     <SwitchControl
                         value={tracking.onlyMatchedCharacters}
                         onChange={(checked) =>
-                            state.updateTracking({ onlyMatchedCharacters: checked })
+                            trackingController.updateTracking({ onlyMatchedCharacters: checked })
                         }
                     />
                 </FormFieldView>
@@ -224,7 +241,9 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                 >
                     <SwitchControl
                         value={tracking.allowNewOutfits}
-                        onChange={(checked) => state.updateTracking({ allowNewOutfits: checked })}
+                        onChange={(checked) =>
+                            trackingController.updateTracking({ allowNewOutfits: checked })
+                        }
                     />
                 </FormFieldView>
 
@@ -235,83 +254,102 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                 >
                     <SwitchControl
                         value={tracking.includeCardInfo}
-                        onChange={(checked) => state.updateTracking({ includeCardInfo: checked })}
+                        onChange={(checked) =>
+                            trackingController.updateTracking({ includeCardInfo: checked })
+                        }
                     />
                 </FormFieldView>
-            </CardView>
 
-            {/* 2. 手动执行与模型通道校验卡片 */}
-            <CardView
-                title={TRACKING_UI.actionCard.title}
-                subtitle={TRACKING_UI.actionCard.subtitle}
-            >
-                {!textReady && (
-                    <div className="da-ai-vision-unconfigured" role="alert">
-                        <div className="da-ai-vision-unconfigured-text">
-                            <strong>{TRACKING_UI.actionCard.notConfiguredTitle}</strong>
-                            <p>{TRACKING_UI.actionCard.notConfiguredDesc}</p>
-                        </div>
-                        <ButtonControl
-                            size="sm"
-                            variant="primary"
-                            label={TRACKING_UI.actionCard.goModelsBtn}
-                            onClick={() => {
-                                state.subTab.value = 'models';
-                            }}
-                        />
-                    </div>
-                )}
-
-                <div className="da-ai-tracking-actions-bar">
-                    <ButtonControl
-                        size="md"
-                        variant="primary"
-                        icon="sparkles"
-                        loading={running}
-                        loadingText={TRACKING_UI.actionCard.runningBtn}
-                        disabled={!textReady}
-                        label={TRACKING_UI.actionCard.runNowBtn}
-                        onClick={() => void state.runManualTracking()}
-                    />
-                    {running && (
-                        <ButtonControl
-                            size="sm"
-                            variant="danger"
-                            label={TRACKING_UI.actionCard.cancelBtn}
-                            onClick={() => state.cancelManualTracking()}
-                        />
-                    )}
+                <div className="da-section-banner">
+                    <span className="da-section-banner__title">{TRACKING_UI.actionCard.title}</span>
                 </div>
 
-                {feedback.tone !== 'idle' && feedback.message && (
-                    <div
-                        className={`da-ai-tracking-feedback is-${feedback.tone}`}
-                        role="status"
-                    >
-                        {feedback.message}
+                <div className="da-ai-tracking-exec-box">
+                    {!textReady && (
+                        <div className="da-ai-vision-unconfigured" role="alert">
+                            <div className="da-ai-vision-unconfigured-text">
+                                <strong>{TRACKING_UI.actionCard.notConfiguredTitle}</strong>
+                                <p>{TRACKING_UI.actionCard.notConfiguredDesc}</p>
+                            </div>
+                            <ButtonControl
+                                size="sm"
+                                variant="primary"
+                                label={TRACKING_UI.actionCard.goModelsBtn}
+                                onClick={() => trackingController.openAiModelsSettings()}
+                            />
+                        </div>
+                    )}
+
+                    <div className="da-ai-tracking-actions-bar">
+                        <ButtonControl
+                            size="md"
+                            variant="primary"
+                            icon="sparkles"
+                            loading={running}
+                            loadingText={TRACKING_UI.actionCard.runningBtn}
+                            disabled={!textReady}
+                            label={TRACKING_UI.actionCard.runNowBtn}
+                            onClick={() => void trackingController.runManualTracking()}
+                        />
+                        {running && (
+                            <ButtonControl
+                                size="sm"
+                                variant="danger"
+                                label={TRACKING_UI.actionCard.cancelBtn}
+                                onClick={() => trackingController.cancelManualTracking()}
+                            />
+                        )}
+                        <span className="da-ai-tracking-exec-hint">
+                            {TRACKING_UI.actionCard.subtitle}
+                        </span>
                     </div>
-                )}
+
+                    {feedback.tone !== 'idle' && feedback.message && (
+                        <div
+                            className={`da-ai-tracking-feedback is-${feedback.tone}`}
+                            role="status"
+                        >
+                            {feedback.message}
+                        </div>
+                    )}
+                </div>
             </CardView>
 
-            {/* 3. 持久化变更日志与单条回退卡片 */}
+            {/* 2. 持久化变更日志与单条回退卡片 */}
             <CardView
+                className="da-card--padded da-ai-changelog-card"
                 title={TRACKING_UI.historyCard.title}
                 subtitle={TRACKING_UI.historyCard.subtitle}
+                titleBadges={
+                    <BadgeView
+                        text={entries.length > 0 ? `${entries.length} 批记录` : '暂无记录'}
+                        variant={entries.length > 0 ? 'primary' : 'neutral'}
+                    />
+                }
                 actions={
                     entries.length > 0 ? (
-                        <ButtonControl
-                            size="sm"
-                            variant="ghost"
-                            icon="trash"
-                            label={TRACKING_UI.historyCard.clearAllBtn}
-                            onClick={() => void handleClearLogs()}
-                        />
+                        <div className="da-ai-changelog-header-actions">
+                            <ButtonControl
+                                size="sm"
+                                variant="ghost"
+                                icon={historyExpanded ? 'chevronUp' : 'chevronDown'}
+                                label={historyExpanded ? '收起历史' : '展开历史'}
+                                onClick={() => setHistoryExpanded((v) => !v)}
+                            />
+                            <ButtonControl
+                                size="sm"
+                                variant="ghost"
+                                icon="trash"
+                                label={TRACKING_UI.historyCard.clearAllBtn}
+                                onClick={() => void handleClearLogs()}
+                            />
+                        </div>
                     ) : undefined
                 }
             >
                 {entries.length === 0 ? (
                     <div className="da-ai-tracking-empty">{TRACKING_UI.historyCard.emptyHint}</div>
-                ) : (
+                ) : historyExpanded ? (
                     <div className="da-ai-changelog-list">
                         {entries.map((entry: AiChangeLogEntry) => {
                             const hasRevertible = entry.ops.some(
@@ -347,7 +385,11 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                                                     variant="secondary"
                                                     icon="undo"
                                                     label={TRACKING_UI.historyCard.revertEntryBtn}
-                                                    onClick={() => void state.revertBatchEntry(entry.id)}
+                                                    onClick={() =>
+                                                        void trackingController.revertBatchEntry(
+                                                            entry.id
+                                                        )
+                                                    }
                                                 />
                                             )}
                                         </div>
@@ -381,7 +423,7 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                                                                 icon="undo"
                                                                 label={TRACKING_UI.historyCard.revertOpBtn}
                                                                 onClick={() =>
-                                                                    void state.revertSingleOp(
+                                                                    void trackingController.revertSingleOp(
                                                                         entry.id,
                                                                         op.opId
                                                                     )
@@ -415,6 +457,10 @@ export function TrackingPanel(props: { readonly state: AiAssistantState }): VNod
                                 </div>
                             );
                         })}
+                    </div>
+                ) : (
+                    <div className="da-ai-tracking-empty">
+                        历史记录已收起（共 {entries.length} 批），点击右上角「展开历史」查看与回退。
                     </div>
                 )}
             </CardView>

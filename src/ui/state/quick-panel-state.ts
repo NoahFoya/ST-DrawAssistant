@@ -20,10 +20,7 @@ import type {
     SessionMaterialState,
 } from '@types';
 import type { Disposable } from '../types';
-import {
-    buildSelectOptionsWithCurrent,
-    reconcileOpenAIDimensionsForModel,
-} from '../../domain';
+import { reconcileOpenAIDimensionsForModel } from '../../domain';
 import {
     sessionMaterialStore,
     settingsStore,
@@ -41,8 +38,6 @@ export type QuickPanelTabId = 'general' | 'provider' | 'prompts' | 'materials';
 export interface QuickPanelStateOptions {
     readonly onSettingsUpdated?: () => void;
 }
-
-export { buildSelectOptionsWithCurrent };
 
 export class QuickPanelState implements Disposable {
     public readonly activeTab = signal<QuickPanelTabId>('general');

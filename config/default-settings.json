@@ -1,5 +1,4 @@
 {
-  "schemaVersion": 2,
   "isInitialized": false,
   "lastSeenChangelogVersion": "",
   "enabled": true,
@@ -72,7 +71,17 @@
     "activeCharacterPresetId": "",
     "activeOutfitPresetId": "",
     "activeExtractionPresetId": "material_extraction_default",
-    "activeFormatPresetId": "material_format_default"
+    "activeFormatPresetId": "material_format_default",
+    "aiTracking": {
+      "enabled": false,
+      "mode": "manual",
+      "windowFloors": 3,
+      "everyNFloors": 3,
+      "debounceMs": 1500,
+      "allowNewOutfits": true,
+      "onlyMatchedCharacters": true,
+      "includeCardInfo": false
+    }
   },
   "providers": {
     "comfyui": {
@@ -172,16 +181,6 @@
       }
     },
     "activePromptPresetIds": {},
-    "promptPresets": {},
-    "tracking": {
-      "enabled": false,
-      "mode": "manual",
-      "windowFloors": 3,
-      "everyNFloors": 3,
-      "debounceMs": 1500,
-      "allowNewOutfits": true,
-      "onlyMatchedCharacters": true,
-      "includeCardInfo": false
-    }
+    "promptPresets": {}
   }
 }

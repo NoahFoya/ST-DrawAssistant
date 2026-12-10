@@ -3,9 +3,10 @@
  *
  * @remarks
  * 位于 `pipeline` 层：
- * 1. 从 `SettingsStore` 读取 `aiAssistant` 双通道配置与全局传输模式，解析 `'follow_global'`；
- * 2. 委托 `createLlmClient` 实例化具体协议客户端（`openai_compatible` / `gemini_native`）；
- * 3. 管理连通性测试、模型列表拉取与任务请求的并发 `AbortController` 生命周期。
+ * 1. 完全领域无关，仅管理双通道大模型配置/缓存、开放任务注册表与模块化提示词编译/执行；
+ * 2. 从 `SettingsStore` 读取 `aiAssistant` 双通道配置与全局传输模式，解析 `'follow_global'`；
+ * 3. 委托 `createLlmClient` 实例化具体协议客户端（`openai_compatible` / `gemini_native`）；
+ * 4. 管理连通性测试、模型列表拉取与任务请求的并发 `AbortController` 生命周期。
  */
 
 import type { TransportMode } from '@types';
@@ -37,17 +38,23 @@ import {
 import { settingsStore as defaultSettingsStore, type SettingsStore } from '../../store';
 import { logger } from '../../util/logger';
 import {
-    buildSampleRuntimeContext,
-    getAiTaskDefinition,
-    getBuiltinPresetForTask,
-    listPresetsForTask,
-    resolveActivePresetForTask,
+    AiTaskRegistry,
+    globalAiTaskRegistry,
+    type AiTaskDefinition,
 } from './ai-task-registry';
-import { buildTaskSchemaSpec } from './default-presets/schema-spec-builder';
 
 export interface AiAssistantServiceDeps {
     readonly store?: Pick<SettingsStore, 'get' | 'set' | 'getSettings'>;
     readonly clientFactory?: (context: LlmClientContext) => LlmClient;
+    readonly taskRegistry?: AiTaskRegistry;
+}
+
+export interface AiChannelStatusSnapshot {
+    readonly capability: LlmCapability;
+    readonly enabled: boolean;
+    readonly hasBaseUrl: boolean;
+    readonly hasModel: boolean;
+    readonly ready: boolean;
 }
 
 /** 将内部控制器与可选外部 AbortSignal 联动组合 */
@@ -70,6 +77,7 @@ function linkExternalAbortSignal(
 export class AiAssistantService {
     private readonly store: Pick<SettingsStore, 'get' | 'set' | 'getSettings'>;
     private readonly clientFactory: (context: LlmClientContext) => LlmClient;
+    private readonly taskRegistry: AiTaskRegistry;
     private readonly activeControllers = new Map<string, AbortController>();
     private readonly modelCaches: Record<LlmCapability, CloudModelListCache> = {
         text: new CloudModelListCache(),
@@ -79,6 +87,52 @@ export class AiAssistantService {
     public constructor(deps: AiAssistantServiceDeps = {}) {
         this.store = deps.store ?? defaultSettingsStore;
         this.clientFactory = deps.clientFactory ?? createLlmClient;
+        this.taskRegistry = deps.taskRegistry ?? globalAiTaskRegistry;
+    }
+
+    /** 注册外部业务模块的 AI 任务 */
+    public registerTask(definition: AiTaskDefinition): void {
+        this.taskRegistry.register(definition);
+    }
+
+    /** 注销外部业务模块的 AI 任务 */
+    public unregisterTask(taskId: AiTaskId): boolean {
+        return this.taskRegistry.unregister(taskId);
+    }
+
+    /** 获取指定已注册任务的元信息 */
+    public getTaskDefinition(taskId: AiTaskId): AiTaskDefinition | undefined {
+        return this.taskRegistry.get(taskId);
+    }
+
+    /** 列出所有已注册任务 */
+    public listRegisteredTasks(): AiTaskDefinition[] {
+        return this.taskRegistry.list();
+    }
+
+    /** 订阅外部业务任务注册表变化 */
+    public subscribeTasksChanged(listener: () => void): () => void {
+        return this.taskRegistry.subscribe(listener);
+    }
+
+    /** 判断指定通道是否已启用且配置完整 */
+    public isChannelReady(capability: LlmCapability): boolean {
+        return this.getChannelStatus(capability).ready;
+    }
+
+    /** 获取指定通道的就绪状态摘要 */
+    public getChannelStatus(capability: LlmCapability): AiChannelStatusSnapshot {
+        const cfg = this.getChannelConfig(capability);
+        const hasBaseUrl = Boolean((cfg.baseUrl || '').trim());
+        const hasModel = Boolean((cfg.model || '').trim());
+        const enabled = Boolean(cfg.enabled);
+        return {
+            capability,
+            enabled,
+            hasBaseUrl,
+            hasModel,
+            ready: Boolean(enabled && hasBaseUrl && hasModel),
+        };
     }
 
     /** 读取当前 AI 助手完整配置快照 */
@@ -336,18 +390,18 @@ export class AiAssistantService {
 
     /** 列出指定任务的全部可用提示词预设（含内置默认基线与用户保存/自定义版本） */
     public listTaskPresets(taskId: AiTaskId): AiPromptPreset[] {
-        return listPresetsForTask(taskId, this.getAiSettings());
+        return this.taskRegistry.listPresetsForTask(taskId, this.getAiSettings());
     }
 
     /** 解析指定任务当前激活的提示词预设 */
     public getActiveTaskPreset(taskId: AiTaskId): AiPromptPreset {
-        return resolveActivePresetForTask(taskId, this.getAiSettings());
+        return this.taskRegistry.resolveActivePresetForTask(taskId, this.getAiSettings());
     }
 
     /** 切换指定任务当前激活的提示词预设 */
     public setActiveTaskPreset(taskId: AiTaskId, presetId: string): void {
         const current = this.getAiSettings();
-        const available = listPresetsForTask(taskId, current);
+        const available = this.taskRegistry.listPresetsForTask(taskId, current);
         if (!available.some((p) => p.id === presetId)) {
             throw new Error(`未找到适用于当前任务的提示词预设 (${presetId})`);
         }
@@ -390,7 +444,9 @@ export class AiAssistantService {
         if (!trimmedName) {
             throw new Error('预设名称不能为空');
         }
-        const source = copyFrom ? structuredClone(copyFrom) : getBuiltinPresetForTask(taskId);
+        const source = copyFrom
+            ? structuredClone(copyFrom)
+            : this.taskRegistry.getBuiltinPreset(taskId);
         const created: AiPromptPreset = {
             ...source,
             id: generatePromptPresetId(taskId),
@@ -425,8 +481,8 @@ export class AiAssistantService {
 
     /** 删除用户自定义提示词预设（内置基线预设不可删除，仅可恢复默认） */
     public deleteTaskPreset(taskId: AiTaskId, presetId: string): boolean {
-        const builtin = getBuiltinPresetForTask(taskId);
-        if (presetId === builtin.id) {
+        const builtinId = this.taskRegistry.get(taskId)?.defaultPreset.id;
+        if (builtinId && presetId === builtinId) {
             return false;
         }
         const current = this.getAiSettings();
@@ -437,7 +493,11 @@ export class AiAssistantService {
         delete nextPresets[presetId];
         const nextActiveIds = { ...current.activePromptPresetIds };
         if (nextActiveIds[taskId] === presetId) {
-            nextActiveIds[taskId] = builtin.id;
+            if (builtinId) {
+                nextActiveIds[taskId] = builtinId;
+            } else {
+                delete nextActiveIds[taskId];
+            }
         }
         this.store.set('aiAssistant', {
             ...current,
@@ -449,7 +509,7 @@ export class AiAssistantService {
 
     /** 将指定任务的内置预设恢复为出厂默认内容并激活 */
     public restoreBuiltinTaskPreset(taskId: AiTaskId): AiPromptPreset {
-        const builtin = getBuiltinPresetForTask(taskId);
+        const builtin = this.taskRegistry.getBuiltinPreset(taskId);
         const current = this.getAiSettings();
         const nextPresets = { ...current.promptPresets };
         delete nextPresets[builtin.id];
@@ -470,7 +530,12 @@ export class AiAssistantService {
         rawInput: unknown,
         presetName?: string
     ): StPresetImportResult {
-        const result = importSillyTavernPreset(rawInput, { taskId, presetName });
+        const def = this.taskRegistry.get(taskId);
+        const result = importSillyTavernPreset(rawInput, {
+            taskId,
+            presetName,
+            chatHistoryMarker: def?.chatHistoryMarker,
+        });
         this.saveTaskPreset(result.preset, true);
         return result;
     }
@@ -484,9 +549,9 @@ export class AiAssistantService {
 
         const savedList: AiPromptPreset[] = [];
         for (const item of imported) {
-            const builtinId = getBuiltinPresetForTask(item.taskId).id;
+            const builtinId = this.taskRegistry.get(item.taskId)?.defaultPreset.id;
             const finalId =
-                item.id === builtinId
+                builtinId && item.id === builtinId
                     ? generatePromptPresetId(item.taskId)
                     : item.id;
             const finalPreset: AiPromptPreset = {
@@ -523,12 +588,13 @@ export class AiAssistantService {
             typeof presetOrTaskId === 'string'
                 ? this.getActiveTaskPreset(presetOrTaskId)
                 : presetOrTaskId;
+        const def = this.taskRegistry.get(preset.taskId);
         const baseContext = runtimeContext
             ? {
                   ...runtimeContext,
-                  schemaSpec: runtimeContext.schemaSpec ?? buildTaskSchemaSpec(preset.taskId),
+                  schemaSpec: runtimeContext.schemaSpec ?? def?.getSchemaSpec?.(),
               }
-            : buildSampleRuntimeContext(preset.taskId);
+            : this.taskRegistry.buildSampleContext(preset.taskId);
         return compilePromptPreset(preset, baseContext);
     }
 
@@ -541,16 +607,21 @@ export class AiAssistantService {
             readonly jsonMode?: boolean;
             readonly scopeKey?: string;
             readonly presetOverride?: AiPromptPreset;
+            readonly capability?: LlmCapability;
         }
     ): Promise<LlmChatResponse> {
-        const def = getAiTaskDefinition(taskId);
+        const def = this.taskRegistry.get(taskId);
+        const capability = options?.capability ?? def?.capability;
+        if (!capability) {
+            throw new Error(`未找到已注册的 AI 任务定义 (${taskId})，无法确定模型通道`);
+        }
         const preset = options?.presetOverride ?? this.getActiveTaskPreset(taskId);
         const compiled = compilePromptPreset(preset, {
             ...runtimeContext,
-            schemaSpec: runtimeContext.schemaSpec ?? buildTaskSchemaSpec(taskId),
+            schemaSpec: runtimeContext.schemaSpec ?? def?.getSchemaSpec?.(),
         });
         return this.runChat(
-            def.capability,
+            capability,
             {
                 model: '',
                 messages: compiled.messages,

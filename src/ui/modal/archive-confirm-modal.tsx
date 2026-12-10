@@ -21,7 +21,7 @@ import {
     type ExtractedArchiveItem,
     type ArchiveImportStrategy,
 } from '../../pipeline/archive-extractor';
-import { validateMaterialPartsMap } from '../../pipeline/material-definitions';
+import { validateMaterialPartsMap } from '../../domain';
 import { settingsStore, type SettingsStore } from '../../store/settings-store';
 import { materialImageStorage } from '../../store/material-image-storage';
 import { createBlobObjectUrl, revokeBlobObjectUrl } from '../../util/browser-io';

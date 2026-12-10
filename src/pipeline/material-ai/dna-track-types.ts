@@ -11,8 +11,8 @@ import type {
     CharacterPartKey,
     OutfitPartKey,
 } from '@types';
-import type { ValidatedDnaTrackingOp } from '../../../domain';
-import type { HostChatMessageSliceItem } from '../../../host/host-context';
+import type { ValidatedDnaTrackingOp } from '../../domain';
+import type { HostChatMessageSliceItem } from '../../host/host-context';
 import type {
     AiChangeFloorFingerprint,
     AiChangeLogEntry,
@@ -20,8 +20,8 @@ import type {
     AiChangeSource,
     SessionMaterialStore,
     SettingsStore,
-} from '../../../store';
-import type { AiAssistantService } from '../ai-assistant-service';
+} from '../../store';
+import type { AiAssistantPluginApi } from '../llm';
 
 /** `text` 通道未启用或缺少关键配置时抛出的可识别错误 */
 export class TextChannelNotConfiguredError extends Error {
@@ -36,9 +36,9 @@ export class TextChannelNotConfiguredError extends Error {
 }
 
 export interface DnaTrackDeps {
-    readonly aiService?: Pick<
-        AiAssistantService,
-        'getChannelConfig' | 'getAiSettings' | 'executeTaskPreset'
+    readonly aiApi?: Pick<
+        AiAssistantPluginApi,
+        'isChannelReady' | 'executeTask' | 'getTask' | 'registerTask'
     >;
     readonly settings?: Pick<SettingsStore, 'get'>;
     readonly sessionMaterials?: Pick<

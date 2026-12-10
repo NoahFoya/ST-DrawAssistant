@@ -18,34 +18,27 @@ import type {
     LlmReasoningEffort,
 } from './types';
 
-export const AI_TASK_IDS: readonly AiTaskId[] = Object.freeze([
-    'archive_from_image',
-    'archive_refine_from_image',
-    'dna_track_recent_floors',
-]);
-
 export const AI_MESSAGE_ROLES: readonly AiMessageRole[] = Object.freeze([
     'system',
     'user',
     'assistant',
 ]);
 
-export const AI_PROMPT_MARKERS: readonly AiPromptMarkerType[] = Object.freeze([
+/** 核心编译器内置支持的基础占位标记类型（调用方可在注册任务时声明更多自定义标记） */
+export const AI_CORE_PROMPT_MARKERS: readonly AiPromptMarkerType[] = Object.freeze([
     'schema_spec',
     'reference_image',
-    'existing_archive',
-    'session_materials',
-    'recent_floors',
-    'recent_changes',
-    'card_info',
     'task_instruction',
 ]);
 
-const AI_TASK_ID_SET = new Set<string>(AI_TASK_IDS);
 const AI_MESSAGE_ROLE_SET = new Set<string>(AI_MESSAGE_ROLES);
-const AI_PROMPT_MARKER_SET = new Set<string>(AI_PROMPT_MARKERS);
 const REASONING_EFFORT_SET = new Set<string>(['default', 'none', 'low', 'medium', 'high', 'max']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export interface AiPresetNormalizeOptions {
+    readonly allowedTaskIds?: ReadonlySet<string>;
+    readonly allowedMarkers?: ReadonlySet<string>;
+}
 
 export type EntrySelectMode = 'radio' | 'multi' | 'none';
 
@@ -182,20 +175,36 @@ export function sanitizeSamplingOverride(
     return Object.keys(next).length > 0 ? next : undefined;
 }
 
-export function isValidAiTaskId(value: unknown): value is AiTaskId {
-    return typeof value === 'string' && AI_TASK_ID_SET.has(value);
+export function isValidAiTaskId(
+    value: unknown,
+    allowedTaskIds?: ReadonlySet<string>
+): value is AiTaskId {
+    if (typeof value !== 'string') return false;
+    const trimmed = value.trim();
+    if (!trimmed || FORBIDDEN_KEYS.has(trimmed)) return false;
+    return allowedTaskIds ? allowedTaskIds.has(trimmed) : true;
 }
 
 export function isValidAiMessageRole(value: unknown): value is AiMessageRole {
     return typeof value === 'string' && AI_MESSAGE_ROLE_SET.has(value);
 }
 
-export function isValidAiPromptMarker(value: unknown): value is AiPromptMarkerType {
-    return typeof value === 'string' && AI_PROMPT_MARKER_SET.has(value);
+export function isValidAiPromptMarker(
+    value: unknown,
+    allowedMarkers?: ReadonlySet<string>
+): value is AiPromptMarkerType {
+    if (typeof value !== 'string') return false;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed === 'none' || FORBIDDEN_KEYS.has(trimmed)) return false;
+    return allowedMarkers ? allowedMarkers.has(trimmed) : true;
 }
 
 /** 规范化并清洗单条提示词条目 */
-export function normalizePromptEntry(raw: unknown, fallbackIndex = 0): AiPromptEntry | null {
+export function normalizePromptEntry(
+    raw: unknown,
+    fallbackIndex = 0,
+    options?: Pick<AiPresetNormalizeOptions, 'allowedMarkers'>
+): AiPromptEntry | null {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return null;
     }
@@ -209,7 +218,10 @@ export function normalizePromptEntry(raw: unknown, fallbackIndex = 0): AiPromptE
     const role: AiMessageRole = isValidAiMessageRole(obj.role) ? obj.role : 'system';
     const enabled = typeof obj.enabled === 'boolean' ? obj.enabled : true;
     const content = typeof obj.content === 'string' ? obj.content : '';
-    const marker = isValidAiPromptMarker(obj.marker) ? obj.marker : undefined;
+    const rawMarker = typeof obj.marker === 'string' ? obj.marker.trim() : '';
+    const marker = isValidAiPromptMarker(rawMarker, options?.allowedMarkers)
+        ? rawMarker
+        : undefined;
 
     return marker
         ? { id, name, role, enabled, marker, content }
@@ -219,13 +231,16 @@ export function normalizePromptEntry(raw: unknown, fallbackIndex = 0): AiPromptE
 /** 规范化并清洗完整 AI 助手提示词预设对象 */
 export function normalizeAiPromptPreset(
     raw: unknown,
-    fallbackTaskId?: AiTaskId
+    fallbackTaskId?: AiTaskId,
+    options?: AiPresetNormalizeOptions
 ): AiPromptPreset | null {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return null;
     }
     const obj = raw as Record<string, unknown>;
-    const taskId = isValidAiTaskId(obj.taskId) ? obj.taskId : fallbackTaskId;
+    const taskId = isValidAiTaskId(obj.taskId, options?.allowedTaskIds)
+        ? obj.taskId.trim()
+        : fallbackTaskId;
     if (!taskId) {
         return null;
     }
@@ -240,7 +255,7 @@ export function normalizeAiPromptPreset(
     const entries: AiPromptEntry[] = [];
 
     for (let i = 0; i < rawEntries.length; i += 1) {
-        const normalized = normalizePromptEntry(rawEntries[i], i);
+        const normalized = normalizePromptEntry(rawEntries[i], i, options);
         if (!normalized) continue;
         let finalId = normalized.id;
         if (seenEntryIds.has(finalId)) {
@@ -292,7 +307,8 @@ export function serializeAiPromptPresets(presets: readonly AiPromptPreset[]): st
 /** 解析单个预设对象或合集 JSON 导入文本 */
 export function parseAiPromptPresetJson(
     rawText: string,
-    fallbackTaskId?: AiTaskId
+    fallbackTaskId?: AiTaskId,
+    options?: AiPresetNormalizeOptions
 ): AiPromptPreset[] {
     let parsed: unknown;
     try {
@@ -315,7 +331,7 @@ export function parseAiPromptPresetJson(
 
     const results: AiPromptPreset[] = [];
     for (const item of candidates) {
-        const preset = normalizeAiPromptPreset(item, fallbackTaskId);
+        const preset = normalizeAiPromptPreset(item, fallbackTaskId, options);
         if (preset) {
             results.push(preset);
         }

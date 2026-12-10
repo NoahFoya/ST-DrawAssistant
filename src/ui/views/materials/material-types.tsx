@@ -6,8 +6,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { VNode } from 'preact';
 import type { Signal } from '@preact/signals';
 import {
-    CHAR_PART_GROUPS,
-    OUTFIT_PART_GROUPS,
     estimateTagTokens,
     readLayeredPartLayerRaw,
     setLayeredPartLayerRaw,
@@ -16,7 +14,7 @@ import {
     type MaterialLayerKind,
     type MaterialPartDef,
     type MaterialPartLayerViewMode,
-} from '../../../pipeline/material-definitions';
+} from '../../../domain';
 import { evaluatePresetDataDirty } from '../../state/preset-controller';
 import {
     DEFAULT_SANDBOX_SAMPLE,
@@ -35,8 +33,6 @@ export {
     type MaterialsSubTab,
     DEFAULT_SANDBOX_SAMPLE,
     evaluatePresetDataDirty,
-    CHAR_PART_GROUPS,
-    OUTFIT_PART_GROUPS,
 };
 
 interface InvalidLayerDraft {

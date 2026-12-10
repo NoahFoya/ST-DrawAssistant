@@ -31,8 +31,6 @@ import type {
     ResolveDrawingPresetOptions,
 } from './settings-store';
 
-export { ALL_PROVIDERS };
-
 interface UpsertPresetResult<P> {
     readonly nextList: PresetItem<P>[];
     readonly existedBefore: boolean;

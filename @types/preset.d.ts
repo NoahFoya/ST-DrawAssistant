@@ -461,6 +461,21 @@ export interface MaterialFormatPresetData {
     [key: string]: unknown;
 }
 
+/** 楼层特征演进追踪触发与执行模式 */
+export type AiTrackingMode = 'manual' | 'confirm' | 'auto';
+
+/** 近期楼层角色与服装特征动态追踪配置 */
+export interface AiTrackingSettings {
+    readonly enabled: boolean;
+    readonly mode: AiTrackingMode;
+    readonly windowFloors: number;
+    readonly everyNFloors: number;
+    readonly debounceMs: number;
+    readonly allowNewOutfits: boolean;
+    readonly onlyMatchedCharacters: boolean;
+    readonly includeCardInfo: boolean;
+}
+
 /** 素材库全局运行配置 */
 export interface MaterialLibraryConfig {
     /** 当前在角色管理子页选中的角色预设 ID */
@@ -471,6 +486,8 @@ export interface MaterialLibraryConfig {
     activeExtractionPresetId?: string;
     /** 当前在变量与宏管理子页选中的变量与宏预设 ID */
     activeFormatPresetId?: string;
+    /** 近期楼层角色特征动态追踪配置 */
+    aiTracking?: AiTrackingSettings;
 }
 
 /**

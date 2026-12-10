@@ -23,20 +23,24 @@ import type {
 import type { Disposable } from '../types';
 import type { PresetActionType } from '../composite';
 import { PresetController, evaluatePresetDataDirty } from './preset-controller';
-import { normalizePresetNameKey } from '../../domain';
+import {
+    createEmptyCharacterData,
+    createEmptyOutfitData,
+    normalizePresetNameKey,
+    validateMacroKey,
+    validateMaterialPartsMap,
+} from '../../domain';
 import { sessionMaterialStore, settingsStore } from '../../store';
 import { eventBus } from '../../util/event-bus';
 import {
     DEFAULT_MATERIAL_EXTRACTION_CONFIG,
     DEFAULT_MATERIAL_FORMAT_DATA,
-    createEmptyCharacterData,
-    createEmptyOutfitData,
-    validateMacroKey,
-    validateMaterialPartsMap,
 } from '../../pipeline/material-definitions';
 import { Toast } from '../feedback/toast';
 import { MaterialAvatarService } from './material-avatar-service';
+import { MaterialTrackingController } from './material-tracking-controller';
 import { SessionMaterialController } from './session-material-controller';
+import { ensureMaterialAiTasksRegistered } from '../../pipeline/material-ai';
 import {
     exportAllMaterialPresets,
     exportSingleMaterialPreset,
@@ -47,6 +51,10 @@ import {
 } from './material-preset-transfer';
 
 export { MaterialAvatarService } from './material-avatar-service';
+export {
+    MaterialTrackingController,
+    type MaterialTrackingFeedback,
+} from './material-tracking-controller';
 export {
     SessionMaterialController,
     importGlobalPresetToSessionWithPrompt,
@@ -164,12 +172,15 @@ export class MaterialsState implements Disposable {
 
     public readonly avatarService: MaterialAvatarService;
     public readonly sessionController: SessionMaterialController;
+    public readonly trackingController: MaterialTrackingController;
 
     private disposed = false;
     private unlistenSettings: (() => void) | null = null;
     private unlistenSessionMaterials: (() => void) | null = null;
 
     public constructor() {
+        ensureMaterialAiTasksRegistered();
+        this.trackingController = new MaterialTrackingController();
         this.charController = new PresetController<CharacterPresetData>({
             category: 'characters',
             idPrefix: 'char_',
@@ -444,6 +455,7 @@ export class MaterialsState implements Disposable {
         this.materialConfigSignal.value = settingsStore.get('materialConfig');
         this.sessionMaterialSignal.value = sessionMaterialStore.getState();
         this.hasActiveChatSignal.value = sessionMaterialStore.hasHostMetadataBacking();
+        this.trackingController.refresh();
         this.syncVisibleAvatars();
     }
 
@@ -529,6 +541,7 @@ export class MaterialsState implements Disposable {
             this.unlistenSessionMaterials();
             this.unlistenSessionMaterials = null;
         }
+        this.trackingController.dispose();
         this.avatarService.dispose();
     }
 

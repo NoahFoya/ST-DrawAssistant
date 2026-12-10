@@ -7,6 +7,7 @@ import type { Signal } from '@preact/signals';
 import type {
     ActivationTriggerMode,
     CharacterPresetData,
+    MaterialLibraryConfig,
     OutfitPresetData,
     PresetItem,
     SessionMaterialState,
@@ -18,7 +19,8 @@ import {
     NumberInputControl,
 } from '../../framework';
 import { SessionActivationList, SessionImportBar } from '../../composite';
-import type { PresetController } from '../../state';
+import type { MaterialTrackingController, PresetController } from '../../state';
+import { MaterialTrackingSection } from './tracking-section';
 import { getResolvedSessionMaterials, type ResolvedSessionMaterialItem } from '../../../store';
 import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
 
@@ -28,6 +30,8 @@ export interface ActivationPanelProps {
     charController: PresetController<CharacterPresetData>;
     outfitController: PresetController<OutfitPresetData>;
     sessionMaterialSignal: Signal<SessionMaterialState>;
+    materialConfigSignal: Signal<MaterialLibraryConfig>;
+    trackingController: MaterialTrackingController;
     hasActiveChat: boolean;
     onUpdateSessionConfig: (patch: { scanDepth?: number }) => void;
     onUpdateSessionRule: (
@@ -145,6 +149,8 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
         charController,
         outfitController,
         sessionMaterialSignal,
+        materialConfigSignal,
+        trackingController,
         hasActiveChat,
         onUpdateSessionConfig,
         onUpdateSessionRule,
@@ -154,9 +160,9 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
         onDeleteSessionMaterial,
     } = props;
 
-    if (!hasActiveChat) {
-        return (
-            <div className="da-activation-panel">
+    return (
+        <div className="da-activation-panel">
+            {!hasActiveChat ? (
                 <CardView
                     className="da-card--padded"
                     title={ACTIVATION_UI.noSessionCard.title}
@@ -166,74 +172,86 @@ export function ActivationPanel(props: ActivationPanelProps): VNode {
                         {ACTIVATION_UI.noSessionCard.emptyHint}
                     </div>
                 </CardView>
-            </div>
-        );
-    }
+            ) : (
+                (() => {
+                    const globalChars = charController.presets.value;
+                    const globalOutfits = outfitController.presets.value;
+                    const sessionState = sessionMaterialSignal.value;
+                    const resolved = getResolvedSessionMaterials(sessionState);
 
-    const globalChars = charController.presets.value;
-    const globalOutfits = outfitController.presets.value;
-    const sessionState = sessionMaterialSignal.value;
+                    return (
+                        <>
+                            <CardView
+                                className="da-card--padded"
+                                title={ACTIVATION_UI.sessionSettingsCard.title}
+                                subtitle={ACTIVATION_UI.sessionSettingsCard.subtitle}
+                            >
+                                <FormFieldView
+                                    label={ACTIVATION_UI.sessionSettingsCard.scanDepth.label}
+                                    width="w-120"
+                                    tooltip={ACTIVATION_UI.sessionSettingsCard.scanDepth.tooltip}
+                                >
+                                    <NumberInputControl
+                                        value={sessionState.scanDepth ?? 2}
+                                        min={0}
+                                        max={100}
+                                        step={1}
+                                        onChange={(val) =>
+                                            onUpdateSessionConfig({ scanDepth: val })
+                                        }
+                                    />
+                                </FormFieldView>
+                            </CardView>
 
-    const resolved = getResolvedSessionMaterials(sessionState);
+                            <ActivationListCard<CharacterPresetData>
+                                kind="character"
+                                title={formatUiText(ACTIVATION_UI.charactersList.titleTemplate, {
+                                    count: resolved.characters.length,
+                                })}
+                                subtitle={ACTIVATION_UI.charactersList.subtitle}
+                                emptyText={ACTIVATION_UI.charactersList.emptyText}
+                                entries={resolved.characters}
+                                globalPresets={globalChars}
+                                selectPlaceholder={ACTIVATION_UI.charactersList.selectPlaceholder}
+                                emptyPresetPlaceholder={
+                                    ACTIVATION_UI.charactersList.emptyPresetPlaceholder
+                                }
+                                createButtonLabel={ACTIVATION_UI.charactersList.createButtonLabel}
+                                onUpdateRule={onUpdateSessionRule}
+                                onImportGlobalToSession={onImportGlobalToSession}
+                                onOpenSessionEditor={onOpenSessionEditor}
+                                onExportSessionToGlobal={onExportSessionToGlobal}
+                                onDeleteSessionMaterial={onDeleteSessionMaterial}
+                            />
 
-    return (
-        <div className="da-activation-panel">
-            <CardView
-                className="da-card--padded"
-                title={ACTIVATION_UI.sessionSettingsCard.title}
-                subtitle={ACTIVATION_UI.sessionSettingsCard.subtitle}
-            >
-                <FormFieldView
-                    label={ACTIVATION_UI.sessionSettingsCard.scanDepth.label}
-                    width="w-120"
-                    tooltip={ACTIVATION_UI.sessionSettingsCard.scanDepth.tooltip}
-                >
-                    <NumberInputControl
-                        value={sessionState.scanDepth ?? 2}
-                        min={0}
-                        max={100}
-                        step={1}
-                        onChange={(val) => onUpdateSessionConfig({ scanDepth: val })}
-                    />
-                </FormFieldView>
-            </CardView>
+                            <ActivationListCard<OutfitPresetData>
+                                kind="outfit"
+                                title={formatUiText(ACTIVATION_UI.outfitsList.titleTemplate, {
+                                    count: resolved.outfits.length,
+                                })}
+                                subtitle={ACTIVATION_UI.outfitsList.subtitle}
+                                emptyText={ACTIVATION_UI.outfitsList.emptyText}
+                                entries={resolved.outfits}
+                                globalPresets={globalOutfits}
+                                selectPlaceholder={ACTIVATION_UI.outfitsList.selectPlaceholder}
+                                emptyPresetPlaceholder={
+                                    ACTIVATION_UI.outfitsList.emptyPresetPlaceholder
+                                }
+                                createButtonLabel={ACTIVATION_UI.outfitsList.createButtonLabel}
+                                onUpdateRule={onUpdateSessionRule}
+                                onImportGlobalToSession={onImportGlobalToSession}
+                                onOpenSessionEditor={onOpenSessionEditor}
+                                onExportSessionToGlobal={onExportSessionToGlobal}
+                                onDeleteSessionMaterial={onDeleteSessionMaterial}
+                            />
+                        </>
+                    );
+                })()
+            )}
 
-            <ActivationListCard<CharacterPresetData>
-                kind="character"
-                title={formatUiText(ACTIVATION_UI.charactersList.titleTemplate, {
-                    count: resolved.characters.length,
-                })}
-                subtitle={ACTIVATION_UI.charactersList.subtitle}
-                emptyText={ACTIVATION_UI.charactersList.emptyText}
-                entries={resolved.characters}
-                globalPresets={globalChars}
-                selectPlaceholder={ACTIVATION_UI.charactersList.selectPlaceholder}
-                emptyPresetPlaceholder={ACTIVATION_UI.charactersList.emptyPresetPlaceholder}
-                createButtonLabel={ACTIVATION_UI.charactersList.createButtonLabel}
-                onUpdateRule={onUpdateSessionRule}
-                onImportGlobalToSession={onImportGlobalToSession}
-                onOpenSessionEditor={onOpenSessionEditor}
-                onExportSessionToGlobal={onExportSessionToGlobal}
-                onDeleteSessionMaterial={onDeleteSessionMaterial}
-            />
-
-            <ActivationListCard<OutfitPresetData>
-                kind="outfit"
-                title={formatUiText(ACTIVATION_UI.outfitsList.titleTemplate, {
-                    count: resolved.outfits.length,
-                })}
-                subtitle={ACTIVATION_UI.outfitsList.subtitle}
-                emptyText={ACTIVATION_UI.outfitsList.emptyText}
-                entries={resolved.outfits}
-                globalPresets={globalOutfits}
-                selectPlaceholder={ACTIVATION_UI.outfitsList.selectPlaceholder}
-                emptyPresetPlaceholder={ACTIVATION_UI.outfitsList.emptyPresetPlaceholder}
-                createButtonLabel={ACTIVATION_UI.outfitsList.createButtonLabel}
-                onUpdateRule={onUpdateSessionRule}
-                onImportGlobalToSession={onImportGlobalToSession}
-                onOpenSessionEditor={onOpenSessionEditor}
-                onExportSessionToGlobal={onExportSessionToGlobal}
-                onDeleteSessionMaterial={onDeleteSessionMaterial}
+            <MaterialTrackingSection
+                materialConfigSignal={materialConfigSignal}
+                trackingController={trackingController}
             />
         </div>
     );

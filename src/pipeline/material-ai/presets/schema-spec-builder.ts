@@ -2,16 +2,17 @@
  * 动态任务数据结构说明生成器 (`schema-spec-builder.ts`)。
  *
  * @remarks
- * 从 `domain/material/part-specs` 与 `pipeline/material-definitions` 读取唯一权威部位列表，
+ * 从 `domain/material` 读取唯一权威部位列表，
  * 生成供 `schema_spec` 占位标记注入的精确字段与 JSON 结构说明。
  */
 
 import {
+    CHARACTER_PART_DEFS,
     CHARACTER_PART_STATES,
+    OUTFIT_PART_DEFS,
     OUTFIT_PART_STATES,
     type AiTaskId,
 } from '../../../domain';
-import { CHARACTER_PART_DEFS, OUTFIT_PART_DEFS } from '../../material-definitions';
 
 function formatPartList(
     defs: ReadonlyArray<{ readonly key: string; readonly label: string }>
@@ -80,7 +81,7 @@ function buildDnaTrackSchemaSpec(): string {
         '  "summary": "对本轮剧情中角色外观/服装变化的简短中文总结",',
         '  "ops": [',
         '    {',
-        '      "op": "add_tags | remove_tags | set_layer_tags | update_meta | create_character | create_outfit | bind_outfit | unbind_outfit | switch_outfit",',
+        '      "op": "add_tags | remove_tags | set_layer_tags | update_meta | create_character | create_outfit | bind_outfit | unbind_outfit",',
         '      "reason": "必须用简短中文说明触发依据与改动原因",',
         '      "...其他参数按下方操作类型填写": "..."',
         '    }',
@@ -104,9 +105,7 @@ function buildDnaTrackSchemaSpec(): string {
         '4. `create_outfit`：',
         '   - 当剧情出现明确新服装且允许新建服装时使用；含 `name`（必填）、可选 `bindToCharacterId` 与 `parts`',
         '5. `bind_outfit` / `unbind_outfit`：',
-        '   - `characterId`: 角色 ID（或新建名），`outfitId`: 服装 ID（或新建名）',
-        '6. `switch_outfit`：',
-        '   - `characterId`、`fromOutfitId`（可选）、`toOutfitId`',
+        '   - `characterId`: 角色 ID（或新建名），`outfitId`: 服装 ID（或新建名）；换穿其他已有服装时依次输出 `unbind_outfit` 与 `bind_outfit`',
         '',
         `- 合法角色部位键 (${CHARACTER_PART_DEFS.length} 项)：${charParts}`,
         `- 合法服装部位键 (${OUTFIT_PART_DEFS.length} 项)：${outfitParts}`,
@@ -124,9 +123,9 @@ export function buildTaskSchemaSpec(taskId: AiTaskId): string {
             return buildArchiveSchemaSpec(true);
         case 'dna_track_recent_floors':
             return buildDnaTrackSchemaSpec();
-        default: {
-            const _exhaustive: never = taskId;
-            return _exhaustive;
-        }
+        default:
+            return '';
     }
 }
+
+export { buildArchiveSchemaSpec, buildDnaTrackSchemaSpec };

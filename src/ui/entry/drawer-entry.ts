@@ -3,18 +3,15 @@
  *
  * @remarks
  * 负责查找宿主顶栏扩展设置区（左列 `#extensions_settings`）
- * 与聊天输入框左侧魔法棒扩展菜单（`#extensionsMenu`），挂载插件设置面板唤起入口与快捷开关，
+ * 与聊天输入框左侧魔法棒扩展菜单（`#extensionsMenu`），挂载插件设置面板唤起入口与声明式抽屉面板，
  * 保障用户在隐藏右下角悬浮球（FAB）后仍能随时打开设置面板。
  */
 
-import { h } from 'preact';
+import { h, render } from 'preact';
 import type { Disposable } from '../types';
 import { EXTENSION_TITLE } from '../../config/constants';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
-import { settingsStore } from '../../store/settings-store';
-import { eventBus } from '../../util/event-bus';
-import { createControlSlot, SwitchControl, type ControlSlotHandle } from '../framework/controls';
-import { Toast } from '../feedback/toast';
+import { DrawerPanelView } from './drawer-panel-view';
 
 export interface DrawerEntryOptions {
     onOpenSettings?: () => void;
@@ -27,8 +24,7 @@ export class DrawerEntry implements Disposable {
     private isMountedState = false;
     private wandItemEl: HTMLElement | null = null;
     private drawerBlockEl: HTMLElement | null = null;
-    private unsubscribeSettings: (() => void) | null = null;
-    private readonly switchSlots: ControlSlotHandle[] = [];
+    private drawerContentEl: HTMLElement | null = null;
 
     constructor(private readonly options: DrawerEntryOptions = {}) {}
 
@@ -87,7 +83,8 @@ export class DrawerEntry implements Disposable {
     }
 
     /**
-     * 在顶栏扩展管理面板左列 (#extensions_settings) 中挂载遵循酒馆原生规范的折叠设置卡片。
+     * 在顶栏扩展管理面板左列 (#extensions_settings) 中挂载遵循酒馆原生规范的折叠设置卡片，
+     * 并将内部开关与操作区委托给声明式 Preact `DrawerPanelView`。
      */
     private mountExtensionsSettingsDrawer(): void {
         const settingsContainer =
@@ -103,7 +100,6 @@ export class DrawerEntry implements Disposable {
             return;
         }
 
-        // 1. 抽屉根容器与作用域包装
         const wrapper = document.createElement('div');
         wrapper.id = DRAWER_SETTINGS_ID;
         wrapper.className = 'da-drawer-settings st-da-root';
@@ -111,7 +107,7 @@ export class DrawerEntry implements Disposable {
         const drawer = document.createElement('div');
         drawer.className = 'inline-drawer';
 
-        // 2. 抽屉顶栏 (完全遵循酒馆原生结构与标题规范)
+        // 保持酒馆原生折叠标题结构以兼容全局 jQuery 委托展开与闭合
         const header = document.createElement('div');
         header.className = 'inline-drawer-toggle inline-drawer-header';
 
@@ -125,71 +121,16 @@ export class DrawerEntry implements Disposable {
         chevron.className = 'inline-drawer-icon fa-solid fa-circle-chevron-down down';
         header.appendChild(chevron);
 
-        // 3. 抽屉主体内容区 (遵循酒馆原生规范，由宿主 jQuery 全局委托统一管理平滑展开与闭合)
         const content = document.createElement('div');
         content.className = 'inline-drawer-content';
         content.style.display = 'none';
 
-        // 内部纵向排版容器
-        const contentInner = document.createElement('div');
-        contentInner.className = 'da-drawer-content-inner';
-
-        for (const slot of this.switchSlots) {
-            slot.dispose();
-        }
-        this.switchSlots.length = 0;
-
-        const drawerCopy = uiCatalog.drawer;
-
-        // 3.1 启用插件开关行
-        const enabledRow = this.createToggleRow(
-            drawerCopy.enabledTitle,
-            drawerCopy.enabledDesc,
-            () => Boolean(settingsStore.get('enabled')),
-            (checked) => {
-                settingsStore.update({ enabled: checked });
-            }
+        render(
+            h(DrawerPanelView, {
+                onOpenSettings: () => this.triggerOpen(),
+            }),
+            content
         );
-
-        // 3.2 悬浮球显隐开关行
-        const fabRow = this.createToggleRow(
-            drawerCopy.fabVisibleTitle,
-            drawerCopy.fabVisibleDesc,
-            () => settingsStore.get('ui')?.fab?.visible !== false,
-            (checked) => {
-                const latestUi = settingsStore.get('ui');
-                settingsStore.updateUi({
-                    fab: {
-                        ...latestUi?.fab,
-                        visible: checked,
-                    },
-                });
-            }
-        );
-
-        // 3.3 主操作按钮 (酒馆原生 .menu_button)
-        const openBtn = document.createElement('div');
-        openBtn.className = 'menu_button interactable';
-        openBtn.innerHTML = `<i class="fa-solid fa-sliders"></i> ${drawerCopy.openButtonText}`;
-        openBtn.onclick = () => {
-            this.triggerOpen();
-        };
-
-        // 3.4 辅助操作按钮 (酒馆原生 .menu_button)
-        const resetFabBtn = document.createElement('div');
-        resetFabBtn.className = 'menu_button interactable da-drawer-sub-btn';
-        resetFabBtn.innerHTML = `<i class="fa-solid fa-arrows-rotate"></i> ${drawerCopy.resetFabButtonText}`;
-        resetFabBtn.title = drawerCopy.resetFabTitle;
-        resetFabBtn.onclick = () => {
-            eventBus.emit('ui:reset-fab-position');
-            Toast.info(drawerCopy.resetFabToast);
-        };
-
-        contentInner.appendChild(enabledRow);
-        contentInner.appendChild(fabRow);
-        contentInner.appendChild(openBtn);
-        contentInner.appendChild(resetFabBtn);
-        content.appendChild(contentInner);
 
         drawer.appendChild(header);
         drawer.appendChild(content);
@@ -197,55 +138,7 @@ export class DrawerEntry implements Disposable {
         settingsContainer.appendChild(wrapper);
 
         this.drawerBlockEl = wrapper;
-
-        // 4. 同步配置更新至抽屉控件
-        this.unsubscribeSettings?.();
-        this.unsubscribeSettings = eventBus.on('settings:updated', () => {
-            for (const slot of this.switchSlots) {
-                slot.update();
-            }
-        });
-    }
-
-    private createToggleRow(
-        titleText: string,
-        descText: string,
-        getValue: () => boolean,
-        onToggle: (checked: boolean) => void
-    ): HTMLElement {
-        const slot = createControlSlot(() =>
-            h(SwitchControl, {
-                value: getValue(),
-                onChange: (checked) => {
-                    onToggle(checked);
-                    slot.update();
-                },
-            })
-        );
-        this.switchSlots.push(slot);
-
-        const row = document.createElement('div');
-        row.className = 'da-drawer-toggle-row';
-        const info = document.createElement('div');
-        info.className = 'da-drawer-toggle-info';
-        const title = document.createElement('span');
-        title.className = 'da-drawer-toggle-title';
-        title.textContent = titleText;
-        const desc = document.createElement('span');
-        desc.className = 'da-drawer-toggle-desc';
-        desc.textContent = descText;
-        info.appendChild(title);
-        info.appendChild(desc);
-        row.appendChild(info);
-        row.appendChild(slot.host);
-        row.onclick = (e) => {
-            if (e.target === slot.host || slot.host.contains(e.target as Node)) {
-                return;
-            }
-            onToggle(!getValue());
-            slot.update();
-        };
-        return row;
+        this.drawerContentEl = content;
     }
 
     /**
@@ -259,13 +152,10 @@ export class DrawerEntry implements Disposable {
      * 释放抽屉入口与已挂载的宿主 DOM。
      */
     public dispose(): void {
-        this.unsubscribeSettings?.();
-        this.unsubscribeSettings = null;
-
-        for (const slot of this.switchSlots) {
-            slot.dispose();
+        if (this.drawerContentEl) {
+            render(null, this.drawerContentEl);
+            this.drawerContentEl = null;
         }
-        this.switchSlots.length = 0;
 
         if (this.wandItemEl) {
             this.wandItemEl.remove();

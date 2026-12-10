@@ -30,11 +30,11 @@ import { buildWorkflow, resolveSeed, type WorkflowVariables } from './workflow-b
 import {
     assertSupportedNativeLoraFiles,
     collectWorkflowAnchorHints,
-    hasWeilinNodeInGraph,
     injectNativeLoraNodes,
 } from './lora-graph-injector';
 import {
     applyTextLoraTagsToPrompt,
+    hasWeilinNodeInGraph,
     sanitizeLoraPromptsPure,
 } from '../../domain';
 import { resolveAssetMatch } from '../../util/asset-matcher';

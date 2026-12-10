@@ -10,8 +10,18 @@ import type {
     OutfitPresetData,
     PresetItem,
 } from '@types';
-import type { DnaTargetType, ValidatedDnaTrackingOp } from '../../../domain';
-import { getHostActiveChatId } from '../../../host/host-context';
+import {
+    normalizeCharacterData,
+    normalizeOutfitData,
+    normalizeTagKey,
+    readLayeredPartLayerRaw,
+    setLayeredPartLayerRaw,
+    splitTopLevelTags,
+    type DnaTargetType,
+    type MaterialPartSingleLayerKey,
+    type ValidatedDnaTrackingOp,
+} from '../../domain';
+import { getHostActiveChatId } from '../../host/host-context';
 import {
     aiChangeLogStore,
     settingsStore,
@@ -20,18 +30,9 @@ import {
     type AiChangeOpRecord,
     type AiChangeSource,
     type SessionMaterialStore,
-} from '../../../store';
-import {
-    normalizeCharacterData,
-    normalizeOutfitData,
-    normalizeTagKey,
-    readLayeredPartLayerRaw,
-    setLayeredPartLayerRaw,
-    splitTopLevelTags,
-    type MaterialPartSingleLayerKey,
-} from '../../material-definitions';
-import { promptInjector } from '../../prompt-injector';
-import { createScopedId } from '../../../util/format';
+} from '../../store';
+import { promptInjector } from '../prompt-injector';
+import { createScopedId } from '../../util/format';
 import { normalizeVisionPartsMap } from './archive-vision-task';
 import {
     withChatTrackingMutex,

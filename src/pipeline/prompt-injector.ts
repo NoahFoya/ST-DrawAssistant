@@ -31,8 +31,6 @@ import {
     type DrawAssistantSettings,
 } from '../store';
 import {
-    normalizeCharacterData,
-    normalizeOutfitData,
     resolveActiveMaterialExtractionConfig,
     resolveActiveMaterialFormatConfig,
 } from './material-definitions';
@@ -43,6 +41,8 @@ import {
     extractPairedTagBlocks,
     matchArchiveKeywords,
     matchKeywordToken,
+    normalizeCharacterData,
+    normalizeOutfitData,
     renderArchiveRowTemplate,
     renderMacroRowTemplate,
     resolvePromptTagPair,
@@ -50,8 +50,6 @@ import {
     sanitizeDrawingText,
     splitCommaKeywordTokens,
     stripTemplateComments,
-    stripThinkingAndComments,
-    type StripThinkingOptions,
 } from '../domain';
 import { getHostActiveChatId, getHostContext } from '../host';
 import { logger } from '../util/logger';
@@ -197,8 +195,6 @@ export interface ComputePromptInjectionsOptions {
     /** 仅计算指定的预设类型子集（缺省计算全部四类） */
     readonly channels?: PromptChannelId[];
 }
-
-export { stripThinkingAndComments, type StripThinkingOptions };
 
 /**
  * 剥离历史消息中的代码块、思考块、生图指令块与角色/服装档案块，防止已输出标签或草稿误触发关键词条目。

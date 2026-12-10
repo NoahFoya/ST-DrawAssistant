@@ -9,7 +9,6 @@
  */
 
 import type { ResolvedLoraSpec } from '@types';
-export { hasWeilinNodeInGraph } from '../../domain/provider-specs/comfyui-workflow';
 
 /** ComfyUI API 节点连线引用 `[nodeId, outputSlot]` */
 type ComfyNodeLink = [string, number];

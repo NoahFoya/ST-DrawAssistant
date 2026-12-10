@@ -10,20 +10,20 @@ import type {
     CharacterPresetData,
     OutfitPresetData,
 } from '@types';
-import { getHostActiveChatId } from '../../../host/host-context';
+import { getHostActiveChatId } from '../../host/host-context';
 import {
     aiChangeLogStore,
     settingsStore,
     type AiChangeOpRecord,
     type AiChangeOpStatusUpdate,
     type SessionMaterialStore,
-} from '../../../store';
+} from '../../store';
 import {
     readLayeredPartLayerRaw,
     setLayeredPartLayerRaw,
     type MaterialPartSingleLayerKey,
-} from '../../material-definitions';
-import { promptInjector } from '../../prompt-injector';
+} from '../../domain';
+import { promptInjector } from '../prompt-injector';
 import {
     withChatTrackingMutex,
     type DnaTrackDeps,

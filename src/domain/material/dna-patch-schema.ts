@@ -4,12 +4,13 @@
  * @remarks
  * 纯领域模块（仅依赖 `@types` 与 `domain/material`）：
  * - 校验 LLM 输出的标签级操作，逐条清洗：单条不合法仅丢弃该条并记录 rejection 详情；
- * - 严格禁止修改 `name` / `trigger` / `avatarId` 等身份主键与索引字段；
- * - 将 `switch_outfit` 自动拆分为 `unbind_outfit`（若有旧服装） + `bind_outfit`，便于精细审阅与逐条回退。
+ * - 严格禁止修改 `name` / `trigger` / `avatarId` 等身份主键与索引字段。
  */
 
 import type {
+    AiTrackingSettings,
     CharacterPartKey,
+    MaterialLibraryConfig,
     OutfitPartKey,
 } from '@types';
 import {
@@ -19,8 +20,62 @@ import {
     isCharacterPartState,
     isOutfitPartKey,
     isOutfitPartState,
-} from '../material/part-specs';
-import { splitTopLevelTags } from '../material/material-tag-parser';
+} from './part-specs';
+import { splitTopLevelTags } from './material-tag-parser';
+
+export type { AiTrackingMode, AiTrackingSettings } from '@types';
+
+export const DEFAULT_AI_TRACKING_SETTINGS: AiTrackingSettings = Object.freeze({
+    enabled: false,
+    mode: 'manual',
+    windowFloors: 3,
+    everyNFloors: 3,
+    debounceMs: 1500,
+    allowNewOutfits: true,
+    onlyMatchedCharacters: true,
+    includeCardInfo: false,
+});
+
+/** 解析素材库配置下的楼层追踪配置（缺失键按默认值补齐） */
+export function resolveMaterialAiTracking(
+    materialConfig?: Partial<MaterialLibraryConfig> | null
+): AiTrackingSettings {
+    const raw = materialConfig?.aiTracking;
+    if (!raw || typeof raw !== 'object') {
+        return { ...DEFAULT_AI_TRACKING_SETTINGS };
+    }
+    return {
+        enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_AI_TRACKING_SETTINGS.enabled,
+        mode:
+            raw.mode === 'manual' || raw.mode === 'confirm' || raw.mode === 'auto'
+                ? raw.mode
+                : DEFAULT_AI_TRACKING_SETTINGS.mode,
+        windowFloors:
+            typeof raw.windowFloors === 'number' && Number.isFinite(raw.windowFloors)
+                ? raw.windowFloors
+                : DEFAULT_AI_TRACKING_SETTINGS.windowFloors,
+        everyNFloors:
+            typeof raw.everyNFloors === 'number' && Number.isFinite(raw.everyNFloors)
+                ? raw.everyNFloors
+                : DEFAULT_AI_TRACKING_SETTINGS.everyNFloors,
+        debounceMs:
+            typeof raw.debounceMs === 'number' && Number.isFinite(raw.debounceMs)
+                ? raw.debounceMs
+                : DEFAULT_AI_TRACKING_SETTINGS.debounceMs,
+        allowNewOutfits:
+            typeof raw.allowNewOutfits === 'boolean'
+                ? raw.allowNewOutfits
+                : DEFAULT_AI_TRACKING_SETTINGS.allowNewOutfits,
+        onlyMatchedCharacters:
+            typeof raw.onlyMatchedCharacters === 'boolean'
+                ? raw.onlyMatchedCharacters
+                : DEFAULT_AI_TRACKING_SETTINGS.onlyMatchedCharacters,
+        includeCardInfo:
+            typeof raw.includeCardInfo === 'boolean'
+                ? raw.includeCardInfo
+                : DEFAULT_AI_TRACKING_SETTINGS.includeCardInfo,
+    };
+}
 
 export type DnaTargetType = 'character' | 'outfit';
 export type DnaTrackingLayer =
@@ -117,7 +172,7 @@ export interface UnbindOutfitOp {
     readonly reason: string;
 }
 
-/** 校验与标准化（`switch_outfit` 已拆分）后的单项操作联合类型 */
+/** 校验与标准化后的单项操作联合类型 */
 export type ValidatedDnaTrackingOp =
     | AddTagsOp
     | RemoveTagsOp
@@ -193,7 +248,7 @@ function filterAllowedPartsRecord(
     return Object.keys(clean).length > 0 ? clean : undefined;
 }
 
-/** 校验大模型返回的结构化操作列表，逐条白名单过滤并自动拆分 `switch_outfit` */
+/** 校验大模型返回的结构化操作列表并逐条白名单过滤 */
 export function validateDnaPatchPayload(
     rawInput: unknown,
     options: ValidateDnaPatchOptions = {}
@@ -369,31 +424,6 @@ export function validateDnaPatchPayload(
                 op: opName,
                 characterId,
                 outfitId,
-                reason,
-            });
-            continue;
-        }
-
-        if (opName === 'switch_outfit') {
-            const characterId = cleanString(obj.characterId);
-            const fromOutfitId = cleanString(obj.fromOutfitId);
-            const toOutfitId = cleanString(obj.toOutfitId);
-            if (!isSafeKey(characterId) || !isSafeKey(toOutfitId)) {
-                pushReject(i, opName, 'switch_outfit 缺少有效的 characterId 或 toOutfitId');
-                continue;
-            }
-            if (fromOutfitId && isSafeKey(fromOutfitId) && fromOutfitId !== toOutfitId) {
-                ops.push({
-                    op: 'unbind_outfit',
-                    characterId,
-                    outfitId: fromOutfitId,
-                    reason,
-                });
-            }
-            ops.push({
-                op: 'bind_outfit',
-                characterId,
-                outfitId: toOutfitId,
                 reason,
             });
             continue;

@@ -95,6 +95,8 @@ export function MaterialsTab(props: { state: MaterialsState }): VNode {
                     charController={state.charController}
                     outfitController={state.outfitController}
                     sessionMaterialSignal={state.sessionMaterialSignal}
+                    materialConfigSignal={state.materialConfigSignal}
+                    trackingController={state.trackingController}
                     hasActiveChat={state.hasActiveChatSignal.value}
                     onUpdateSessionConfig={(patch) => state.updateSessionMaterialConfig(patch)}
                     onUpdateSessionRule={(kind, id, patch) =>

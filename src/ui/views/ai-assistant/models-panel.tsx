@@ -140,7 +140,7 @@ function ChannelConfigCard(props: {
                 <div className="da-ai-channel-actions">
                     <ButtonControl
                         size="sm"
-                        variant="secondary"
+                        variant="primary"
                         label={PANEL_UI.actions.testConnection}
                         loading={feedback.status === 'testing'}
                         loadingText={PANEL_UI.actions.testing}
@@ -157,6 +157,10 @@ function ChannelConfigCard(props: {
                 </div>
             }
         >
+            <div className="da-section-banner">
+                <span className="da-section-banner__title">连接配置</span>
+            </div>
+
             <FormFieldView
                 label={FIELDS_UI.enabled.label}
                 tooltip={FIELDS_UI.enabled.tooltip}
@@ -223,6 +227,10 @@ function ChannelConfigCard(props: {
                 />
             </FormFieldView>
 
+            <div className="da-section-banner">
+                <span className="da-section-banner__title">模型选择</span>
+            </div>
+
             {cachedOptions.length > 0 && (
                 <FormFieldView
                     label={FIELDS_UI.cachedModelSelect.label}
@@ -253,6 +261,10 @@ function ChannelConfigCard(props: {
                     onChange={(val) => onUpdate({ model: val.trim() })}
                 />
             </FormFieldView>
+
+            <div className="da-section-banner">
+                <span className="da-section-banner__title">采样与推理参数</span>
+            </div>
 
             <FormFieldView
                 label={FIELDS_UI.timeoutSec.label}

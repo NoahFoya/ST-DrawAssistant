@@ -10,24 +10,26 @@ import type { CharacterPresetData, PresetItem } from '@types';
 import {
     extractJsonFromLlmOutput,
     matchArchiveKeywords,
+    resolveMaterialAiTracking,
     sanitizeDrawingText,
+    serializeParts,
     validateDnaPatchPayload,
-} from '../../../domain';
+} from '../../domain';
 import {
     getHostActiveCharacterCardInfo,
     getHostActiveChatId,
     getHostChatMessages,
     type HostChatMessageSliceItem,
-} from '../../../host/host-context';
+} from '../../host/host-context';
 import {
     aiChangeLogStore,
     settingsStore,
     type AiChangeFloorFingerprint,
     type AiChangeLogEntry,
-} from '../../../store';
-import { logger } from '../../../util/logger';
-import { serializeParts } from '../../material-definitions';
-import { aiAssistantService, type AiAssistantService } from '../ai-assistant-service';
+} from '../../store';
+import { logger } from '../../util/logger';
+import { aiAssistantApi, type AiAssistantPluginApi } from '../llm';
+import { ensureMaterialTasksOnApi } from './register-material-tasks';
 import { applyValidatedDnaOps, previewValidatedDnaOps } from './dna-track-planner';
 import {
     TextChannelNotConfiguredError,
@@ -48,10 +50,9 @@ export function computeFloorTextFingerprint(text: string): string {
 }
 
 function assertTextChannelReady(
-    aiService: Pick<AiAssistantService, 'getChannelConfig'> = aiAssistantService
+    aiApi: Pick<AiAssistantPluginApi, 'isChannelReady'> = aiAssistantApi
 ): void {
-    const cfg = aiService.getChannelConfig('text');
-    if (!cfg.enabled || !(cfg.baseUrl || '').trim() || !(cfg.model || '').trim()) {
+    if (!aiApi.isChannelReady('text')) {
         throw new TextChannelNotConfiguredError();
     }
 }
@@ -169,12 +170,13 @@ function buildCardInfoText(): string {
 export async function runDnaTrackRecentFloorsTask(
     options: RunDnaTrackOptions = {}
 ): Promise<RunDnaTrackResult> {
-    const aiService = options.aiService ?? aiAssistantService;
+    const aiApi = options.aiApi ?? aiAssistantApi;
+    ensureMaterialTasksOnApi(aiApi);
     const settings = options.settings ?? settingsStore;
     const sessionStore = options.sessionMaterials ?? settingsStore.sessionMaterials;
     const changeLog = options.changeLog ?? aiChangeLogStore;
     const chatId = options.getChatId?.() ?? getHostActiveChatId() ?? '__memory__';
-    const trackingCfg = aiService.getAiSettings().tracking;
+    const trackingCfg = resolveMaterialAiTracking(settings.get('materialConfig'));
     const promptStartTag = settings.get('promptStartTag');
 
     const { formattedText, floorRange, fingerprints } = collectRecentCleanFloors(
@@ -223,7 +225,7 @@ export async function runDnaTrackRecentFloorsTask(
         };
     }
 
-    assertTextChannelReady(aiService);
+    assertTextChannelReady(aiApi);
 
     if (options.signal?.aborted) {
         throw new DOMException('追踪已取消', 'AbortError');
@@ -263,14 +265,16 @@ export async function runDnaTrackRecentFloorsTask(
         trackingCfg.allowNewOutfits ? '是' : '否'
     }；仅追踪已匹配且活跃角色：${trackingCfg.onlyMatchedCharacters ? '是' : '否'}。`;
 
-    const response = await aiService.executeTaskPreset(
+    const response = await aiApi.executeTask(
         'dna_track_recent_floors',
         {
-            cardInfo,
-            sessionMaterials: JSON.stringify(sessionMaterialsPayload, null, 2),
-            recentChanges,
-            recentFloors: formattedText,
             taskInstruction: instruction,
+            markers: {
+                card_info: cardInfo,
+                session_materials: JSON.stringify(sessionMaterialsPayload, null, 2),
+                recent_changes: recentChanges,
+                recent_floors: formattedText,
+            },
             extraVars: {
                 'task.allow_new_outfits': String(trackingCfg.allowNewOutfits),
                 'task.window_floors': String(trackingCfg.windowFloors),

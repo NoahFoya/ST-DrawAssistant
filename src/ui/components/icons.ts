@@ -263,6 +263,8 @@ export const ICON_SHAPES = {
     chevronRight: [['polyline', { points: '9 18 15 12 9 6' }]],
     /** 下拉箭头 */
     chevronDown: [['polyline', { points: '6 9 12 15 18 9' }]],
+    /** 上拉/上移箭头 */
+    chevronUp: [['polyline', { points: '18 15 12 9 6 15' }]],
     /** 上下双箭头（展开全部） */
     chevronsUpDown: [
         ['polyline', { points: '7 15 12 20 17 15' }],

@@ -29,20 +29,20 @@ import {
     type DrawAssistantSettings,
     type ResolvedSessionMaterialItem,
 } from '../store';
+import { resolveActiveMaterialFormatConfig } from './material-definitions';
 import {
     CHARACTER_PART_DEFS,
-    OUTFIT_PART_DEFS,
     CHARACTER_PART_STATES,
-    OUTFIT_PART_STATES,
     CHARACTER_PART_STATE_LABELS,
+    OUTFIT_PART_DEFS,
+    OUTFIT_PART_STATES,
     OUTFIT_PART_STATE_LABELS,
+    dedupeCommaTags,
     normalizeCharacterData,
     normalizeOutfitData,
-    dedupeCommaTags,
-    resolveActiveMaterialFormatConfig,
     resolvePartTagsForState,
-} from './material-definitions';
-import { splitKeywordTokens } from '../domain';
+    splitKeywordTokens,
+} from '../domain';
 import { logger } from '../util/logger';
 
 /** 统一的可展开宏预设条目结构（角色或服装） */

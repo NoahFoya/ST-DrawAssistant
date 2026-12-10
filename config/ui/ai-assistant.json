@@ -2,18 +2,17 @@
   "$schema": "st-drawassistant-ui-catalog-v1",
   "subTabs": {
     "models": "模型与接口",
-    "prompts": "提示词预设",
-    "tracking": "楼层追踪"
+    "prompts": "提示词预设"
   },
   "modelsPanel": {
     "channels": {
       "text": {
         "title": "纯文本推理通道 (Text)",
-        "subtitle": "用于近期楼层角色特征追踪与文本类辅助分析任务，不占用酒馆主对话连接"
+        "subtitle": "用于文本类结构化分析与辅助推理任务，不占用酒馆主对话连接"
       },
       "vision": {
         "title": "多模态视觉通道 (Vision)",
-        "subtitle": "用于参考图识图建档与对照修正任务，需配置支持图片输入的视觉模型"
+        "subtitle": "用于多模态图像理解与视觉特征分析任务，需配置支持图片输入的视觉模型"
       }
     },
     "fields": {
@@ -62,11 +61,11 @@
       "timeoutSec": {
         "label": "请求超时",
         "unit": "秒",
-        "tooltip": "单次对话或识图请求的最长等待时间（10–600 秒）。"
+        "tooltip": "单次对话或视觉理解请求的最长等待时间（10–600 秒）。"
       },
       "temperature": {
         "label": "采样温度",
-        "tooltip": "控制输出随机性（0.0–2.0）。结构化建档与追踪建议保持 0.1–0.4 之间以提升稳定性。"
+        "tooltip": "控制输出随机性（0.0–2.0）。结构化抽取与推理分析建议保持 0.1–0.4 之间以提升稳定性。"
       },
       "maxTokens": {
         "label": "最大输出 Token",
@@ -104,16 +103,11 @@
   "promptsPanel": {
     "taskCard": {
       "title": "任务与提示词预设",
-      "subtitle": "按任务选择或定制模块化提示词预设，支持条目前后排布、分组开关、[单选] 互斥与 SillyTavern 对话预设导入"
+      "subtitle": "为外部注册任务选择或定制模块化提示词预设，支持条目前后排布、分组开关、[单选] 互斥与 SillyTavern 对话预设导入"
     },
     "taskSelector": {
       "label": "目标任务",
-      "tooltip": "切换要编辑和使用的内置 AI 助手任务。",
-      "options": {
-        "archive_from_image": "参考图识图建档",
-        "archive_refine_from_image": "参考图对照修正",
-        "dna_track_recent_floors": "近期楼层角色追踪"
-      }
+      "tooltip": "切换要编辑与使用的已注册外部业务 AI 任务。"
     },
     "actions": {
       "restoreBuiltin": "恢复内置默认",
@@ -129,18 +123,18 @@
     },
     "samplingCard": {
       "title": "预设采样参数覆盖",
-      "subtitle": "仅作用于当前提示词预设；选择「跟随通道默认」或留空时自动沿用模型通道的基础配置"
+      "subtitle": "仅作用于当前提示词预设；未覆盖或选择「跟随通道默认」时自动沿用模型通道的基础配置"
     },
     "samplingFields": {
       "temperature": {
         "label": "覆盖采样温度",
-        "placeholder": "跟随通道（留空表示不覆盖）",
-        "tooltip": "可选范围 0.0–2.0；填 0–2 的数值即可单独覆盖所选通道默认温度，清空即恢复跟随通道。"
+        "placeholder": "跟随通道（不覆盖）",
+        "tooltip": "可选范围 0.0–2.0；点击「覆盖」即可单独覆盖所选通道默认温度，点击「继承」恢复跟随通道。"
       },
       "maxTokens": {
         "label": "覆盖最大输出 Token",
-        "placeholder": "跟随通道（留空表示不覆盖）",
-        "tooltip": "可选范围 128–65536；留空表示沿用通道默认上限。"
+        "placeholder": "跟随通道（不覆盖）",
+        "tooltip": "可选范围 128–65536；未覆盖时沿用通道默认上限。"
       },
       "reasoningEffort": {
         "label": "覆盖推理强度",
@@ -177,16 +171,11 @@
       },
       "marker": {
         "label": "动态占位标记",
-        "tooltip": "指定由运行期上下文自动填入的动态标记；上下文为空时将自动省略整条消息。",
+        "tooltip": "指定由运行期上下文自动填入的动态标记（按当前任务声明提供可选列表）；上下文为空时将自动省略整条消息。",
         "options": {
           "none": "无（普通文本条目）",
           "schema_spec": "schema_spec · 输出结构说明",
           "reference_image": "reference_image · 参考图片输入",
-          "existing_archive": "existing_archive · 已有档案草稿",
-          "session_materials": "session_materials · 当前会话档案",
-          "recent_floors": "recent_floors · 近期对话楼层",
-          "recent_changes": "recent_changes · 近期追踪变动",
-          "card_info": "card_info · 角色卡基础设定",
           "task_instruction": "task_instruction · 任务补充说明"
         }
       },
@@ -198,103 +187,7 @@
     },
     "previewCard": {
       "title": "实时编译预览",
-      "subtitle": "使用示例上下文即时演示注释剥离、变量求值、动态占位填充与估算 Token 预算"
-    }
-  },
-  "visionModal": {
-    "extractTitle": "AI 参考图识图建档",
-    "extractSubtitle": "调用多模态视觉模型分析参考图像，提取角色与服装标签后提交审阅确认",
-    "refineTitle": "AI 对照参考图修正档案",
-    "refineSubtitle": "对照参考图像与当前编辑器草稿合并修补字段（仅写入草稿区，确认无误后需手动保存）",
-    "scopeLabel": "识别范围",
-    "scopes": {
-      "character": "仅角色档案",
-      "both": "角色 + 配套服装",
-      "outfit": "仅服装档案"
-    },
-    "strategyLabel": "草稿合并策略",
-    "strategies": {
-      "fill_empty": "仅补全空字段与空部位",
-      "overwrite": "覆盖更新已识别部位（未提及保留）"
-    },
-    "imageLabel": "参考图片来源",
-    "useCurrentAvatarBtn": "使用当前参考图",
-    "uploadTempBtn": "选择/上传临时图片",
-    "noteLabel": "补充识别提示（可选）",
-    "notePlaceholder": "例如：重点关注发型颜色、耳饰细节或外衣层搭结构...",
-    "notConfiguredTitle": "尚未配置多模态视觉模型通道",
-    "notConfiguredDesc": "使用 AI 识图功能前，需在「AI 助手 → 模型与接口」开启「多模态视觉通道」并填写接口地址与模型 ID。",
-    "goConfigBtn": "前往配置视觉模型",
-    "startExtractBtn": "开始识图建档",
-    "startRefineBtn": "开始对照修正",
-    "runningBtn": "正在识别分析...",
-    "cancelTaskBtn": "取消识别",
-    "closeBtn": "关闭"
-  },
-  "trackingPanel": {
-    "settingsCard": {
-      "title": "近期楼层角色特征动态追踪",
-      "subtitle": "阅读故事近期对话，自动提取外观变动、临时损伤与换装行为并同步至当前会话档案（不改写全局预设库）"
-    },
-    "fields": {
-      "enabled": {
-        "label": "启用楼层追踪模块",
-        "tooltip": "开启后允许通过手动触发、审阅确认或全自动静默模式同步近期故事中的角色外观与服装变化。"
-      },
-      "mode": {
-        "label": "触发执行模式",
-        "tooltip": "选择楼层变化后的追踪时机：手动触发、到达间隔后弹出审阅确认，或自动静默同步并附带撤销按钮。",
-        "options": {
-          "manual": "仅手动触发",
-          "confirm": "自动分析并在应用前弹窗审阅",
-          "auto": "全自动静默同步（附撤销提示）"
-        }
-      },
-      "windowFloors": {
-        "label": "分析窗口楼层数",
-        "unit": "层",
-        "tooltip": "每次分析抽取最近 N 条有效对话楼层（范围 1–10 层）。"
-      },
-      "everyNFloors": {
-        "label": "自动追踪间隔",
-        "unit": "层",
-        "tooltip": "自动或审阅模式下，每累计产生多少个有效 AI 回复楼层后触发一轮追踪（1–20 层）。"
-      },
-      "debounceMs": {
-        "label": "触发静默防抖",
-        "unit": "毫秒",
-        "tooltip": "收到 AI 回复后等待流式渲染或连续编辑稳定的防抖延迟（300–10000 毫秒，默认 1500）。"
-      },
-      "onlyMatchedCharacters": {
-        "label": "仅追踪出场/已激活角色",
-        "tooltip": "开启后仅当近期楼层中出现当前会话角色的名称/别名，或存在常驻激活角色时才调用文本大模型；无人出场时自动跳过请求。"
-      },
-      "allowNewOutfits": {
-        "label": "允许自动新建服装档案",
-        "tooltip": "允许 AI 在检测到角色换穿全新款式服装时于当前会话下新建对应服装并自动绑定。"
-      },
-      "includeCardInfo": {
-        "label": "注入角色卡基础设定",
-        "tooltip": "附带当前聊天所绑角色卡的名称、性格与外貌设定摘要，帮助追踪模型更准确理解人物特征。"
-      }
-    },
-    "actionCard": {
-      "title": "手动执行与诊断",
-      "subtitle": "对当前聊天近期对话立即执行一次追踪分析，调用前会自动校验「纯文本推理」模型通道",
-      "notConfiguredTitle": "尚未配置纯文本推理模型通道",
-      "notConfiguredDesc": "运行角色追踪前需先在「模型与接口」开启「纯文本推理通道」并完成服务地址与模型填写。",
-      "goModelsBtn": "前往配置纯文本模型",
-      "runNowBtn": "立即追踪近期楼层",
-      "runningBtn": "正在分析近期楼层...",
-      "cancelBtn": "取消本次追踪"
-    },
-    "historyCard": {
-      "title": "当前会话变更日志与回退",
-      "subtitle": "记录每轮 AI 修改的触发依据与字段前后快照（最多保存 50 批），支持单条精确回退及冲突防覆盖保护",
-      "emptyHint": "当前聊天会话下暂无 AI 追踪变更记录。",
-      "clearAllBtn": "清空日志",
-      "revertEntryBtn": "撤销本批",
-      "revertOpBtn": "回退此项"
+      "subtitle": "使用任务示例上下文即时演示注释剥离、变量求值、动态占位填充与估算 Token 预算"
     }
   }
 }

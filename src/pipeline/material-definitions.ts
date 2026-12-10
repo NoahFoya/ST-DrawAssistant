@@ -2,8 +2,8 @@
  * 素材提取与格式化默认预设解析及 Token 统计协调入口 (`material-definitions.ts`)。
  *
  * @remarks
- * 纯词法拆解、部位规范、数据结构归一化与校验规则已下沉至 `@domain/material`；
- * 本文件仅保留依赖静态 JSON 预设与全局设置快照的协调函数，并重导出纯领域符号保持兼容。
+ * 纯词法拆解、部位规范、数据结构归一化与校验规则位于 `@domain/material`；
+ * 本文件仅保留依赖静态 JSON 预设与全局设置快照的协调函数。
  */
 
 import type {
@@ -20,8 +20,6 @@ import {
 } from '../domain/material';
 import defaultMaterialExtractionsJson from '../../config/presets/material-extractions.json';
 import defaultMaterialFormatsJson from '../../config/presets/material-formats.json';
-
-export * from '../domain/material';
 
 /** 默认楼层档案解析提取配置 */
 export const DEFAULT_MATERIAL_EXTRACTION_CONFIG: CharacterExtractionConfig = structuredClone(

@@ -4,7 +4,7 @@
  * @remarks
  * 将酒馆导出的对话预设 JSON 映射为 AI 助手的模块化 `AiPromptPreset`：
  * - 从 `prompt_order` 优先读取 `100001`（其次 `100000`）中的排列顺序与 `orderItem.enabled` 开关状态；
- * - 映射 `chatHistory` 占位符为 `recent_floors`，对其余不支持的酒馆原生占位符自动停用并记录告警；
+ * - 映射 `chatHistory` 占位符为 `options.chatHistoryMarker`（默认 `chat_history`，调用方亦可指定自定义标记名），对其余不支持的酒馆原生占位符自动停用并记录告警；
  * - 仅对 `injection_position === 1`（绝对深度）输出按序编排警告，`0` 视为正常顺序条；
  * - 转换 `temperature`、`openai_max_tokens` 与 `reasoning_effort`（`auto->default`、`min->low`）。
  */
@@ -126,7 +126,8 @@ function convertStPromptItem(
         mappedMarkers: number;
         disabledUnsupportedMarkers: number;
         depthPositionWarnings: number;
-    }
+    },
+    chatHistoryMarker: string
 ): AiPromptEntry {
     const rawId = typeof raw.identifier === 'string' && raw.identifier.trim()
         ? raw.identifier.trim()
@@ -159,7 +160,7 @@ function convertStPromptItem(
                 name,
                 role,
                 enabled: effectiveEnabled,
-                marker: 'recent_floors',
+                marker: chatHistoryMarker,
                 content,
             };
         }
@@ -189,6 +190,7 @@ export function importSillyTavernPreset(
     options: {
         readonly taskId: AiTaskId;
         readonly presetName?: string;
+        readonly chatHistoryMarker?: string;
     }
 ): StPresetImportResult {
     let parsed: unknown = rawInput;
@@ -267,9 +269,10 @@ export function importSillyTavernPreset(
         }
     }
 
+    const chatHistoryMarker = (options.chatHistoryMarker || '').trim() || 'chat_history';
     const usedIds = new Set<string>();
     const entries: AiPromptEntry[] = orderedPairs.map((pair, idx) =>
-        convertStPromptItem(pair.item, pair.enabled, idx, usedIds, warnings, counters)
+        convertStPromptItem(pair.item, pair.enabled, idx, usedIds, warnings, counters, chatHistoryMarker)
     );
 
     const reasoningEffort = mapStReasoningEffort(doc.reasoning_effort, warnings);

@@ -6,12 +6,16 @@
  * 并将宿主事件绑定与时序协调委托给 {@link HostEventBridge} 与 {@link floorCoordinator}。
  */
 
+import { resolveMaterialAiTracking } from './domain';
 import { HostEventBridge, isHostContextAvailable } from './host';
 import { AssetSyncCoordinator } from './pipeline/asset-sync-coordinator';
 import { floorCoordinator } from './pipeline/floor-coordinator';
 import { generationOrchestrator } from './pipeline/generation-orchestrator';
-import { floorTrackerController } from './pipeline/llm/floor-tracker-controller';
-import type { PlannedDnaOpPreview } from './pipeline/llm/tasks/dna-track-task';
+import {
+    ensureMaterialAiTasksRegistered,
+    floorTrackerController,
+    type PlannedDnaOpPreview,
+} from './pipeline/material-ai';
 import {
     hostRegexService,
     shouldSyncHostRegexOnSettingsUpdate,
@@ -226,6 +230,7 @@ export async function initOnce(): Promise<void> {
                 Toast.error('默认预设初始化失败，请检查静态预设资源后重试');
                 return;
             }
+            ensureMaterialAiTasksRegistered();
 
             if (floorCoordinator.getLifecycleGeneration() !== expectedLifecycleGen) {
                 return;
@@ -404,7 +409,7 @@ export async function initOnce(): Promise<void> {
             unbindSettingsSync = eventBus.on('settings:updated', (payload) => {
                 const nowEnabled = settingsStore.get('enabled');
                 const nowAutoGenerate = settingsStore.get('autoGenerate');
-                const trackingCfg = settingsStore.get('aiAssistant')?.tracking;
+                const trackingCfg = resolveMaterialAiTracking(settingsStore.get('materialConfig'));
                 if (!nowEnabled || !nowAutoGenerate) {
                     floorCoordinator.clearAutoGenTicket();
                     floorCoordinator.abortActiveAutoGenWaits();

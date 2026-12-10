@@ -20,11 +20,15 @@ import type {
     PresetItem,
 } from '@types';
 import {
+    CHAR_PART_GROUPS,
     CHARACTER_PART_DEFS,
     OUTFIT_PART_DEFS,
+    OUTFIT_PART_GROUPS,
+    matchesOutfitId,
+} from '../../../domain';
+import {
     computeCharacterTokenStats,
     computeOutfitTokenStats,
-    matchesOutfitId,
 } from '../../../pipeline/material-definitions';
 import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
 import { bindDelegatedTagAutocomplete } from '../../composite/tag-autocomplete';
@@ -37,9 +41,7 @@ import {
 } from '../../framework';
 import {
     AvatarBox,
-    CHAR_PART_GROUPS,
     MaterialPartsManager,
-    OUTFIT_PART_GROUPS,
 } from './material-types';
 
 const PROFILE_EDITOR_UI = uiCatalog.promptsAndMaterials.materialsTab.profileEditor;

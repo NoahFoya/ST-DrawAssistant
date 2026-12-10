@@ -10,7 +10,7 @@ import { ButtonControl } from '../../framework';
 import { openAiVisionArchiveModal } from '../../modal/ai-vision-archive-modal';
 import { openArchiveConfirmModal } from '../../modal/archive-confirm-modal';
 import type { PresetController } from '../../state';
-import { normalizeOutfitData } from '../../../pipeline/material-definitions';
+import { normalizeOutfitData } from '../../../domain';
 import { MaterialProfileEditor } from './material-profile-editor';
 
 export interface OutfitPanelProps {

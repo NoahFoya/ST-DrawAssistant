@@ -10,15 +10,9 @@
 import type {
     DrawingTask,
     DrawingTaskStatus,
-    GenerationProvider,
-    GenerationRequest,
-    GenerationResult,
-    ImageGenerationMetadata,
-    ImageStorageQuality,
     ProviderRegistry,
     ProviderType,
     SlotMountTarget,
-    StoredImageRecord,
     TaskDestination,
 } from '@types';
 import { providerRegistry } from '../provider/registry';
@@ -30,18 +24,11 @@ import {
     promptPipeline,
 } from './prompt-pipeline';
 import { settingsStore, type SettingsStore } from '../store/settings-store';
-import { DEFAULT_TASK_TIMEOUT_MS } from '../config/constants';
 import { eventBus, type EventBus } from '../util/event-bus';
 import { sessionLifecycle, type SessionLifecycleManager } from './session-lifecycle';
 import { logger } from '../util/logger';
-import { applyImageStorageQuality } from '../util/image-compress';
-import {
-    ensureImageBlobMetadata,
-    extractGenerationMetadataFromBytes,
-    type ExtractedImageMetadata,
-} from '../util/image-metadata';
-import { ensureValidImageBlob } from '../util/http-client';
 import { getHostActiveChatId, getHostChatMessage } from '../host';
+import { executeDrawingTaskPipeline } from './generation-task-runner';
 
 /** 提交生图任务参数选项 */
 export interface SubmitTaskOptions {
@@ -706,13 +693,7 @@ export class GenerationOrchestrator {
     }
 
     /**
-     * 执行单个生图任务。
-     *
-     * 包含以下流程：
-     * 1. 将任务状态更新为 generating 并建立超时与取消控制；
-     * 2. 调用对应 Provider 发送生图请求，支持超时与取消；
-     * 3. 生成完成后保存图片至本地存储，并将任务状态更新为 completed；
-     * 4. 若仍在原会话中，同步回写楼层消息（内部按 saveToServer 配置执行服务端转存）并触发 image:ready 事件；跨会话完成时仅保留在本地图库。
+     * 委托单任务执行流程推进单个生图任务。
      *
      * @param taskId 待执行任务标识符
      */
@@ -721,408 +702,36 @@ export class GenerationOrchestrator {
         const isEpochStale = (): boolean =>
             this._isDisposed || this._lifecycleEpoch !== capturedEpoch;
 
-        const task = this._tasks.get(taskId);
-        if (!task) {
-            if (!isEpochStale()) {
-                this._activeCount = Math.max(0, this._activeCount - 1);
-                this.processQueue();
-            }
-            return;
-        }
-
-        // 1. 使用任务入队时分配的唯一主键 imageId
-        const imageId = task.imageId;
-        if (!imageId) {
-            if (!isEpochStale()) {
-                this.finalizeFailure(taskId, '生图任务缺少有效的图像标识符');
-                this._activeCount = Math.max(0, this._activeCount - 1);
-                this.processQueue();
-            }
-            return;
-        }
-
-        // 2. 先注册 AbortController，确保同步状态事件回调触发取消时可立即中止
-        const controller = new AbortController();
-        this._controllers.set(taskId, controller);
-
-        // 3. 将任务状态更新为 generating
-        this.transitionTaskStatus(taskId, 'generating', { imageId });
-
-        if (isEpochStale()) {
-            return;
-        }
-
-        if (controller.signal.aborted || this.isTaskCancelled(taskId)) {
-            this._controllers.delete(taskId);
-            if (!isEpochStale()) {
-                this._activeCount = Math.max(0, this._activeCount - 1);
-                this.processQueue();
-            }
-            return;
-        }
-
-        let isTimedOut = false;
-        let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
-        let timeoutMs = DEFAULT_TASK_TIMEOUT_MS;
-
-        const clearTaskTimer = (): void => {
-            if (timeoutTimer !== null) {
-                clearTimeout(timeoutTimer);
-                timeoutTimer = null;
-            }
-            this._timeoutTimers.delete(taskId);
-        };
-
-        const checkAbortedOrTimedOut = async (savedId?: string): Promise<boolean> => {
-            const stale = isEpochStale();
-            const cancelled = this.isTaskCancelled(taskId);
-            if (!stale && !controller.signal.aborted && !cancelled && !isTimedOut) {
-                return false;
-            }
-            if (savedId) {
-                await this._storage.deleteImage(savedId).catch((delErr) => {
-                    logger.warn(`清理已取消/超时任务的未关联图像记录失败 [${savedId}]:`, delErr);
-                });
-            }
-            if (stale) {
-                return true;
-            }
-            if (cancelled) {
-                logger.info(`已取消任务退出，已丢弃未保存结果: ${taskId}`);
-            } else if (isTimedOut) {
-                const timeoutSec = Math.round(timeoutMs / 1000);
-                this.finalizeFailure(taskId, `生图服务响应超时 (${timeoutSec}s)`);
-            } else {
-                this.finalizeFailure(taskId, '生图任务已中止');
-            }
-            return true;
-        };
-
-        try {
-            const configuredTimeout = this._settingsStore.get('taskTimeoutMs');
-            timeoutMs =
-                typeof configuredTimeout === 'number' && configuredTimeout > 0
-                    ? configuredTimeout
-                    : DEFAULT_TASK_TIMEOUT_MS;
-
-            timeoutTimer = setTimeout(() => {
-                if (isEpochStale()) {
-                    return;
-                }
-                isTimedOut = true;
-                logger.warn(`任务执行超时 (${Math.round(timeoutMs / 1000)}s): ${taskId}`);
-                controller.abort(
-                    new DOMException(`Task timed out after ${timeoutMs}ms`, 'TimeoutError')
-                );
-            }, timeoutMs);
-            this._timeoutTimers.set(taskId, timeoutTimer);
-
-            // 4-6. 调度对应 Provider 执行生图请求
-            const generated = await this.runProviderGeneration(task, taskId, controller.signal);
-            if (isEpochStale() || !generated || (await checkAbortedOrTimedOut())) {
-                return;
-            }
-
-            // 7-8. 图像有效性校验、转码压缩与元数据写入
-            const processed = await this.transcodeAndEmbedMetadata(
-                task,
-                generated.provider,
-                generated.result,
-                checkAbortedOrTimedOut
-            );
-            if (isEpochStale() || !processed) {
-                return;
-            }
-
-            // 9-10. 本地 IndexedDB 持久化与同会话楼层插槽回写
-            const persisted = await this.persistAndNotifyFloor(
-                task,
-                taskId,
-                imageId,
-                processed.finalBlob,
-                processed.finalizedMetadata,
-                controller.signal,
-                clearTaskTimer,
-                checkAbortedOrTimedOut,
-                isEpochStale
-            );
-            if (isEpochStale() || !persisted) {
-                return;
-            }
-
-            // 11. 标记完成状态并广播事件
-            this.completeTaskExecution(
-                task,
-                taskId,
-                imageId,
-                processed.finalizedMetadata,
-                persisted.isGalleryDestination,
-                persisted.shouldEmitReady,
-                isEpochStale
-            );
-        } catch (err: unknown) {
-            this.handleTaskExecutionError(
-                taskId,
-                err,
-                controller,
-                isTimedOut,
-                timeoutMs,
-                isEpochStale
-            );
-        } finally {
-            clearTaskTimer();
-            if (!isEpochStale()) {
-                this._controllers.delete(taskId);
-            }
-
-            // 统一清空底图与蒙版引用（含 Blob 与 Base64 字符串），防止内存占用滞留
-            task.sourceImage = undefined;
-            task.maskImage = undefined;
-
-            // 仅在同生命周期纪元内递减活跃计数并调度后续队列
-            if (!isEpochStale()) {
-                this._activeCount = Math.max(0, this._activeCount - 1);
-                this.processQueue();
-            }
-        }
-    }
-
-    /** 阶段一：检索驱动、构建请求快照并调用对应 Provider 生成原始图像 */
-    private async runProviderGeneration(
-        task: DrawingTask,
-        taskId: string,
-        signal: AbortSignal
-    ): Promise<{ provider: GenerationProvider; result: GenerationResult } | null> {
-        const provider: GenerationProvider | undefined = this._registry.getProvider(task.providerType);
-        if (!provider) {
-            this.finalizeFailure(taskId, `未找到标识为 ${task.providerType} 的生图提供方`);
-            return null;
-        }
-
-        const request: GenerationRequest = {
-            prompt: task.prompt,
-            negativePrompt: task.negativePrompt,
-            promptSegments: task.promptSegments,
-            loras: task.loras,
-            sourceImage: task.sourceImage,
-            maskImage: task.maskImage,
-            parameters: task.parametersSnapshot,
-        };
-
-        const result = await provider.generate(request, signal);
-        return { provider, result };
-    }
-
-    /** 阶段二：校验原始图像、提取原生头信息、按配置转码压缩并补全元数据 */
-    private async transcodeAndEmbedMetadata(
-        task: DrawingTask,
-        provider: GenerationProvider,
-        result: GenerationResult,
-        checkAbortedOrTimedOut: (savedId?: string) => Promise<boolean>
-    ): Promise<{ finalBlob: Blob; finalizedMetadata: ImageGenerationMetadata } | null> {
-        const validatedRawBlob = await ensureValidImageBlob(
-            result?.blob,
-            provider.name || task.providerType
+        await executeDrawingTaskPipeline(
+            {
+                registry: this._registry,
+                storage: this._storage,
+                settingsStore: this._settingsStore,
+                eventBus: this._eventBus,
+                sessionLifecycle: this._sessionLifecycle,
+                getActiveChatId: this._getActiveChatId,
+                getTask: (id) => this._tasks.get(id),
+                isTaskCancelled: (id) => this.isTaskCancelled(id),
+                transitionTaskStatus: (id, status, extra) =>
+                    this.transitionTaskStatus(id, status, extra),
+                trackController: (id, controller) => this._controllers.set(id, controller),
+                untrackController: (id) => {
+                    this._controllers.delete(id);
+                },
+                trackTimeoutTimer: (id, timer) => this._timeoutTimers.set(id, timer),
+                untrackTimeoutTimer: (id) => {
+                    this._timeoutTimers.delete(id);
+                },
+                finalizeFailure: (id, errorMsg, rawError) =>
+                    this.finalizeFailure(id, errorMsg, rawError),
+                onTaskSettled: () => {
+                    this._activeCount = Math.max(0, this._activeCount - 1);
+                    this.processQueue();
+                },
+            },
+            taskId,
+            isEpochStale
         );
-        let extractedSource: ExtractedImageMetadata | undefined;
-        if (typeof validatedRawBlob.arrayBuffer === 'function') {
-            try {
-                const sourceBytes = new Uint8Array(await validatedRawBlob.arrayBuffer());
-                extractedSource = extractGenerationMetadataFromBytes(sourceBytes);
-            } catch {
-                // 忽略原图头部解析异常
-            }
-        }
-
-        const configuredQuality = (this._settingsStore.get('imageQuality') || 'original') as ImageStorageQuality;
-        const processedQualityBlob = await applyImageStorageQuality(validatedRawBlob, configuredQuality);
-
-        if (await checkAbortedOrTimedOut()) {
-            return null;
-        }
-
-        const supportsNegative = provider.supportsNegativePrompt !== false;
-        const finalizedMetadata: ImageGenerationMetadata = {
-            ...result.metadata,
-            prompt: result.metadata?.prompt ?? task.prompt,
-            negativePrompt: supportsNegative
-                ? (result.metadata?.negativePrompt ?? task.negativePrompt)
-                : undefined,
-            rawPrompt: result.metadata?.rawPrompt ?? task.rawPrompt,
-            rawNegativePrompt: supportsNegative
-                ? (result.metadata?.rawNegativePrompt ?? task.rawNegativePrompt)
-                : undefined,
-            resolvedPromptPresetId:
-                result.metadata?.resolvedPromptPresetId ?? task.resolvedPromptPresetId,
-            resolvedPromptPresetName:
-                result.metadata?.resolvedPromptPresetName ?? task.resolvedPromptPresetName,
-            resolvedDrawingPresetId:
-                result.metadata?.resolvedDrawingPresetId ?? task.resolvedDrawingPresetId,
-            resolvedDrawingPresetName:
-                result.metadata?.resolvedDrawingPresetName ?? task.resolvedDrawingPresetName,
-        };
-
-        const finalBlob = await ensureImageBlobMetadata({
-            processedBlob: processedQualityBlob,
-            metadata: finalizedMetadata,
-            comfyPromptGraph: result.comfyPromptGraph,
-            extractedSource,
-        });
-
-        if (await checkAbortedOrTimedOut()) {
-            return null;
-        }
-
-        return { finalBlob, finalizedMetadata };
-    }
-
-    /** 阶段三：持久化记录至本地 IndexedDB 并按目标会话回写楼层消息插槽 */
-    private async persistAndNotifyFloor(
-        task: DrawingTask,
-        taskId: string,
-        imageId: string,
-        finalBlob: Blob,
-        finalizedMetadata: ImageGenerationMetadata,
-        signal: AbortSignal,
-        clearTaskTimer: () => void,
-        checkAbortedOrTimedOut: (savedId?: string) => Promise<boolean>,
-        isEpochStale: () => boolean
-    ): Promise<{ isGalleryDestination: boolean; shouldEmitReady: boolean } | null> {
-        if (isEpochStale()) {
-            return null;
-        }
-        const record: StoredImageRecord = {
-            imageId,
-            taskId: task.taskId,
-            chatId: task.target?.chatId ?? task.sourceChatId,
-            mimeType: finalBlob.type || 'image/png',
-            byteSize: finalBlob.size,
-            status: 'ready',
-            metadata: finalizedMetadata,
-            createdAt: Date.now(),
-        };
-
-        await this._storage.saveImage(record, finalBlob);
-        clearTaskTimer();
-
-        if (await checkAbortedOrTimedOut(imageId)) {
-            return null;
-        }
-
-        const isGalleryDestination = task.destination === 'gallery' || !task.target;
-        let shouldEmitReady = true;
-        if (!isGalleryDestination && task.target) {
-            const currentChatId = this._getActiveChatId();
-            const isCrossSession = !currentChatId || currentChatId !== task.target.chatId;
-            if (isCrossSession) {
-                shouldEmitReady = false;
-                logger.info(
-                    `[GenerationOrchestrator] 任务 [${taskId}] 完成时当前活跃会话 (${currentChatId ?? 'none'}) 与目标会话 (${task.target.chatId}) 不一致，仅保存至 IndexedDB 图库`
-                );
-            } else {
-                let wroteSlot = false;
-                try {
-                    wroteSlot = await this._sessionLifecycle.updateMessageSlot(
-                        task.target,
-                        {
-                            imageId,
-                            ...(task.slotCommandHash ? { commandHash: task.slotCommandHash } : {}),
-                        },
-                        { signal }
-                    );
-                } catch (writeErr) {
-                    logger.error(`任务 [${taskId}] 楼层资产回写异常:`, writeErr);
-                }
-
-                // 仅在尚未实际写入宿主楼层时才回滚已入库图像并中断收尾，避免楼层引用指向已删除资产
-                if (isEpochStale() || (!wroteSlot && (await checkAbortedOrTimedOut(imageId)))) {
-                    if (!wroteSlot && isEpochStale()) {
-                        await checkAbortedOrTimedOut(imageId);
-                    }
-                    return null;
-                }
-            }
-        }
-
-        return { isGalleryDestination, shouldEmitReady };
-    }
-
-    /** 阶段四：更新任务完成态、广播 image:ready 通知并输出执行摘要日志 */
-    private completeTaskExecution(
-        task: DrawingTask,
-        taskId: string,
-        imageId: string,
-        finalizedMetadata: ImageGenerationMetadata,
-        isGalleryDestination: boolean,
-        shouldEmitReady: boolean,
-        isEpochStale: () => boolean
-    ): void {
-        if (isEpochStale()) {
-            return;
-        }
-        task.generationMetadata = finalizedMetadata;
-        this.transitionTaskStatus(taskId, 'completed', { imageId });
-
-        if (isEpochStale()) {
-            return;
-        }
-        if (shouldEmitReady) {
-            this._eventBus.emit('image:ready', {
-                imageId,
-                destination: isGalleryDestination ? 'gallery' : 'floor',
-                ...(task.target ? { target: task.target } : {}),
-                ...(task.sourceImageId ? { sourceImageId: task.sourceImageId } : {}),
-            });
-        }
-        const dimSummary =
-            finalizedMetadata.width && finalizedMetadata.height
-                ? `${finalizedMetadata.width}×${finalizedMetadata.height}`
-                : finalizedMetadata.aspectRatio || '--';
-        logger.info(
-            `生图任务执行成功: ${taskId} (资产 ID: ${imageId}, 引擎: ${task.providerType}, 模型: ${finalizedMetadata.baseModel || '默认'}, 规格: ${dimSummary}, 耗时: ${finalizedMetadata.durationMs ?? '-'}ms)`
-        );
-    }
-
-    /** 统一处理任务执行阶段抛出的超时、取消与服务异常 */
-    private handleTaskExecutionError(
-        taskId: string,
-        err: unknown,
-        controller: AbortController,
-        isTimedOut: boolean,
-        timeoutMs: number,
-        isEpochStale: () => boolean
-    ): void {
-        if (isEpochStale()) {
-            return;
-        }
-        if (this.isTaskCancelled(taskId)) {
-            logger.info(`已取消任务异常退出: ${taskId}`);
-            return;
-        }
-
-        const isInnerTimeout =
-            (err instanceof DOMException && err.name === 'TimeoutError') ||
-            (controller.signal.reason instanceof DOMException &&
-                controller.signal.reason.name === 'TimeoutError');
-        if (isTimedOut) {
-            const timeoutSec = Math.max(1, Math.round(timeoutMs / 1000));
-            this.finalizeFailure(taskId, `生图服务响应超时 (${timeoutSec}s)`, err);
-            return;
-        }
-        if (isInnerTimeout) {
-            this.finalizeFailure(taskId, '生图服务请求阶段响应超时', err);
-            return;
-        }
-
-        if (controller.signal.aborted) {
-            if (!isEpochStale()) {
-                this.finalizeFailure(taskId, '生图任务已中止', err);
-            }
-            return;
-        }
-
-        const errorMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : '生图服务执行异常');
-        this.finalizeFailure(taskId, errorMsg, err);
     }
 
     /**

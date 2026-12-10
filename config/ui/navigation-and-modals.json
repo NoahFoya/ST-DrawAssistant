@@ -98,7 +98,7 @@
       "isProvider": false,
       "guideSection": "materials",
       "quickPanelTabId": "materials",
-      "description": "角色与服装档案管理、分层标签解析、动态宏与自动提取设置"
+      "description": "角色与服装档案管理、分层标签解析、动态宏与楼层追踪设置"
     },
     {
       "id": "lexicon",
@@ -128,7 +128,7 @@
       "dividerBefore": false,
       "isProvider": false,
       "guideSection": "ai-assistant",
-      "description": "双能力模型通道连接配置、模块化提示词预设与会话角色特征追踪"
+      "description": "纯文本与视觉模型通道配置及开放任务模块化提示词预设工作台"
     },
     {
       "id": "gallery",
@@ -323,7 +323,7 @@
         },
         "aiAssistant": {
           "label": "AI 助手设置与提示词",
-          "desc": "文本与视觉模型通道参数、模块化提示词预设及楼层追踪设置（保留本地隔离密钥）"
+          "desc": "文本与视觉模型通道参数及开放任务模块化提示词预设（保留本地隔离密钥）"
         },
         "resetLocalLexicon": {
           "label": "清空本机联想词库",
@@ -590,6 +590,36 @@
       "negativePlaceholder": "过滤不需要的内容...",
       "cancelBtn": "取消",
       "confirmBtn": "确认重绘"
+    },
+    "visionArchive": {
+      "extractTitle": "AI 参考图识图建档",
+      "extractSubtitle": "调用多模态视觉模型分析参考图像，提取角色与服装标签后提交审阅确认",
+      "refineTitle": "AI 对照参考图修正档案",
+      "refineSubtitle": "对照参考图像与当前编辑器草稿合并修补字段（仅写入草稿区，确认无误后需手动保存）",
+      "scopeLabel": "识别范围",
+      "scopes": {
+        "character": "仅角色档案",
+        "both": "角色 + 配套服装",
+        "outfit": "仅服装档案"
+      },
+      "strategyLabel": "草稿合并策略",
+      "strategies": {
+        "fill_empty": "仅补全空字段与空部位",
+        "overwrite": "覆盖更新已识别部位（未提及保留）"
+      },
+      "imageLabel": "参考图片来源",
+      "useCurrentAvatarBtn": "使用当前参考图",
+      "uploadTempBtn": "选择/上传临时图片",
+      "noteLabel": "补充识别提示（可选）",
+      "notePlaceholder": "例如：重点关注发型颜色、耳饰细节或外衣层搭结构...",
+      "notConfiguredTitle": "尚未配置多模态视觉模型通道",
+      "notConfiguredDesc": "使用 AI 识图功能前，需在「AI 助手 → 模型与接口」开启「多模态视觉通道」并填写接口地址与模型 ID。",
+      "goConfigBtn": "前往配置视觉模型",
+      "startExtractBtn": "开始识图建档",
+      "startRefineBtn": "开始对照修正",
+      "runningBtn": "正在识别分析...",
+      "cancelTaskBtn": "取消识别",
+      "closeBtn": "关闭"
     }
   }
 }

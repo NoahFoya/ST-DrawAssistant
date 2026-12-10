@@ -10,6 +10,8 @@
  * - 经事件总线发出 `toast:show`（含撤销动作）与 `ui:open-ai-change-review`，保持 `pipeline -> ui` 零直接依赖。
  */
 
+import type { AiTrackingSettings } from '../../domain';
+import { resolveMaterialAiTracking } from '../../domain';
 import { getHostActiveChatId, getHostChatMessage } from '../../host/host-context';
 import {
     aiChangeLogStore,
@@ -20,7 +22,7 @@ import {
 import { eventBus } from '../../util/event-bus';
 import { logger } from '../../util/logger';
 import { floorCoordinator } from '../floor-coordinator';
-import type { AiAssistantService } from './ai-assistant-service';
+import type { AiAssistantPluginApi } from '../llm';
 import {
     TextChannelNotConfiguredError,
     revertChangeLogEntry,
@@ -28,11 +30,14 @@ import {
     type RevertOpOutcome,
     type RunDnaTrackOptions,
     type RunDnaTrackResult,
-} from './tasks/dna-track-task';
+} from './dna-track-task';
 
 export interface FloorTrackerControllerDeps {
     readonly settings?: Pick<SettingsStore, 'get'>;
-    readonly aiService?: Pick<AiAssistantService, 'getChannelConfig' | 'getAiSettings' | 'executeTaskPreset'>;
+    readonly aiApi?: Pick<
+        AiAssistantPluginApi,
+        'isChannelReady' | 'executeTask' | 'getTask' | 'registerTask'
+    >;
     readonly changeLog?: Pick<AiChangeLogStore, 'markEntriesStaleFromFloor' | 'notifyChatChanged'> &
         Partial<
             Pick<
@@ -63,11 +68,9 @@ export class FloorTrackerController {
         this.deps = deps;
     }
 
-    private getAiSettings() {
-        if (this.deps.aiService) {
-            return this.deps.aiService.getAiSettings();
-        }
-        return (this.deps.settings ?? settingsStore).get('aiAssistant');
+    private getTrackingSettings(): AiTrackingSettings {
+        const store = this.deps.settings ?? settingsStore;
+        return resolveMaterialAiTracking(store.get('materialConfig'));
     }
 
     private getChatId(): string {
@@ -104,7 +107,7 @@ export class FloorTrackerController {
         readonly messageId: number;
         readonly type?: unknown;
     }): void {
-        const tracking = this.getAiSettings().tracking;
+        const tracking = this.getTrackingSettings();
         if (!tracking.enabled || tracking.mode === 'manual') {
             return;
         }
@@ -213,8 +216,7 @@ export class FloorTrackerController {
 
     /** 执行已调度的追踪任务，并在完成后校验快照一致性防过期写入 */
     public async executeScheduledRun(triggerMessageId: number): Promise<void> {
-        const aiSettings = this.getAiSettings();
-        const tracking = aiSettings.tracking;
+        const tracking = this.getTrackingSettings();
         if (!tracking.enabled || tracking.mode === 'manual') {
             return;
         }
@@ -254,7 +256,7 @@ export class FloorTrackerController {
                 source: tracking.mode === 'confirm' ? 'confirm' : 'auto',
                 dryRun: tracking.mode === 'confirm',
                 signal: controller.signal,
-                ...(this.deps.aiService ? { aiService: this.deps.aiService } : {}),
+                ...(this.deps.aiApi ? { aiApi: this.deps.aiApi } : {}),
                 ...(this.deps.settings ? { settings: this.deps.settings } : {}),
                 ...(this.deps.changeLog ? { changeLog: this.deps.changeLog as AiChangeLogStore } : {}),
                 ...(this.deps.getChatId ? { getChatId: this.deps.getChatId } : {}),

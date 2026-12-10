@@ -5,7 +5,7 @@
  * 纯领域函数，负责将模块化预设与运行时上下文编译为标准 `LlmMessage[]` 与预览明细：
  * 1. 按序扫描全部已启用条目，先剥离 `{{// ... }}` 注释，再顺序求值 `{{setvar::k::v}}` 并清理指令；
  * 2. 展开 `{{getvar::k}}`、`{{task.*}}` 及额外变量；
- * 3. 展开 8 类动态占位标记（7 类文本标记与 `reference_image` 多模态图片分片）；
+ * 3. 展开基础占位标记（`schema_spec` / `task_instruction` / `reference_image`）与调用方通过 `markers` 传入的任意动态文本占位标记；
  * 4. 过滤空文本与缺少上下文的占位条目，计算字符数与 Token 估算预算。
  */
 
@@ -27,13 +27,10 @@ export interface ReferenceImageInput {
 
 export interface PromptRuntimeContext {
     readonly schemaSpec?: string;
-    readonly existingArchive?: string;
-    readonly sessionMaterials?: string;
-    readonly recentFloors?: string;
-    readonly recentChanges?: string;
-    readonly cardInfo?: string;
     readonly taskInstruction?: string;
     readonly referenceImage?: ReferenceImageInput;
+    /** 调用方按注册占位标记名提供的运行时文本内容（如 `existing_archive` / `recent_floors`） */
+    readonly markers?: Readonly<Record<string, string>>;
     /** 自定义变量或 `task.*` 变量补充映射（如 `task.note`、`user`、`char`） */
     readonly extraVars?: Readonly<Record<string, string>>;
 }
@@ -73,9 +70,6 @@ export function estimatePromptTokens(text: string, imageCount = 0): number {
     const textTokens = cleaned ? Math.max(1, Math.ceil(cjkCount * 1.2 + otherCount / 4)) : 0;
     return textTokens + Math.max(0, imageCount) * IMAGE_ESTIMATED_TOKENS;
 }
-
-/** 兼容导出：`stripMacroComments` 统一复用 `stripTemplateComments` 的平衡花括号注释剥离实现 */
-export { stripTemplateComments as stripMacroComments };
 
 /** 扫描并执行 `{{setvar::k::v}}`（先求值内部 `getvar`），并移除指令本身 */
 function applySetVarMacros(text: string, varMap: Map<string, string>): string {
@@ -134,13 +128,17 @@ function applySetVarMacros(text: string, varMap: Map<string, string>): string {
 
 function buildTaskVariableTable(context: PromptRuntimeContext): Record<string, string> {
     const table: Record<string, string> = {};
-    if (context.schemaSpec) table['task.schema_spec'] = context.schemaSpec;
-    if (context.existingArchive) table['task.existing_archive'] = context.existingArchive;
-    if (context.sessionMaterials) table['task.session_materials'] = context.sessionMaterials;
-    if (context.recentFloors) table['task.recent_floors'] = context.recentFloors;
-    if (context.recentChanges) table['task.recent_changes'] = context.recentChanges;
-    if (context.cardInfo) table['task.card_info'] = context.cardInfo;
-    if (context.taskInstruction) table['task.instruction'] = context.taskInstruction;
+    if (context.markers) {
+        for (const [markerKey, markerVal] of Object.entries(context.markers)) {
+            if (typeof markerVal === 'string' && markerVal) {
+                table[`task.${markerKey}`] = markerVal;
+            }
+        }
+    }
+    const schemaVal = context.schemaSpec ?? context.markers?.schema_spec;
+    if (schemaVal) table['task.schema_spec'] = schemaVal;
+    const instructionVal = context.taskInstruction ?? context.markers?.task_instruction;
+    if (instructionVal) table['task.instruction'] = instructionVal;
 
     if (context.extraVars) {
         for (const [k, v] of Object.entries(context.extraVars)) {
@@ -179,25 +177,17 @@ function substituteEntryMacros(
 }
 
 function resolveTextMarkerValue(
-    marker: Exclude<AiPromptMarkerType, 'reference_image'>,
+    marker: AiPromptMarkerType,
     context: PromptRuntimeContext
 ): string {
-    switch (marker) {
-        case 'schema_spec':
-            return (context.schemaSpec ?? '').trim();
-        case 'existing_archive':
-            return (context.existingArchive ?? '').trim();
-        case 'session_materials':
-            return (context.sessionMaterials ?? '').trim();
-        case 'recent_floors':
-            return (context.recentFloors ?? '').trim();
-        case 'recent_changes':
-            return (context.recentChanges ?? '').trim();
-        case 'card_info':
-            return (context.cardInfo ?? '').trim();
-        case 'task_instruction':
-            return (context.taskInstruction ?? '').trim();
+    if (marker === 'schema_spec') {
+        return (context.schemaSpec ?? context.markers?.schema_spec ?? '').trim();
     }
+    if (marker === 'task_instruction') {
+        return (context.taskInstruction ?? context.markers?.task_instruction ?? '').trim();
+    }
+    const fromMarkers = context.markers?.[marker];
+    return typeof fromMarkers === 'string' ? fromMarkers.trim() : '';
 }
 
 function compileSingleEntry(

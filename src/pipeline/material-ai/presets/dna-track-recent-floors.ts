@@ -34,7 +34,7 @@ export const BUILTIN_DNA_TRACK_RECENT_FLOORS_PRESET: AiPromptPreset = {
             content: [
                 '1. 仅输出白名单内的操作类型与合法部位键；绝不允许修改角色或服装的 name、trigger 或 avatarId。',
                 '2. 优先使用 add_tags / remove_tags 精准增删变化标签，不要无故整段清空无关原有标签。',
-                '3. 若剧情明确换穿了另一套已有服装请用 switch_outfit / bind_outfit；若穿着了全新款式服装且任务允许新建服装，可使用 create_outfit 并绑定。',
+                '3. 若剧情明确换穿了另一套已有服装请使用 unbind_outfit 解绑旧服装并用 bind_outfit 绑定新服装；若穿着了全新款式服装且任务允许新建服装，可使用 create_outfit 并绑定。',
                 '4. 每条操作都必须提供简短清晰的中文 reason 字段说明依据。',
             ].join('\n'),
         },

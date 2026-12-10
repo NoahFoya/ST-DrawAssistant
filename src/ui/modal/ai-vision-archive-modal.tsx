@@ -1,5 +1,8 @@
 /**
- * 参考图 AI 识图建档与对照修正触发弹窗 (`AiVisionArchiveModal`)。
+ * 素材域视觉识图建档与对照修正弹窗 (`AiVisionArchiveModal`)。
+ *
+ * @remarks
+ * 作为 AI 助手的外层功能调用方，仅通过 `aiAssistantApi` 查询通道状态、订阅配置变化、执行识图任务与跳转设置。
  */
 
 import type { VNode } from 'preact';
@@ -7,7 +10,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CharacterPresetData, OutfitPresetData } from '@types';
 import { uiCatalog } from '../../config/ui-catalog';
 import type { ArchiveMergeStrategy, ExtractedArchiveItem } from '../../pipeline/archive-extractor';
-import { aiAssistantService } from '../../pipeline/llm/ai-assistant-service';
+import { aiAssistantApi } from '../../pipeline/llm';
 import {
     VisionChannelNotConfiguredError,
     applyRefinedArchiveToDraft,
@@ -15,7 +18,7 @@ import {
     type ArchiveVisionMode,
     type ArchiveVisionScope,
     type ExistingArchiveDraftInput,
-} from '../../pipeline/llm/tasks/archive-vision-task';
+} from '../../pipeline/material-ai';
 import type { SettingsStore } from '../../store';
 import { materialImageStorage } from '../../store/material-image-storage';
 import {
@@ -37,7 +40,7 @@ import {
     type ModalShellController,
 } from '../framework';
 
-const VISION_UI = uiCatalog.aiAssistant.visionModal;
+const VISION_UI = uiCatalog.modals.visionArchive;
 
 export interface AiVisionArchiveModalOptions {
     readonly mode: ArchiveVisionMode;
@@ -73,8 +76,7 @@ export interface AiVisionArchiveModalOptions {
 }
 
 function isVisionConfigured(): boolean {
-    const cfg = aiAssistantService.getChannelConfig('vision');
-    return Boolean(cfg.enabled && (cfg.baseUrl || '').trim() && (cfg.model || '').trim());
+    return aiAssistantApi.isChannelReady('vision');
 }
 
 function AiVisionArchiveView(props: {
@@ -131,10 +133,8 @@ function AiVisionArchiveView(props: {
     }, [imageBlob]);
 
     useEffect(() => {
-        const unlisten = eventBus.on('settings:updated', (data) => {
-            if (!data.key || data.isReset || data.key === 'aiAssistant' || data.keys?.includes('aiAssistant')) {
-                setVisionReady(isVisionConfigured());
-            }
+        const unlisten = aiAssistantApi.subscribeSettingsChanged(() => {
+            setVisionReady(isVisionConfigured());
         });
         return () => {
             unlisten();
@@ -146,10 +146,7 @@ function AiVisionArchiveView(props: {
     const handleGoConfig = () => {
         modalCtrlRef.current?.forceClose();
         options.onNavigateToSettings?.();
-        eventBus.emit('ui:open-settings-tab', {
-            tabId: 'ai-assistant',
-            subTab: 'models',
-        });
+        aiAssistantApi.openSettings('models');
     };
 
     const handleSelectTempFile = async (file: File) => {

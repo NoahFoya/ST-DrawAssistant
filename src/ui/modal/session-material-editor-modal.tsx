@@ -25,7 +25,7 @@ import {
     normalizeCharacterData,
     normalizeOutfitData,
     validateMaterialPartsMap,
-} from '../../pipeline/material-definitions';
+} from '../../domain';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
 import { openAiVisionArchiveModal } from './ai-vision-archive-modal';

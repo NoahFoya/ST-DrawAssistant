@@ -14,7 +14,7 @@ import { ButtonControl } from '../../framework';
 import { openAiVisionArchiveModal } from '../../modal/ai-vision-archive-modal';
 import { openArchiveConfirmModal } from '../../modal/archive-confirm-modal';
 import type { PresetController } from '../../state';
-import { normalizeCharacterData } from '../../../pipeline/material-definitions';
+import { normalizeCharacterData } from '../../../domain';
 import {
     BoundOutfitsSelectorCard,
     MaterialProfileEditor,

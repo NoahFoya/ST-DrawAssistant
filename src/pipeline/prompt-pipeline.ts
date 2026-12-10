@@ -280,11 +280,6 @@ export function cleanPromptText(rawPrompt: string, options: CleanPromptOptions =
     return processedLines.join('\n').trim();
 }
 
-/**
- * 统一提示词片段拼接（具体实现位于领域层并在此保持对外导出兼容）。
- */
-export { joinPromptSegment };
-
 /** 楼层中提取出的生图指令描述 */
 export interface ExtractedDrawingCommand {
     rawMatch: string;

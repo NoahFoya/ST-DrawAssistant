@@ -2,7 +2,7 @@
  * 角色（16 项）与服装（10 项）标准部位键名、分层状态常量及纯类型守卫。
  *
  * @remarks
- * 作为 `domain` 层共享唯一规范源，供 `pipeline/material-definitions.ts`、
+ * 作为 `domain` 层共享唯一规范源，供 `domain/material`、
  * `domain/llm/*` 提示词规格生成及结构化增量校验复用，避免下层反向依赖 `pipeline`。
  */
 

@@ -10,7 +10,7 @@
  * - 动作按钮状态同步（ready / pending / generating / done / error）与重新生成。
  */
 
-import type { DrawingTask, ImageDisplayMode, ProviderType, SlotMountTarget } from '@types';
+import type { DrawingTask, ProviderType, SlotMountTarget } from '@types';
 import { validateCurrentPresetAssets } from '../../pipeline/asset-sync-coordinator';
 import {
     buildFloorSlotKey,
@@ -24,12 +24,8 @@ import { imageStorage } from '../../store/image-storage';
 import { settingsStore } from '../../store/settings-store';
 import { urlPool } from '../../store/url-pool';
 import { logger } from '../../util/logger';
-import { renderIcon } from '../components/icons';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
-import { copyResolvedImageWithToast } from '../feedback/image-clipboard';
 import { Toast } from '../feedback/toast';
-import { imageInfoModal } from '../media/image-info-modal';
-import { lightboxModal, type LightboxItem } from '../media/lightbox-modal';
 import { mediaAssetResolver } from '../media/media-asset-resolver';
 import { FloorActionButton } from './floor-action-button';
 import {
@@ -38,14 +34,15 @@ import {
     mountToSlot,
     resolveSlotElement,
 } from './floor-dom-locator';
+import {
+    applyDisplaySettingsToContainer,
+    buildFloorSlotImageCard,
+    type FloorSlotState,
+} from './floor-image-dom';
+import { openFloorSlotLightbox } from './floor-lightbox-adapter';
 
-export interface FloorSlotState {
-    target: SlotMountTarget;
-    imageId?: string;
-    displayUrl: string;
-    favorited: boolean;
-    syncFavUI: (fav: boolean) => void;
-}
+export type { FloorSlotState, FloorSlotDisplayConfig } from './floor-image-dom';
+export { applyDisplaySettingsToContainer };
 
 export interface SlotRendererHooks {
     readonly getClearEpoch: () => number;
@@ -67,64 +64,6 @@ export interface SlotRendererHooks {
         imageId?: string,
         displayUrl?: string
     ) => Promise<void>;
-}
-
-/** 将图片显示配置同步应用至已渲染的楼层容器 DOM */
-export function applyDisplaySettingsToContainer(
-    imageContainer: HTMLElement,
-    displayCfg:
-        | {
-              align?: string;
-              objectFit?: string;
-              maxHeight?: number;
-              maxWidthPct?: number;
-              rounded?: boolean;
-              displayMode?: ImageDisplayMode;
-          }
-        | undefined
-): void {
-    imageContainer.classList.remove(
-        'da-floor-image-container--center',
-        'da-floor-image-container--left',
-        'da-floor-image-container--right'
-    );
-    if (displayCfg?.align === 'center') {
-        imageContainer.classList.add('da-floor-image-container--center');
-    } else if (displayCfg?.align === 'flex-start') {
-        imageContainer.classList.add('da-floor-image-container--left');
-    } else if (displayCfg?.align === 'flex-end') {
-        imageContainer.classList.add('da-floor-image-container--right');
-    }
-
-    const displayMode = displayCfg?.displayMode || 'normal';
-    const isCollapseMode = displayMode === 'collapse';
-    imageContainer.classList.toggle('da-floor-image-container--collapse', isCollapseMode);
-    const toggleBtn = imageContainer.querySelector(
-        '.da-floor-image-collapse-toggle'
-    ) as HTMLButtonElement | null;
-    if (!isCollapseMode) {
-        imageContainer.classList.remove('is-expanded');
-        if (toggleBtn) {
-            toggleBtn.setAttribute('aria-expanded', 'false');
-            const labelEl = toggleBtn.querySelector('.da-floor-image-collapse-toggle__label');
-            if (labelEl) {
-                labelEl.textContent = '展开生成图片';
-            }
-        }
-    }
-
-    const imageBox = imageContainer.querySelector('.da-floor-image-box') as HTMLElement | null;
-    if (imageBox) {
-        imageBox.style.borderRadius = displayCfg?.rounded === false ? '0px' : '';
-    }
-
-    const imgEl = imageContainer.querySelector('.da-floor-image') as HTMLImageElement | null;
-    if (imgEl) {
-        imgEl.style.maxHeight = displayCfg?.maxHeight ? `${displayCfg.maxHeight}px` : '';
-        imgEl.style.maxWidth = displayCfg?.maxWidthPct ? `${displayCfg.maxWidthPct}%` : '';
-        imgEl.style.objectFit = displayCfg?.objectFit || '';
-        imgEl.classList.toggle('da-floor-image--blurred', displayMode === 'blur');
-    }
 }
 
 export class FloorSlotRenderer {
@@ -511,283 +450,38 @@ export class FloorSlotRenderer {
         const isLightboxEnabled = uiSettings?.lightbox?.enabled ?? true;
         const isImageActionPanelEnabled = uiSettings?.imageActionPanel?.enabled ?? true;
 
-        const favBtn = document.createElement('button');
-        const slotState: FloorSlotState = {
-            target: {
-                chatId: effectiveChatId,
+        const openLightbox = (targetSlotState: FloorSlotState): Promise<void> =>
+            openFloorSlotLightbox({
+                slotState: targetSlotState,
                 messageId,
-                swipeId: effectiveSwipeId,
                 instructionIndex,
-            },
+                isImageActionPanelEnabled,
+                onRenderImage: (mid, imgId, idx, url, cid, sid) =>
+                    this.renderImage(mid, imgId, idx, url, cid, sid),
+                onOpenImageActionPanel: (mid, idx, imgId, url) =>
+                    this.hooks.openImageActionPanel(mid, idx, imgId, url),
+            });
+
+        const { imageContainer, slotState, cleanupGestures } = buildFloorSlotImageCard({
+            effectiveChatId,
+            messageId,
+            effectiveSwipeId,
+            instructionIndex,
             imageId,
             displayUrl,
-            favorited: initialFavorited,
-            syncFavUI: (fav: boolean) => {
-                slotState.favorited = fav;
-                favBtn.classList.toggle('is-active', fav);
-                favBtn.title = fav ? '取消收藏' : '收藏图片';
-                favBtn.innerHTML = renderIcon(fav ? 'starFilled' : 'star', 14);
-            },
-        };
+            initialFavorited,
+            isLightboxEnabled,
+            isImageActionPanelEnabled,
+            displayCfg,
+            bindImageFallback,
+            onOpenLightbox: openLightbox,
+            onOpenImageActionPanel: (mid, idx, imgId, url) =>
+                this.hooks.openImageActionPanel(mid, idx, imgId, url),
+        });
         this.activeSlotStates.set(containerKey, slotState);
-
-        const imageContainer = document.createElement('div');
-        imageContainer.className = 'da-floor-image-container st-da-root';
-
-        const imageBox = document.createElement('div');
-        imageBox.className = 'da-floor-image-box';
-
-        const imgEl = document.createElement('img');
-        imgEl.className = 'da-floor-image';
-        bindImageFallback(imgEl);
-        imgEl.src = displayUrl;
-        imgEl.alt = 'AI 生成图像';
-        imgEl.draggable = true;
-        imgEl.loading = 'lazy';
-
-        const resolveSlotBlob = (): Promise<Blob | null> =>
-            imageStorage.resolveImageBlob(slotState.imageId, slotState.displayUrl);
-
-        let justLongPressed = false;
-        if (isLightboxEnabled) {
-            imgEl.classList.add('da-floor-image--zoomable');
-            imgEl.title = '点击查看大图';
-            imgEl.addEventListener('click', (e) => {
-                if (justLongPressed) {
-                    justLongPressed = false;
-                    e.stopPropagation();
-                    e.preventDefault();
-                    return;
-                }
-                e.stopPropagation();
-                void this.openSlotLightbox(
-                    slotState,
-                    messageId,
-                    instructionIndex,
-                    isImageActionPanelEnabled
-                );
-            });
+        if (cleanupGestures) {
+            this.activeSlotCleanups.set(containerKey, cleanupGestures);
         }
-
-        if (isImageActionPanelEnabled) {
-            imageBox.addEventListener('contextmenu', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                void this.hooks.openImageActionPanel(
-                    messageId,
-                    instructionIndex,
-                    slotState.imageId,
-                    slotState.displayUrl
-                );
-            });
-
-            let touchTimer: ReturnType<typeof setTimeout> | null = null;
-            let clickSuppressionTimer: ReturnType<typeof setTimeout> | null = null;
-            let touchStartX = 0;
-            let touchStartY = 0;
-
-            const cancelTouch = () => {
-                if (touchTimer) {
-                    clearTimeout(touchTimer);
-                    touchTimer = null;
-                }
-            };
-
-            const cancelAllGestures = () => {
-                cancelTouch();
-                if (clickSuppressionTimer) {
-                    clearTimeout(clickSuppressionTimer);
-                    clickSuppressionTimer = null;
-                }
-                justLongPressed = false;
-            };
-
-            imageBox.addEventListener(
-                'touchstart',
-                (e) => {
-                    if (e.touches.length !== 1) return;
-                    justLongPressed = false;
-                    const touch = e.touches[0];
-                    touchStartX = touch.clientX;
-                    touchStartY = touch.clientY;
-
-                    touchTimer = setTimeout(() => {
-                        touchTimer = null;
-                        justLongPressed = true;
-                        void this.hooks.openImageActionPanel(
-                            messageId,
-                            instructionIndex,
-                            slotState.imageId,
-                            slotState.displayUrl
-                        );
-                    }, 500);
-                },
-                { passive: true }
-            );
-
-            imageBox.addEventListener(
-                'touchmove',
-                (e) => {
-                    if (!touchTimer) return;
-                    const touch = e.touches[0];
-                    if (touch) {
-                        const dx = Math.abs(touch.clientX - touchStartX);
-                        const dy = Math.abs(touch.clientY - touchStartY);
-                        if (dx > 10 || dy > 10) {
-                            cancelTouch();
-                        }
-                    }
-                },
-                { passive: true }
-            );
-
-            imageBox.addEventListener('touchend', () => {
-                cancelTouch();
-                if (justLongPressed) {
-                    if (clickSuppressionTimer) clearTimeout(clickSuppressionTimer);
-                    clickSuppressionTimer = setTimeout(() => {
-                        justLongPressed = false;
-                        clickSuppressionTimer = null;
-                    }, 300);
-                }
-            });
-
-            imageBox.addEventListener('touchcancel', cancelTouch, { passive: true });
-
-            this.activeSlotCleanups.set(containerKey, cancelAllGestures);
-        }
-
-        imageBox.appendChild(imgEl);
-
-        const actionsContainer = document.createElement('div');
-        actionsContainer.className = 'da-floor-image__actions';
-
-        favBtn.type = 'button';
-        favBtn.className = 'da-floor-image__action-btn';
-        slotState.syncFavUI(initialFavorited);
-        favBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            if (slotState.imageId) {
-                const favResult = await imageStorage.toggleFavorite(slotState.imageId);
-                if (!favResult.ok) {
-                    Toast.error('操作失败：本地图像记录不存在');
-                    return;
-                }
-                slotState.favorited = favResult.favorited;
-                slotState.syncFavUI(favResult.favorited);
-                Toast.info(favResult.favorited ? '已加入收藏' : '已取消收藏');
-            }
-        });
-        actionsContainer.appendChild(favBtn);
-
-        const infoBtn = document.createElement('button');
-        infoBtn.type = 'button';
-        infoBtn.className = 'da-floor-image__action-btn';
-        infoBtn.title = '查看生成元信息';
-        infoBtn.innerHTML = renderIcon('info', 14);
-        infoBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            const currentRecord = slotState.imageId
-                ? await imageStorage.getImageRecord(slotState.imageId)
-                : undefined;
-            imageInfoModal.open({
-                record: currentRecord,
-                metadata: currentRecord?.metadata,
-                imageUrl: slotState.displayUrl,
-                onPreview: () => {
-                    void this.openSlotLightbox(
-                        slotState,
-                        messageId,
-                        instructionIndex,
-                        isImageActionPanelEnabled
-                    );
-                },
-                onEdit: isImageActionPanelEnabled
-                    ? () => {
-                          void this.hooks.openImageActionPanel(
-                              messageId,
-                              instructionIndex,
-                              slotState.imageId,
-                              slotState.displayUrl
-                          );
-                      }
-                    : undefined,
-            });
-        });
-        actionsContainer.appendChild(infoBtn);
-
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'da-floor-image__action-btn';
-        copyBtn.title = '复制图片';
-        copyBtn.innerHTML = renderIcon('copy', 14);
-        copyBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            await copyResolvedImageWithToast(resolveSlotBlob);
-        });
-        actionsContainer.appendChild(copyBtn);
-
-        const downloadBtn = document.createElement('button');
-        downloadBtn.type = 'button';
-        downloadBtn.className = 'da-floor-image__action-btn';
-        downloadBtn.title = '下载图片';
-        downloadBtn.innerHTML = renderIcon('download', 14);
-        downloadBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            try {
-                const safePrefix = slotState.imageId ? slotState.imageId.slice(0, 8) : Date.now();
-                const ok = await mediaAssetResolver.downloadAsset({
-                    resolveBlob: resolveSlotBlob,
-                    url: slotState.displayUrl,
-                    fileNameBase: `st_draw_${safePrefix}`,
-                });
-                if (!ok) {
-                    Toast.error('下载失败，未找到可用图像资源');
-                }
-            } catch (err) {
-                logger.error('下载图片异常:', err);
-            }
-        });
-        actionsContainer.appendChild(downloadBtn);
-
-        if (isImageActionPanelEnabled) {
-            const editBtn = document.createElement('button');
-            editBtn.type = 'button';
-            editBtn.className = 'da-floor-image__action-btn';
-            editBtn.title = '编辑并重新生成';
-            editBtn.innerHTML = renderIcon('sliders', 14);
-            editBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                void this.hooks.openImageActionPanel(
-                    messageId,
-                    instructionIndex,
-                    slotState.imageId,
-                    slotState.displayUrl
-                );
-            });
-            actionsContainer.appendChild(editBtn);
-        }
-
-        imageBox.appendChild(actionsContainer);
-
-        const collapseToggleBtn = document.createElement('button');
-        collapseToggleBtn.type = 'button';
-        collapseToggleBtn.className = 'da-floor-image-collapse-toggle';
-        collapseToggleBtn.setAttribute('aria-expanded', 'false');
-        collapseToggleBtn.innerHTML = `<span class="da-floor-image-collapse-toggle__arrow">${renderIcon('chevronRight', 13)}</span><span class="da-floor-image-collapse-toggle__icon">${renderIcon('image', 13)}</span><span class="da-floor-image-collapse-toggle__label">展开生成图片</span>`;
-        collapseToggleBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const expanded = imageContainer.classList.toggle('is-expanded');
-            collapseToggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-            const labelEl = collapseToggleBtn.querySelector('.da-floor-image-collapse-toggle__label');
-            if (labelEl) {
-                labelEl.textContent = expanded ? '收起生成图片' : '展开生成图片';
-            }
-        });
-
-        imageContainer.appendChild(collapseToggleBtn);
-        imageContainer.appendChild(imageBox);
-        applyDisplaySettingsToContainer(imageContainer, displayCfg);
 
         let mounted = false;
         this.hooks.runSuppressed(messageId, () => {
@@ -821,140 +515,6 @@ export class FloorSlotRenderer {
         }
 
         logger.info(`已成功在楼层 #${messageId} 挂载生成图像 (序号: ${instructionIndex})`);
-    }
-
-    /** 打开楼层插槽大图预览，支持历史图片翻页对照与设为当前 */
-    private async openSlotLightbox(
-        slotState: FloorSlotState,
-        messageId: number,
-        instructionIndex: number,
-        isImageActionPanelEnabled: boolean
-    ): Promise<void> {
-        let currentUrl = slotState.displayUrl;
-        const currentImageId = slotState.imageId;
-        const slotEntry = sessionLifecycle.getSlotEntry(slotState.target);
-        const historyIds = Array.isArray(slotEntry?.history) ? slotEntry.history : [];
-
-        const items: LightboxItem[] = [];
-        const missingHistoryIds = new Set<string>();
-
-        for (const histId of historyIds) {
-            if (!histId || histId === currentImageId) {
-                continue;
-            }
-            const record = await imageStorage.getImageRecord(histId).catch((err) => {
-                logger.debug(`[SlotRenderer] 读取历史图像记录失败 (${histId}):`, err);
-                return undefined;
-            });
-            const histUrl = await mediaAssetResolver
-                .resolveDisplayUrl({
-                    imageId: histId,
-                    preferredUrl: urlPool.getUrl(histId),
-                    scope: urlPool,
-                })
-                .catch((err) => {
-                    logger.debug(`[SlotRenderer] 读取历史图像 Blob 失败 (${histId}):`, err);
-                    return undefined;
-                }) || record?.remotePath;
-            if (!histUrl) {
-                missingHistoryIds.add(histId);
-                continue;
-            }
-            const resolvedHistUrl = histUrl;
-            items.push({
-                url: resolvedHistUrl,
-                imageId: histId,
-                favorited: Boolean(record?.favorited),
-                title: record?.metadata?.rawPrompt || record?.metadata?.prompt,
-                isHistory: true,
-                onEdit: isImageActionPanelEnabled
-                    ? () => {
-                          void this.hooks.openImageActionPanel(
-                              messageId,
-                              instructionIndex,
-                              histId,
-                              resolvedHistUrl
-                          );
-                      }
-                    : undefined,
-                onSetCurrent: async () => {
-                    const switched = await sessionLifecycle.switchSlotToHistoryImage(
-                        slotState.target,
-                        histId,
-                        { imageUrl: record?.remotePath }
-                    );
-                    if (!switched) {
-                        Toast.error('切换失败：目标楼层或分支已变更');
-                        return false;
-                    }
-                    await this.renderImage(
-                        messageId,
-                        switched.imageId,
-                        instructionIndex,
-                        switched.imageUrl,
-                        slotState.target.chatId,
-                        slotState.target.swipeId
-                    );
-                    Toast.success('已将该历史图片设为当前楼层图片');
-                    if (lightboxModal.isOpen()) {
-                        await this.openSlotLightbox(
-                            slotState,
-                            messageId,
-                            instructionIndex,
-                            isImageActionPanelEnabled
-                        );
-                    }
-                    return true;
-                },
-            });
-        }
-
-        if (missingHistoryIds.size > 0) {
-            void sessionLifecycle.pruneSlotHistory(slotState.target, missingHistoryIds);
-        }
-
-        const currentRecord = currentImageId
-            ? await imageStorage.getImageRecord(currentImageId).catch((err) => {
-                  logger.debug(`[SlotRenderer] 读取当前图像记录失败 (${currentImageId}):`, err);
-                  return undefined;
-              })
-            : undefined;
-        if (!currentUrl && currentImageId) {
-            currentUrl =
-                (await mediaAssetResolver
-                    .resolveDisplayUrl({
-                        imageId: currentImageId,
-                        scope: urlPool,
-                    })
-                    .catch((err) => {
-                        logger.debug(`[SlotRenderer] 读取当前图像 Blob 失败 (${currentImageId}):`, err);
-                        return undefined;
-                    })) ||
-                currentRecord?.remotePath ||
-                '';
-        }
-        items.push({
-            url: currentUrl,
-            imageId: currentImageId,
-            favorited: slotState.favorited,
-            title: currentRecord?.metadata?.rawPrompt || currentRecord?.metadata?.prompt,
-            isHistory: false,
-            onFavoriteChange: (newFav) => {
-                slotState.syncFavUI(newFav);
-            },
-            onEdit: isImageActionPanelEnabled
-                ? () => {
-                      void this.hooks.openImageActionPanel(
-                          messageId,
-                          instructionIndex,
-                          slotState.imageId,
-                          slotState.displayUrl
-                      );
-                  }
-                : undefined,
-        });
-
-        lightboxModal.openItems(items, items.length - 1);
     }
 
     /** 为指定生图指令容器创建或复用交互动作按钮，挂载并同步状态 */

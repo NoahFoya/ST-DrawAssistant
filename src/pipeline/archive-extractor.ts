@@ -15,18 +15,16 @@ import type {
     CharacterExtractionConfig,
     PresetItem,
 } from '@types';
+import { DEFAULT_MATERIAL_EXTRACTION_CONFIG } from './material-definitions';
 import {
     CHARACTER_PART_DEFS,
+    DEFAULT_PROMPT_START_TAG,
     OUTFIT_PART_DEFS,
-    DEFAULT_MATERIAL_EXTRACTION_CONFIG,
+    extractPairedTagBlocks,
+    mergeLayeredPartTags,
     normalizeCharacterData,
     normalizeOutfitData,
-    mergeLayeredPartTags,
     resolveOutfitIdsFromRefs,
-} from './material-definitions';
-import {
-    DEFAULT_PROMPT_START_TAG,
-    extractPairedTagBlocks,
     splitKeywordTokens,
     stripThinkingAndComments,
 } from '../domain';

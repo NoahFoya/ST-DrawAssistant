@@ -21,24 +21,23 @@ import {
     extractJsonFromLlmOutput,
     isCharacterPartKey,
     isOutfitPartKey,
-    type AiTaskId,
-} from '../../../domain';
-import { prepareImageForVisionApi } from '../../../util/image-compress';
-import {
-    buildMergedArchivePreset,
-    type ArchiveMergeStrategy,
-    type ExtractedArchiveItem,
-} from '../../archive-extractor';
-import {
     normalizeCharacterData,
     normalizeOutfitData,
     parseLayeredPartTags,
     serializeParts,
     setLayeredPartLayerRaw,
+    type AiTaskId,
     type MaterialLayerKind,
     type MaterialPartSingleLayerKey,
-} from '../../material-definitions';
-import { aiAssistantService, type AiAssistantService } from '../ai-assistant-service';
+} from '../../domain';
+import { prepareImageForVisionApi } from '../../util/image-compress';
+import {
+    buildMergedArchivePreset,
+    type ArchiveMergeStrategy,
+    type ExtractedArchiveItem,
+} from '../archive-extractor';
+import { aiAssistantApi, type AiAssistantPluginApi } from '../llm';
+import { ensureMaterialTasksOnApi } from './register-material-tasks';
 
 export type ArchiveVisionScope = 'character' | 'both' | 'outfit';
 export type ArchiveVisionMode = 'extract' | 'refine';
@@ -69,9 +68,9 @@ export interface RunArchiveVisionTaskOptions {
     readonly existingArchive?: ExistingArchiveDraftInput;
     readonly userNote?: string;
     readonly signal?: AbortSignal;
-    readonly service?: Pick<
-        AiAssistantService,
-        'getChannelConfig' | 'executeTaskPreset'
+    readonly aiApi?: Pick<
+        AiAssistantPluginApi,
+        'isChannelReady' | 'executeTask' | 'getTask' | 'registerTask'
     >;
 }
 
@@ -286,10 +285,9 @@ function buildExtractedOutfitItem(
 
 /** 校验视觉通道是否已启用且填写了必要参数 */
 function assertVisionChannelReady(
-    service: Pick<AiAssistantService, 'getChannelConfig'> = aiAssistantService
+    aiApi: Pick<AiAssistantPluginApi, 'isChannelReady'> = aiAssistantApi
 ): void {
-    const cfg = service.getChannelConfig('vision');
-    if (!cfg.enabled || !(cfg.baseUrl || '').trim() || !(cfg.model || '').trim()) {
+    if (!aiApi.isChannelReady('vision')) {
         throw new VisionChannelNotConfiguredError();
     }
 }
@@ -298,8 +296,9 @@ function assertVisionChannelReady(
 export async function runArchiveVisionTask(
     options: RunArchiveVisionTaskOptions
 ): Promise<ArchiveVisionTaskResult> {
-    const service = options.service ?? aiAssistantService;
-    assertVisionChannelReady(service);
+    const aiApi = options.aiApi ?? aiAssistantApi;
+    ensureMaterialTasksOnApi(aiApi);
+    assertVisionChannelReady(aiApi);
 
     if (options.signal?.aborted) {
         throw new DOMException('请求已取消', 'AbortError');
@@ -328,11 +327,13 @@ export async function runArchiveVisionTask(
             ? buildExistingArchiveJsonText(options.scope, options.existingArchive)
             : '';
 
-    const response = await service.executeTaskPreset(
+    const response = await aiApi.executeTask(
         taskId,
         {
             taskInstruction: instructionLines.join('\n'),
-            existingArchive: existingArchiveText,
+            markers: {
+                existing_archive: existingArchiveText,
+            },
             referenceImage: {
                 mimeType: prepared.mimeType,
                 base64: prepared.base64,

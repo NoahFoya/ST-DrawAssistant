@@ -69,6 +69,7 @@
 @import url('./features/materials/profile-and-activation.css');
 @import url('./features/materials/format-and-macros.css');
 @import url('./features/materials/extraction-and-archive.css');
+@import url('./features/materials/ai-tracking.css');
 @import url('./features/lexicon.css');
 @import url('./features/presets.css');
 @import url('./features/ai-assistant/ai-assistant.css');
