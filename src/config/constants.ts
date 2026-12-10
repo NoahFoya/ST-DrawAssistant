@@ -4,6 +4,7 @@
 
 import type { FriendLinkItem, ThemePresetData } from '@types';
 
+export const EXTENSION_NAME = 'ST-DrawAssistant';
 export const EXTENSION_TITLE = 'ST-DrawAssistant 绘画助手';
 export const EXTENSION_VERSION = '1.8.0';
 

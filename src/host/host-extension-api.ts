@@ -6,6 +6,7 @@
  * 的请求构造、目标查找与响应解包逻辑。
  */
 
+import { EXTENSION_NAME } from '../config/constants';
 import { extractBriefErrorDetail, httpClient, HttpError } from '../util/http-client';
 
 export interface HostExtensionTarget {
@@ -14,10 +15,8 @@ export interface HostExtensionTarget {
 }
 
 export const DEFAULT_HOST_EXTENSION_TARGETS: ReadonlyArray<HostExtensionTarget> = [
-    { extensionName: 'ST-DrawAssistant', global: false },
-    { extensionName: 'ST-DrawAssistant', global: true },
-    { extensionName: 'third-party/ST-DrawAssistant', global: false },
-    { extensionName: 'third-party/ST-DrawAssistant', global: true },
+    { extensionName: EXTENSION_NAME, global: false },
+    { extensionName: EXTENSION_NAME, global: true },
 ];
 
 export interface HostExtensionVersionResponse {
@@ -106,27 +105,13 @@ export async function discoverHostExtensionTargets(
             for (const entry of list) {
                 const rec = entry as { name?: unknown; type?: unknown };
                 const name = typeof rec?.name === 'string' ? rec.name.trim() : '';
-                if (
-                    name &&
-                    (name === 'ST-DrawAssistant' || name.endsWith('/ST-DrawAssistant'))
-                ) {
-                    const isGlobal = rec.type === 'global';
-                    // SillyTavern /api/extensions/version 与 /update 服务端会对 extensionName 执行文件名净化并剥离斜杠，
-                    // 直接传入 discover 返回的 "third-party/..." 会拼接为不存在目录 "third-partyST-DrawAssistant"。
-                    // 优先发送剥离 "third-party/" 前缀的目录名，再保留原名仅作极少数旧端兼容备选。
-                    const dirName = name.replace(/^third-party\//, '').trim();
-                    if (dirName) {
-                        discovered.push({
-                            extensionName: dirName,
-                            global: isGlobal,
-                        });
-                    }
-                    if (dirName !== name) {
-                        discovered.push({
-                            extensionName: name,
-                            global: isGlobal,
-                        });
-                    }
+                const dirName = name.replace(/^third-party\//, '').trim();
+                // /api/extensions/discover 会为第三方扩展附加 third-party/ 前缀，而 /version 与 /update 统一以实际目录名为准
+                if (dirName === EXTENSION_NAME) {
+                    discovered.push({
+                        extensionName: EXTENSION_NAME,
+                        global: rec.type === 'global',
+                    });
                 }
             }
         }

@@ -26,7 +26,7 @@
 - 修复楼层消息编辑在删除或新增指令时整楼清空已有图片的问题（改为基于原文指纹的 `alignEntriesByCommandHash()` 单调最优 DP 对齐），修复 `GenerationOrchestrator` 重启后在途 `finally` 越权改写并发计数与删楼下标前移放弃回写、以及 `HostRegexService` 无变动仍打乱宿主正则排序且缺少 `saveSettingsDebounced()` 的问题。
 - 修复 `GrokProvider` 发送字面量 `"aspect_ratio": "auto"`、`OpenAIProvider` 未拦截 `transparent+jpeg` 与 `b64_json` 硬编码 `image/png`、Gemini 3+/4 思考参数 400 报错及模型分页缺失、`AiAssistantService` 每次新建实例导致模型列表缓存 0% 命中的问题。
 - 修复 AI 楼层追踪 Toast 撤销未校验 `capturedChatId` 与 `RevertOpOutcome`、Swipe 计数未校准、异步重入清零、审阅弹窗切聊串写、`computeFloorTextFingerprint()` 长文等长碰撞及 `MacroResolver` 将带空格 `$50 and $20` 误判清空的问题；修复 `MessageDecorator` 热路径重复扫描、`FabQuickPanel` 微任务重算定位竞态、`downloadImageAsset` 假下载及 `OverlayStackManager` 关窗焦点丢失问题。
-- 重构 [update-service.ts](./src/pipeline/update-service.ts)、[update-remote-client.ts](./src/pipeline/update-remote-client.ts) 与 [host-extension-api.ts](./src/host/host-extension-api.ts) 为纯宿主 Git 更新检测（优先剥离 `discover` 返回的 `third-party/` 前缀避免服务端文件名净化拼接出 `third-partyST-DrawAssistant` 目录不存在错误，移除 `localStorage` 本地 SHA 伪状态及非 Git / `manifest.json` / CDN 跨分支隐性降级，强制 `cache: 'no-store'` 跳过浏览器缓存，修复缓存目录失效未当次重发现与 `isUpToDate` 非布尔误判短路）；完善 [about-tab.tsx](./src/ui/views/about-tab.tsx) 错误态优先级、版本分支标注及有更新/报错时的单行紧凑状态条展示。
+- 重构 [update-service.ts](./src/pipeline/update-service.ts)、[update-remote-client.ts](./src/pipeline/update-remote-client.ts)、[host-extension-api.ts](./src/host/host-extension-api.ts) 与 [constants.ts](./src/config/constants.ts) 为纯宿主 Git 更新检测（以 `EXTENSION_NAME` 为唯一扩展标识来源并将 `discover` 的 `third-party/` 前缀归一化为扩展目录名，移除 `localStorage` 本地 SHA 伪状态及非 Git / `manifest.json` / CDN 跨分支隐性降级，强制 `cache: 'no-store'` 跳过浏览器缓存，修复缓存目录失效未当次重发现与 `isUpToDate` 非布尔误判短路）；完善 [about-tab.tsx](./src/ui/views/about-tab.tsx) 错误态优先级、版本分支标注及有更新/报错时的单行紧凑状态条展示。
 
 ---
 

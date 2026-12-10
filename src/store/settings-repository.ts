@@ -24,6 +24,7 @@ import {
     type ProviderServiceSwitchResult,
 } from '../domain';
 import { getHostContext, saveHostSettingsDebounced } from '../host';
+import { EXTENSION_NAME } from '../config/constants';
 import { eventBus } from '../util/event-bus';
 import { createEmptyPresetSettings } from './static-preset-loader';
 import {
@@ -138,7 +139,7 @@ export interface SettingsRepositoryOptions {
 }
 
 export class SettingsRepository {
-    public static readonly EXTENSION_NAME = 'ST-DrawAssistant';
+    public static readonly EXTENSION_NAME = EXTENSION_NAME;
 
     private _settings: DrawAssistantSettings;
     private readonly onSaveToHost?: (syncSecrets: SecretSyncScope) => void;
