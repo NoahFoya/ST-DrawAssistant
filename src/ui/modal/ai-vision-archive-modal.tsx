@@ -514,7 +514,7 @@ function AiVisionArchiveView(props: {
                 </div>
 
                 {errorMsg && (
-                    <div className="da-ai-channel-error" role="alert">
+                    <div className="da-ai-vision-error" role="alert">
                         {errorMsg}
                     </div>
                 )}

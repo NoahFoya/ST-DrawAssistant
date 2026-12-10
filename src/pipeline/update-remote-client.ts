@@ -1,51 +1,16 @@
 /**
- * GitHub 远端版本校验客户端与语义版本/仓库路径辅助函数。
+ * GitHub 远端提交摘要只读客户端与仓库路径解析辅助函数。
  *
  * @remarks
- * 从 `UpdateService` 拆出的远端只读检测客户端，负责：
- * 1. GitHub REST API 403/429 限流冷却窗口维护；
- * 2. 仓库默认分支解析与最新提交摘要拉取；
- * 3. `raw.githubusercontent` 与 `jsDelivr` CDN 上的 `manifest.json` 回退比对。
+ * 仅在宿主 Git 接口已明确发现可用更新时，按当前检出分支拉取远端最新提交短哈希与说明作为可选展示补充；
+ * 强制使用 `cache: 'no-store'` 跳过浏览器缓存并内建 403/429 限流冷却窗口。
  */
 
-import {
-    GITHUB_REPO,
-    GITHUB_API_BASE,
-    GITHUB_RAW_BASE,
-    GITHUB_CDN_BASE,
-} from '../config/constants';
+import { GITHUB_API_BASE, GITHUB_REPO } from '../config/constants';
 import { httpClient, HttpError } from '../util/http-client';
-import { logger } from '../util/logger';
 
 /** 限流响应未附带重置头时的默认冷却时长 (10 分钟) */
 const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 10 * 60 * 1000;
-
-/**
- * 对比点分语义版本号 (`a` > `b` 返回 1，相等返回 0，小于返回 -1)。
- */
-export function compareSemver(a: string, b: string): number {
-    const normalize = (v: string): number[] =>
-        v
-            .trim()
-            .replace(/^v/i, '')
-            .split('-')[0]
-            .split('.')
-            .map((part) => {
-                const n = Number.parseInt(part, 10);
-                return Number.isFinite(n) ? n : 0;
-            });
-
-    const pa = normalize(a);
-    const pb = normalize(b);
-    const len = Math.max(pa.length, pb.length);
-    for (let i = 0; i < len; i++) {
-        const va = pa[i] ?? 0;
-        const vb = pb[i] ?? 0;
-        if (va > vb) return 1;
-        if (va < vb) return -1;
-    }
-    return 0;
-}
 
 /** 从 Git 远端地址中提取 GitHub `owner/repo` 路径 */
 export function parseGithubRepoSlug(remoteUrl?: string): string | null {
@@ -59,14 +24,12 @@ export function parseGithubRepoSlug(remoteUrl?: string): string | null {
 }
 
 /**
- * 封装带限流感知的 GitHub REST / Raw / CDN 只读检测客户端。
+ * 封装带限流感知的 GitHub 提交摘要只读客户端。
  */
 export class UpdateRemoteClient {
-    private _resolvedDefaultBranch: { repo: string; branch: string } | null = null;
     private _rateLimitedUntil = 0;
 
     public clearCache(): void {
-        this._resolvedDefaultBranch = null;
         this._rateLimitedUntil = 0;
     }
 
@@ -102,55 +65,7 @@ export class UpdateRemoteClient {
         return resetAtMs;
     }
 
-    /** 从 GitHub REST API 动态解析仓库当前默认分支 */
-    public async resolveDefaultBranch(
-        repo: string,
-        timeoutMs: number,
-        externalSignal?: AbortSignal
-    ): Promise<string | null> {
-        if (this._resolvedDefaultBranch?.repo === repo) {
-            return this._resolvedDefaultBranch.branch;
-        }
-        if (externalSignal?.aborted) {
-            throw new DOMException('Aborted', 'AbortError');
-        }
-        if (this.isRateLimited()) {
-            return null;
-        }
-
-        try {
-            const resp = await httpClient.fetch(`${GITHUB_API_BASE}/repos/${repo}`, {
-                method: 'GET',
-                timeoutMs,
-                retries: 0,
-                signal: externalSignal,
-                headers: {
-                    Accept: 'application/vnd.github.v3+json',
-                },
-            });
-            const meta = (await resp.json()) as { default_branch?: unknown };
-            const defaultBranch =
-                typeof meta?.default_branch === 'string' ? meta.default_branch.trim() : '';
-            if (defaultBranch) {
-                this._resolvedDefaultBranch = { repo, branch: defaultBranch };
-                return defaultBranch;
-            }
-        } catch (err: unknown) {
-            if (externalSignal?.aborted) {
-                throw err instanceof DOMException && err.name === 'AbortError'
-                    ? err
-                    : new DOMException('Aborted', 'AbortError');
-            }
-            if (err instanceof HttpError && (err.status === 403 || err.status === 429)) {
-                this.recordRateLimitCooldown(err.headers);
-                return null;
-            }
-            logger.debug(`[UpdateService] 解析仓库默认分支异常 (${repo}):`, err);
-        }
-        return null;
-    }
-
-    /** 从 GitHub REST API 读取指定分支（或 HEAD）的最新提交摘要 */
+    /** 从 GitHub REST API 读取指定分支的最新提交摘要 */
     public async fetchLatestCommit(
         branch: string,
         timeoutMs: number,
@@ -160,10 +75,16 @@ export class UpdateRemoteClient {
         if (externalSignal?.aborted) {
             throw new DOMException('Aborted', 'AbortError');
         }
+        const targetBranch = branch.trim();
+        if (!targetBranch) {
+            throw new Error('缺少有效分支标识，无法查询远端提交摘要');
+        }
+
         try {
-            const url = `${GITHUB_API_BASE}/repos/${repo}/commits/${encodeURIComponent(branch)}`;
+            const url = `${GITHUB_API_BASE}/repos/${repo}/commits/${encodeURIComponent(targetBranch)}`;
             const resp = await httpClient.fetch(url, {
                 method: 'GET',
+                cache: 'no-store',
                 timeoutMs,
                 retries: 0,
                 signal: externalSignal,
@@ -208,50 +129,5 @@ export class UpdateRemoteClient {
             }
             throw err;
         }
-    }
-
-    /** 通过无频次限制的远端 manifest.json 进行语义版本号回退检查 */
-    public async fetchRemoteManifestVersion(
-        branch: string,
-        timeoutMs: number,
-        externalSignal?: AbortSignal,
-        repo = GITHUB_REPO
-    ): Promise<string | null> {
-        const cleanBranch = branch.trim();
-        const rawRef = cleanBranch || 'HEAD';
-        const urls = [
-            `${GITHUB_RAW_BASE}/${repo}/${encodeURIComponent(rawRef)}/manifest.json`,
-        ];
-        if (cleanBranch) {
-            urls.push(
-                `${GITHUB_CDN_BASE}/${repo}@${encodeURIComponent(cleanBranch)}/manifest.json`
-            );
-        }
-
-        for (const url of urls) {
-            if (externalSignal?.aborted) {
-                throw new DOMException('Aborted', 'AbortError');
-            }
-            try {
-                const resp = await httpClient.fetch(url, {
-                    method: 'GET',
-                    timeoutMs,
-                    retries: 0,
-                    signal: externalSignal,
-                });
-                const json = (await resp.json()) as { version?: unknown };
-                if (typeof json?.version === 'string' && json.version.trim()) {
-                    return json.version.trim();
-                }
-            } catch (err: unknown) {
-                if (externalSignal?.aborted) {
-                    throw err instanceof DOMException && err.name === 'AbortError'
-                        ? err
-                        : new DOMException('Aborted', 'AbortError');
-                }
-                logger.debug(`[UpdateService] 静态版本清单拉取失败 (${url}):`, err);
-            }
-        }
-        return null;
     }
 }

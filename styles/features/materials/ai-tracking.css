@@ -35,12 +35,6 @@
     gap: 10px;
 }
 
-.da-ai-tracking-exec-hint {
-    font-size: var(--da-font-size-xs, 12px);
-    color: var(--da-text-secondary);
-    line-height: 1.45;
-}
-
 .da-ai-tracking-feedback {
     padding: 8px 10px;
     border-radius: var(--da-radius-md, 8px);
@@ -278,6 +272,18 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+}
+
+.da-ai-vision-error {
+    padding: 9px 12px;
+    border-radius: var(--da-radius-md, 8px);
+    border: 1px solid rgba(var(--da-color-error-rgb, 244, 63, 94), 0.4);
+    background: var(--da-color-error-subtle, rgba(244, 63, 94, 0.12));
+    color: var(--da-color-error, #f43f5e);
+    font-size: var(--da-font-size-xs, 12px);
+    line-height: 1.45;
+    word-break: break-word;
+    box-sizing: border-box;
 }
 
 .da-ai-review-body {

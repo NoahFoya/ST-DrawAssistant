@@ -390,9 +390,14 @@ export class AboutState implements Disposable {
         if (this.disposed || controller.signal.aborted) return;
         if (!silent) {
             if (res.hasUpdate) {
-                const versionHint =
-                    res.remoteSha || (res.remoteVersion ? `v${res.remoteVersion}` : '最新');
-                Toast.show(`发现新版本提交 (${versionHint})，可点击立即更新`, {
+                const branch = this.updateState.value.currentBranch;
+                const targetHint = res.remoteSha
+                    ? branch
+                        ? `${branch}@${res.remoteSha}`
+                        : res.remoteSha
+                    : branch || '最新';
+                const summaryHint = res.remoteMessage ? ` · ${res.remoteMessage}` : '';
+                Toast.show(`发现新版本提交 (${targetHint}${summaryHint})，可点击立即更新`, {
                     level: 'info',
                 });
             } else if (!res.success) {
@@ -409,11 +414,11 @@ export class AboutState implements Disposable {
 
     public async handleApplyUpdate(): Promise<void> {
         const state = this.updateState.value;
-        const targetLabel =
-            state.remoteCommitSha ||
-            (state.remoteVersion
-                ? `v${state.remoteVersion}`
-                : `${state.currentBranch || '最新'}提交`);
+        const targetLabel = state.remoteCommitSha
+            ? state.currentBranch
+                ? `${state.currentBranch}@${state.remoteCommitSha}`
+                : state.remoteCommitSha
+            : `${state.currentBranch || '最新'}提交`;
         const confirmed = await ConfirmDialog.confirm({
             title: '确认更新插件',
             message: `即将从远程仓库拉取最新代码 (${targetLabel}) 并更新当前插件。更新完成后将自动刷新页面，确定继续吗？`,

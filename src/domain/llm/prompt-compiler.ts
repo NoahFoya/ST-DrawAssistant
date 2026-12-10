@@ -3,10 +3,9 @@
  *
  * @remarks
  * 纯领域函数，负责将模块化预设与运行时上下文编译为标准 `LlmMessage[]` 与预览明细：
- * 1. 按序扫描全部已启用条目，先剥离 `{{// ... }}` 注释，再顺序求值 `{{setvar::k::v}}` 并清理指令；
- * 2. 展开 `{{getvar::k}}`、`{{task.*}}` 及额外变量；
- * 3. 展开基础占位标记（`schema_spec` / `task_instruction` / `reference_image`）与调用方通过 `markers` 传入的任意动态文本占位标记；
- * 4. 过滤空文本与缺少上下文的占位条目，计算字符数与 Token 估算预算。
+ * 1. 按序扫描全部已启用条目，清理注释与 `{{task.*}}` 额外变量；
+ * 2. 展开基础上下文占位标记（`schema_spec` / `task_instruction` / `reference_image`）与任务注册的扩展占位标记；
+ * 3. 自动省略空文本与缺失上下文的占位条目，计算字符数与 Token 估算。
  */
 
 import type {
@@ -48,7 +47,6 @@ export interface CompiledMessagePreview {
 export interface CompilePromptResult {
     readonly messages: readonly LlmMessage[];
     readonly previews: readonly CompiledMessagePreview[];
-    readonly resolvedVariables: Readonly<Record<string, string>>;
     readonly totalChars: number;
     readonly estimatedTokens: number;
     readonly imageCount: number;
@@ -69,61 +67,6 @@ function estimatePromptTokens(text: string, imageCount = 0): number {
     const otherCount = Math.max(0, cleaned.length - cjkCount);
     const textTokens = cleaned ? Math.max(1, Math.ceil(cjkCount * 1.2 + otherCount / 4)) : 0;
     return textTokens + Math.max(0, imageCount) * IMAGE_ESTIMATED_TOKENS;
-}
-
-/** 扫描并执行 `{{setvar::k::v}}`（先求值内部 `getvar`），并移除指令本身 */
-function applySetVarMacros(text: string, varMap: Map<string, string>): string {
-    if (!text || !text.includes('{{setvar::')) {
-        return text;
-    }
-
-    let result = '';
-    let idx = 0;
-    while (idx < text.length) {
-        const start = text.indexOf('{{setvar::', idx);
-        if (start === -1) {
-            result += text.slice(idx);
-            break;
-        }
-        result += text.slice(idx, start);
-
-        let depth = 1;
-        let cursor = start + 2;
-        while (cursor < text.length && depth > 0) {
-            if (text[cursor] === '{' && text[cursor + 1] === '{') {
-                depth += 1;
-                cursor += 2;
-            } else if (text[cursor] === '}' && text[cursor + 1] === '}') {
-                depth -= 1;
-                cursor += 2;
-            } else {
-                cursor += 1;
-            }
-        }
-
-        if (depth === 0) {
-            const inner = text.slice(start + 2, cursor - 2);
-            const firstSep = inner.indexOf('::');
-            const secondSep = firstSep === -1 ? -1 : inner.indexOf('::', firstSep + 2);
-            if (secondSep !== -1) {
-                const key = inner.slice(firstSep + 2, secondSep).trim();
-                const rawVal = inner.slice(secondSep + 2);
-                const resolvedVal = rawVal.replace(/\{\{getvar::([^}]+)\}\}/g, (_m, gKey) => {
-                    return varMap.get(String(gKey).trim()) ?? '';
-                });
-                if (key) {
-                    varMap.set(key, resolvedVal);
-                }
-            }
-            idx = cursor;
-        } else {
-            // 未闭合宏按原样保留，避免截断后文
-            result += text.slice(start);
-            break;
-        }
-    }
-
-    return result;
 }
 
 function buildTaskVariableTable(context: PromptRuntimeContext): Record<string, string> {
@@ -152,17 +95,12 @@ function buildTaskVariableTable(context: PromptRuntimeContext): Record<string, s
     return table;
 }
 
-/** 替换 `{{getvar::k}}`、`{{task.xxx}}` 与已登记额外变量，并规范空行 */
-function substituteEntryMacros(
+/** 替换 `{{task.xxx}}` 与已登记额外变量，并规范空行 */
+function substituteTaskMacros(
     text: string,
-    varMap: Map<string, string>,
     taskVars: Record<string, string>
 ): string {
-    const step1 = applySetVarMacros(text, varMap);
-    const step2 = step1.replace(/\{\{getvar::([^}]+)\}\}/g, (_m, key) => {
-        return varMap.get(String(key).trim()) ?? '';
-    });
-    const step3 = step2.replace(/\{\{([a-zA-Z0-9_.-]+)\}\}/g, (match, key: string) => {
+    const replaced = text.replace(/\{\{([a-zA-Z0-9_.-]+)\}\}/g, (match, key: string) => {
         const trimmed = key.trim();
         if (trimmed === 'marker_content') {
             return match;
@@ -173,7 +111,7 @@ function substituteEntryMacros(
         return match;
     });
 
-    return step3.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return replaced.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function resolveTextMarkerValue(
@@ -193,11 +131,10 @@ function resolveTextMarkerValue(
 function compileSingleEntry(
     entry: AiPromptEntry,
     context: PromptRuntimeContext,
-    varMap: Map<string, string>,
     taskVars: Record<string, string>
 ): { message: LlmMessage; preview: CompiledMessagePreview; charCount: number; hasImage: boolean } | null {
     const commentStripped = stripTemplateComments(entry.content || '');
-    const processedText = substituteEntryMacros(commentStripped, varMap, taskVars);
+    const processedText = substituteTaskMacros(commentStripped, taskVars);
 
     if (entry.marker === 'reference_image') {
         const cleanCaption = processedText.replace(/\{\{marker_content\}\}/g, '').trim();
@@ -314,7 +251,6 @@ export function compilePromptPreset(
     preset: AiPromptPreset,
     context: PromptRuntimeContext = {}
 ): CompilePromptResult {
-    const varMap = new Map<string, string>();
     const taskVars = buildTaskVariableTable(context);
 
     const messages: LlmMessage[] = [];
@@ -328,7 +264,7 @@ export function compilePromptPreset(
         if (!entry.enabled) {
             continue;
         }
-        const compiled = compileSingleEntry(entry, context, varMap, taskVars);
+        const compiled = compileSingleEntry(entry, context, taskVars);
         if (!compiled) {
             omittedEmptyEntryIds.push(entry.id);
             continue;
@@ -342,15 +278,9 @@ export function compilePromptPreset(
         }
     }
 
-    const resolvedVariables: Record<string, string> = {};
-    for (const [k, v] of varMap.entries()) {
-        resolvedVariables[k] = v;
-    }
-
     return {
         messages,
         previews,
-        resolvedVariables,
         totalChars,
         estimatedTokens,
         imageCount,

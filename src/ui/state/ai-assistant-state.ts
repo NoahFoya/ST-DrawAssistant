@@ -16,6 +16,7 @@ import {
     toggleEntryEnabled,
     type AiAssistantSettings,
     type AiPromptEntry,
+    type AiPromptMarkerType,
     type AiPromptPreset,
     type AiPromptRequestParams,
     type AiTaskId,
@@ -80,7 +81,6 @@ export class AiAssistantState implements Disposable {
     public readonly draftPreset: Signal<AiPromptPreset | null> = signal<AiPromptPreset | null>(null);
     public readonly presetDirty = signal<boolean>(false);
     public readonly expandedEntryIds = signal<ReadonlySet<string>>(new Set());
-    public readonly collapsedGroups = signal<ReadonlySet<string>>(new Set());
 
     /** 汇总核心内置与全部已注册任务声明的动态占位符 */
     public readonly availableMarkers = computed<readonly AiTaskMarkerSpec[]>(() => {
@@ -146,7 +146,6 @@ export class AiAssistantState implements Disposable {
             this.draftPreset.value = null;
             this.presetDirty.value = false;
             this.expandedEntryIds.value = new Set();
-            this.collapsedGroups.value = new Set();
             return;
         }
 
@@ -168,7 +167,6 @@ export class AiAssistantState implements Disposable {
         this.presetDirty.value = false;
         if (targetChanged) {
             this.expandedEntryIds.value = new Set();
-            this.collapsedGroups.value = new Set();
         }
     }
 
@@ -242,7 +240,6 @@ export class AiAssistantState implements Disposable {
         if (this.disposed) return;
         this.presetDirty.value = false;
         this.expandedEntryIds.value = new Set();
-        this.collapsedGroups.value = new Set();
         this.syncSelectionFromPool(this.selectedPresetId.peek());
     }
 
@@ -472,7 +469,6 @@ export class AiAssistantState implements Disposable {
         this.draftPreset.value = target;
         this.presetDirty.value = false;
         this.expandedEntryIds.value = new Set();
-        this.collapsedGroups.value = new Set();
     }
 
     public saveDraftPreset(): void {
@@ -507,7 +503,6 @@ export class AiAssistantState implements Disposable {
         this.expandedEntryIds.value = new Set(
             copyCurrent ? [] : created.entries.map((entry) => entry.id)
         );
-        this.collapsedGroups.value = new Set();
         Toast.success(`已创建提示词预设「${created.name}」`);
         return created;
     }
@@ -681,6 +676,39 @@ export class AiAssistantState implements Disposable {
         this.expandedEntryIds.value = nextSet;
     }
 
+    /** 向当前预设快速插入一个上下文占位符条目（参考酒馆 Marker 占位块） */
+    public addMarkerEntry(marker: AiPromptMarkerType, label: string): void {
+        const cleanLabel = label.replace(/\s*\(@[^)]+\)\s*$/, '').trim() || marker;
+        const isImage = marker === 'reference_image';
+        const isUserSide =
+            isImage ||
+            marker === 'task_instruction' ||
+            marker === 'existing_archive' ||
+            marker === 'session_materials' ||
+            marker === 'recent_changes' ||
+            marker === 'recent_floors';
+        const defaultWrapper =
+            marker === 'schema_spec' || marker === 'task_instruction' || isImage
+                ? ''
+                : `<${marker}>\n{{marker_content}}\n</${marker}>`;
+
+        const newEntry: AiPromptEntry = {
+            id: generatePromptEntryId('marker'),
+            name: `占位 · ${cleanLabel}`,
+            role: isUserSide ? 'user' : 'system',
+            enabled: true,
+            marker,
+            content: defaultWrapper,
+        };
+        this.updateDraft((prev) => ({
+            ...prev,
+            entries: [...prev.entries, newEntry],
+        }));
+        const nextSet = new Set(this.expandedEntryIds.peek());
+        nextSet.add(newEntry.id);
+        this.expandedEntryIds.value = nextSet;
+    }
+
     public duplicateEntry(entryId: string): void {
         const prev = this.draftPreset.peek();
         if (!prev) return;
@@ -740,13 +768,13 @@ export class AiAssistantState implements Disposable {
         }));
     }
 
-    public appendSnippetToEntry(entryId: string, snippet: string): void {
+    public insertMarkerTokenInEntry(entryId: string): void {
         const draft = this.draftPreset.peek();
         if (!draft) return;
         const entry = draft.entries.find((e) => e.id === entryId);
-        if (!entry) return;
+        if (!entry || (entry.content && entry.content.includes('{{marker_content}}'))) return;
         const sep = entry.content && !entry.content.endsWith('\n') ? '\n' : '';
-        this.updateEntry(entryId, { content: `${entry.content}${sep}${snippet}` });
+        this.updateEntry(entryId, { content: `${entry.content}${sep}{{marker_content}}` });
     }
 
     public toggleEntryExpanded(entryId: string): void {
@@ -764,20 +792,9 @@ export class AiAssistantState implements Disposable {
         if (!draft) return;
         const all = draft.entries.map((e) => e.id);
         this.expandedEntryIds.value = new Set(all);
-        this.collapsedGroups.value = new Set();
     }
 
     public collapseAllEntries(): void {
         this.expandedEntryIds.value = new Set();
-    }
-
-    public toggleGroupCollapsed(groupName: string): void {
-        const next = new Set(this.collapsedGroups.peek());
-        if (next.has(groupName)) {
-            next.delete(groupName);
-        } else {
-            next.add(groupName);
-        }
-        this.collapsedGroups.value = next;
     }
 }

@@ -327,9 +327,6 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
                                 onClick={() => trackingController.cancelManualTracking()}
                             />
                         )}
-                        <span className="da-ai-tracking-exec-hint">
-                            {TRACKING_UI.actionCard.subtitle}
-                        </span>
                     </div>
 
                     {feedback.tone !== 'idle' && feedback.message && (
@@ -434,12 +431,8 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
                                                     <div className="da-ai-changelog-op-top">
                                                         <span className="da-ai-changelog-target">
                                                             [{op.targetType === 'character' ? '角色' : '服装'}]{' '}
-                                                            {op.targetName}
+                                                            {op.targetName} · {getOpLocationLabel(op)}
                                                         </span>
-                                                        <BadgeView
-                                                            text={getOpLocationLabel(op)}
-                                                            variant="neutral"
-                                                        />
                                                         <BadgeView
                                                             text={badge.text}
                                                             variant={badge.variant}

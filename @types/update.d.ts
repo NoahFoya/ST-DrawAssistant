@@ -3,7 +3,7 @@
  */
 
 /** 更新检测数据来源 */
-export type UpdateCheckSource = 'host-git' | 'github-api' | 'manifest';
+export type UpdateCheckSource = 'host-git';
 
 /** 更新日志单条版本结构 */
 export interface ChangelogItem {
@@ -39,8 +39,6 @@ export interface UpdateState {
     readonly remoteCommitMessage: string | null;
     /** 本次检测来源渠道 */
     readonly checkSource?: UpdateCheckSource | null;
-    /** 通过清单回退通道解析到的远端语义版本 */
-    readonly remoteVersion?: string | null;
     /** GitHub API 限流解除时间戳 (毫秒) */
     readonly rateLimitedUntil?: number | null;
     /** 异常描述信息，无异常时为 null */
@@ -63,8 +61,6 @@ export interface CheckUpdateResult {
     readonly remoteMessage: string | null;
     /** 本次检测来源渠道 */
     readonly checkSource?: UpdateCheckSource | null;
-    /** 通过清单回退通道解析到的远端语义版本 */
-    readonly remoteVersion?: string | null;
     /** GitHub API 限流解除时间戳 (毫秒) */
     readonly rateLimitedUntil?: number | null;
     /** 状态与反馈提示文案 */

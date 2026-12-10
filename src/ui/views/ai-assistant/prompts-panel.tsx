@@ -1,15 +1,15 @@
 /**
- * 「AI 助手 -> 提示词预设」统一预设工作台面板 (`PromptsPanel`)。
+ * 「AI 助手 -> 提示词预设」编排工作台面板 (`PromptsPanel`)。
  *
  * @remarks
- * 采用与 `PromptsTab` 一致的视觉层级与对齐节奏：
- * 1. 顶部独立 `PresetToolbar`（`.da-prompts-preset-bar`）：管理自由预设池的新建、保存、重命名、导入、导出与删空；
- * 2. 当预设池为空时展示引导卡片，支持一键「新建空白预设」或「导入 JSON 预设」；
- * 3. 主工作台卡片（`.da-ai-workbench-card`）：直接编辑当前预设自带的模型请求参数（采样温度 / 最大输出 Token / 推理强度）及模块化提示词条目。
+ * 采用与全局其他设置页一致的双标准卡片层级：
+ * 1. 顶部 `PresetToolbar`（`.da-prompts-preset-bar`）：管理自由预设池的新建、保存、重命名、导入、导出与删空；
+ * 2. 卡片 1「模型请求参数」（`.da-ai-params-card`）：集中调节采样温度、最大输出 Token 与推理强度；
+ * 3. 卡片 2「提示词编排」（`.da-ai-workbench-card`）：内置轻量化工具栏（新增提示词 / 插入上下文占位 / 展开收起全部）与拖拽重排卡片条目列表。
  */
 
 import type { VNode } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { uiCatalog } from '../../../config/ui-catalog';
 import type {
     AiMessageRole,
@@ -18,7 +18,6 @@ import type {
     AiPromptPreset,
     LlmReasoningEffort,
 } from '../../../domain';
-import { parseEntryGroupMeta } from '../../../domain';
 import type { AiTaskMarkerSpec } from '../../../pipeline/llm';
 import { downloadJsonFile } from '../../../util/browser-io';
 import { Icon } from '../../components/icon';
@@ -36,17 +35,21 @@ import {
     TextInputControl,
     TextareaControl,
 } from '../../framework';
+import { openFloatingSurface, type FloatingMenuEntry } from '../../layout/floating-sheet';
 import type { AiAssistantState } from '../../state/ai-assistant-state';
-import type { SelectOption } from '../../types';
+import type { Disposable, SelectOption } from '../../types';
 
 const PROMPTS_UI = uiCatalog.aiAssistant.promptsPanel;
 
-const QUICK_SNIPPETS: ReadonlyArray<{ readonly label: string; readonly code: string }> = [
-    { label: '+ 注释 {{// }}', code: '{{// 此处内容仅作备注，编译时自动忽略 }}' },
-    { label: '+ 变量赋值', code: '{{setvar::key::value}}' },
-    { label: '+ 读取变量', code: '{{getvar::key}}' },
-    { label: '+ 占位外框', code: '<context>\n{{marker_content}}\n</context>' },
-];
+const ROLE_LABELS: Readonly<Record<AiMessageRole, string>> = {
+    system: PROMPTS_UI.entryFields.role.options.system,
+    user: PROMPTS_UI.entryFields.role.options.user,
+    assistant: PROMPTS_UI.entryFields.role.options.assistant,
+};
+
+function formatMarkerShortLabel(rawLabel: string): string {
+    return rawLabel.replace(/\s*\(@[^)]+\)\s*$/, '').trim() || rawLabel;
+}
 
 export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode {
     const { state } = props;
@@ -63,105 +66,80 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
             const texts = await Promise.all(files.map((f) => f.text()));
             state.importAiPresetTexts(texts);
         } catch (err: unknown) {
-            Toast.error(err instanceof Error ? err.message : '导入 AI 助手提示词预设失败');
+            Toast.error(`导入提示词预设失败: ${err instanceof Error ? err.message : String(err)}`);
         }
     };
 
     const handleCreatePresetPrompt = async (copyCurrent: boolean) => {
-        const baseName =
-            copyCurrent && draft?.name ? `${draft.name} (自定义)` : '新建提示词预设';
         const name = await ConfirmDialog.prompt({
-            message: '请输入提示词预设名称：',
-            title: copyCurrent ? '另存提示词预设' : '新建空白提示词预设',
-            defaultValue: baseName,
-            placeholder: '请输入预设名称',
-            validator: (v: string) => (!v.trim() ? '预设名称不能为空' : null),
+            title: copyCurrent ? '另存为新提示词预设' : '新建提示词预设',
+            message: '请输入新提示词预设的名称：',
+            placeholder: '例如：识图精简版 / 剧情细节追踪',
+            defaultValue:
+                copyCurrent && draft ? `${draft.name} (副本)` : `AI 预设 #${presetsList.length + 1}`,
         });
-        if (name && name.trim()) {
-            state.createNewPreset(name.trim(), copyCurrent);
-        }
+        if (!name || !name.trim()) return;
+        state.createNewPreset(name.trim(), copyCurrent);
     };
 
-    const handleToolbarAction = async (
-        action: PresetActionType,
-        targetId?: string
-    ): Promise<boolean | void> => {
+    const handleToolbarAction = async (action: PresetActionType, targetId: string) => {
         switch (action) {
             case 'select': {
-                if (!targetId || targetId === draft?.id) return;
+                if (!targetId || targetId === state.selectedPresetId.peek()) return;
                 if (state.presetDirty.peek()) {
                     const ok = await ConfirmDialog.confirm({
-                        message: '当前预设有未保存修改，切换预设将丢弃未保存内容，确定继续吗？',
-                        title: '切换提示词预设',
+                        message: '当前编辑的提示词预设尚有未保存修改，切换将丢失未保存编辑，确定继续吗？',
+                        title: '未保存提示',
                         confirmText: '放弃并切换',
                         cancelText: '取消',
                         isDanger: true,
                     });
-                    if (!ok) return false;
+                    if (!ok) return;
                 }
                 state.selectPresetForEdit(targetId);
-                return true;
-            }
-            case 'save': {
-                state.saveDraftPreset();
                 return;
             }
-            case 'new': {
-                if (state.presetDirty.peek()) {
-                    const ok = await ConfirmDialog.confirm({
-                        message: '当前预设有未保存修改，新建空白预设将丢弃未保存内容，确定继续吗？',
-                        title: '新建空白提示词预设',
-                        confirmText: '放弃并新建',
-                        cancelText: '取消',
-                        isDanger: true,
-                    });
-                    if (!ok) return false;
-                }
+            case 'new':
                 await handleCreatePresetPrompt(false);
                 return;
-            }
-            case 'saveAs': {
-                await handleCreatePresetPrompt(Boolean(draft));
+            case 'saveAs':
+                await handleCreatePresetPrompt(true);
                 return;
-            }
+            case 'save':
+                state.saveDraftPreset();
+                return;
+            case 'reset':
+                state.resetDraftToSaved();
+                return;
             case 'rename': {
                 if (!draft) return;
-                const name = await ConfirmDialog.prompt({
-                    message: '请输入新的提示词预设名称：',
+                const nextName = await ConfirmDialog.prompt({
                     title: '重命名提示词预设',
+                    message: '请输入新的预设名称：',
                     defaultValue: draft.name,
-                    placeholder: '请输入预设名称',
-                    validator: (v: string) => (!v.trim() ? '预设名称不能为空' : null),
                 });
-                if (name && name.trim()) {
-                    state.renameActivePreset(name.trim());
-                }
-                return;
-            }
-            case 'reset': {
-                state.resetDraftToSaved();
+                if (!nextName || !nextName.trim()) return;
+                state.renameActivePreset(nextName.trim());
                 return;
             }
             case 'export': {
                 const payload = state.buildExportActivePayload();
-                if (payload) {
-                    downloadJsonFile(payload.filename, payload.content);
-                    Toast.success('已导出当前提示词预设');
-                }
+                if (!payload) return;
+                downloadJsonFile(payload.filename, payload.content);
+                Toast.success(`已导出预设：${payload.filename}`);
                 return;
             }
             case 'exportAll': {
                 const payload = state.buildExportAllPayload();
-                if (payload) {
-                    downloadJsonFile(payload.filename, payload.content);
-                    Toast.success('已批量导出全部提示词预设');
-                }
+                if (!payload) return;
+                downloadJsonFile(payload.filename, payload.content);
+                Toast.success(`已批量导出全部预设：${payload.filename}`);
                 return;
             }
             case 'delete': {
                 if (!draft) return;
                 const ok = await ConfirmDialog.confirm({
-                    message: `确定永久删除提示词预设「${draft.name}」吗？若有功能任务正在绑定该预设，其绑定状态将被一并解除。`,
+                    message: `确定永久删除提示词预设「${draft.name}」吗？（删除后关联此预设的任务将恢复为未绑定状态，直到您重新指定）`,
                     title: '删除提示词预设',
                     confirmText: '确认删除',
                     cancelText: '取消',
@@ -177,7 +155,7 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 
     return (
         <div className="da-ai-prompts-panel">
-            {/* 1. 顶部统一预设操作栏 */}
+            {/* 1. 顶部独立预设操作栏 */}
             <div className="da-prompts-preset-bar">
                 <PresetToolbar
                     presets={presetsList.map((p) => ({
@@ -249,9 +227,17 @@ function PromptsWorkbenchBody(props: {
     const [dragFromIdx, setDragFromIdx] = useState<number | null>(null);
     const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
     const [paramsOpen, setParamsOpen] = useState<boolean>(true);
+    const markerMenuRef = useRef<Disposable | null>(null);
+
+    useEffect(() => {
+        return () => {
+            markerMenuRef.current?.dispose();
+            markerMenuRef.current = null;
+        };
+    }, []);
 
     const expandedIds = state.expandedEntryIds.value;
-    const collapsedGroups = state.collapsedGroups.value;
+    const hasAnyExpanded = draft.entries.some((entry) => expandedIds.has(entry.id));
 
     const roleOptions: SelectOption[] = [
         { value: 'system', label: PROMPTS_UI.entryFields.role.options.system },
@@ -259,11 +245,16 @@ function PromptsWorkbenchBody(props: {
         { value: 'assistant', label: PROMPTS_UI.entryFields.role.options.assistant },
     ];
 
+    const markerLabelMap = new Map<string, string>();
+    for (const spec of availableMarkers) {
+        markerLabelMap.set(spec.type, formatMarkerShortLabel(spec.label));
+    }
+
     const markerOptions: SelectOption[] = [
         { value: 'none', label: PROMPTS_UI.entryFields.marker.options.none },
         ...availableMarkers.map((spec) => ({
             value: spec.type,
-            label: spec.label,
+            label: `${formatMarkerShortLabel(spec.label)} (@${spec.type})`,
         })),
     ];
 
@@ -276,66 +267,46 @@ function PromptsWorkbenchBody(props: {
         { value: 'max', label: PROMPTS_UI.paramsFields.reasoningEffort.options.max },
     ];
 
-    const groupRuns = new Map<number, { group: string; enabledCount: number; totalCount: number }>();
-    for (let i = 0; i < draft.entries.length; i += 1) {
-        const curGroup = parseEntryGroupMeta(draft.entries[i].name).group;
-        if (!curGroup) continue;
-        const prevGroup = i > 0 ? parseEntryGroupMeta(draft.entries[i - 1].name).group : null;
-        if (prevGroup === curGroup) continue;
-        let end = i;
-        let enabledCount = 0;
-        while (end < draft.entries.length && parseEntryGroupMeta(draft.entries[end].name).group === curGroup) {
-            if (draft.entries[end].enabled) enabledCount += 1;
-            end += 1;
-        }
-        groupRuns.set(i, { group: curGroup, enabledCount, totalCount: end - i });
-    }
+    const handleOpenMarkerMenu = (anchorEl: HTMLElement | null) => {
+        if (!anchorEl) return;
+        const menuEntries: FloatingMenuEntry[] = availableMarkers.map((spec) => ({
+            type: 'item',
+            id: spec.type,
+            badgeText: `@${spec.type}`,
+            label: formatMarkerShortLabel(spec.label),
+            onSelect: () => state.addMarkerEntry(spec.type, spec.label),
+        }));
+        markerMenuRef.current = openFloatingSurface({
+            stackId: 'ai-prompt-marker-picker',
+            title: PROMPTS_UI.actions.markerMenuTitle,
+            anchorRect: anchorEl.getBoundingClientRect(),
+            preferredPlacement: 'bottom',
+            align: 'start',
+            desktopWidth: 280,
+            entries: menuEntries,
+            onClose: () => {
+                markerMenuRef.current = null;
+            },
+        });
+    };
 
     return (
         <>
-            {/* 2. 主工作台卡片（含预设自带模型请求参数与模块化条目清单） */}
+            {/* 2. 卡片 1：模型请求参数 */}
             <CardView
-                className="da-ai-workbench-card"
-                title={PROMPTS_UI.workbenchCard.title}
-                subtitle={PROMPTS_UI.workbenchCard.subtitle}
+                className="da-ai-params-card"
+                title={PROMPTS_UI.paramsCard.title}
+                subtitle={PROMPTS_UI.paramsCard.subtitle}
                 actions={
-                    <div className="da-ai-entries-toolbar">
-                        <ButtonControl
-                            size="sm"
-                            variant="secondary"
-                            icon="plus"
-                            label={PROMPTS_UI.actions.addEntry}
-                            onClick={() => state.addEntry()}
-                        />
-                        <ButtonControl
-                            size="sm"
-                            variant="ghost"
-                            icon="chevronsUpDown"
-                            label={PROMPTS_UI.actions.expandAll}
-                            onClick={() => state.expandAllEntries()}
-                        />
-                        <ButtonControl
-                            size="sm"
-                            variant="ghost"
-                            icon="chevronsDownUp"
-                            label={PROMPTS_UI.actions.collapseAll}
-                            onClick={() => state.collapseAllEntries()}
-                        />
-                    </div>
+                    <ButtonControl
+                        size="sm"
+                        variant="ghost"
+                        icon={paramsOpen ? 'chevronUp' : 'chevronDown'}
+                        label={paramsOpen ? PROMPTS_UI.actions.collapse : PROMPTS_UI.actions.expand}
+                        onClick={() => setParamsOpen((v) => !v)}
+                    />
                 }
             >
-                <button
-                    type="button"
-                    className="da-section-banner da-ai-params-banner"
-                    aria-expanded={paramsOpen}
-                    onClick={() => setParamsOpen((v) => !v)}
-                >
-                    <span className="da-ai-group-arrow">
-                        <Icon name={paramsOpen ? 'chevronDown' : 'chevronRight'} />
-                    </span>
-                    <span className="da-section-banner__title">{PROMPTS_UI.paramsBanner.title}</span>
-                </button>
-
                 {paramsOpen && (
                     <div className="da-ai-params-rows">
                         <FormFieldView
@@ -362,11 +333,9 @@ function PromptsWorkbenchBody(props: {
                                 value={draft.params.maxTokens}
                                 min={128}
                                 max={65536}
-                                step={256}
+                                step={128}
                                 precision={0}
-                                onChange={(val) =>
-                                    state.updateDraftParams({ maxTokens: Math.round(val) })
-                                }
+                                onChange={(val) => state.updateDraftParams({ maxTokens: val })}
                             />
                         </FormFieldView>
 
@@ -387,130 +356,128 @@ function PromptsWorkbenchBody(props: {
                         </FormFieldView>
                     </div>
                 )}
+            </CardView>
 
-                <div className="da-section-banner">
-                    <span className="da-section-banner__title">{PROMPTS_UI.entriesBanner.title}</span>
-                </div>
-
+            {/* 3. 卡片 2：提示词编排（类酒馆卡片列表 + 卡片内置轻工具栏） */}
+            <CardView
+                className="da-ai-workbench-card"
+                title={PROMPTS_UI.orchestratorCard.title}
+                subtitle={PROMPTS_UI.orchestratorCard.subtitle}
+                titleBadges={<BadgeView text={`${draft.entries.length} 条`} variant="neutral" />}
+            >
                 <div className="da-ai-entries-body">
-                    <div className="da-ai-entries-list">
-                        {draft.entries.map((entry: AiPromptEntry, idx: number) => {
-                            const meta = parseEntryGroupMeta(entry.name);
-                            const groupHeader = groupRuns.get(idx);
-                            const isGroupCollapsed =
-                                meta.group !== null && collapsedGroups.has(meta.group);
-                            const isExpanded = expandedIds.has(entry.id);
-                            const isDraggingTarget = dragOverIdx === idx && dragFromIdx !== idx;
+                    <div className="da-ai-entries-toolbar">
+                        <div className="da-ai-entries-toolbar__left">
+                            <ButtonControl
+                                size="sm"
+                                variant="primary"
+                                icon="plus"
+                                label={PROMPTS_UI.actions.addEntry}
+                                onClick={() => state.addEntry()}
+                            />
+                            <ButtonControl
+                                size="sm"
+                                variant="secondary"
+                                icon="sparkles"
+                                label={PROMPTS_UI.actions.addMarker}
+                                onClick={(e) =>
+                                    handleOpenMarkerMenu(e.currentTarget as HTMLElement | null)
+                                }
+                            />
+                        </div>
+                        <div className="da-ai-entries-toolbar__right">
+                            <ButtonControl
+                                size="sm"
+                                variant="ghost"
+                                icon={hasAnyExpanded ? 'chevronsDownUp' : 'chevronsUpDown'}
+                                label={
+                                    hasAnyExpanded
+                                        ? PROMPTS_UI.actions.collapseAll
+                                        : PROMPTS_UI.actions.expandAll
+                                }
+                                onClick={() =>
+                                    hasAnyExpanded
+                                        ? state.collapseAllEntries()
+                                        : state.expandAllEntries()
+                                }
+                            />
+                        </div>
+                    </div>
 
-                            return (
-                                <div key={entry.id} className="da-ai-entry-slot">
-                                    {groupHeader && (
-                                        <button
-                                            type="button"
-                                            className="da-ai-group-header"
-                                            onClick={() => state.toggleGroupCollapsed(groupHeader.group)}
-                                        >
-                                            <span className="da-ai-group-arrow">
-                                                <Icon
-                                                    name={
-                                                        collapsedGroups.has(groupHeader.group)
-                                                            ? 'chevronRight'
-                                                            : 'chevronDown'
-                                                    }
-                                                />
+                    {draft.entries.length === 0 ? (
+                        <div className="da-empty-hint">{PROMPTS_UI.entryFields.emptyHint}</div>
+                    ) : (
+                        <div className="da-ai-entries-list">
+                            {draft.entries.map((entry: AiPromptEntry, idx: number) => {
+                                const isExpanded = expandedIds.has(entry.id);
+                                const isDraggingTarget = dragOverIdx === idx && dragFromIdx !== idx;
+                                const markerShortLabel = entry.marker
+                                    ? (markerLabelMap.get(entry.marker) ?? `@${entry.marker}`)
+                                    : '';
+
+                                return (
+                                    <div
+                                        key={entry.id}
+                                        className={[
+                                            'da-ai-entry-item',
+                                            entry.enabled ? 'is-enabled' : 'is-disabled',
+                                            entry.marker ? 'is-marker' : '',
+                                            isDraggingTarget ? 'is-drag-over' : '',
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' ')}
+                                        draggable={true}
+                                        onDragStart={() => setDragFromIdx(idx)}
+                                        onDragOver={(e) => {
+                                            e.preventDefault();
+                                            if (dragOverIdx !== idx) setDragOverIdx(idx);
+                                        }}
+                                        onDrop={(e) => {
+                                            e.preventDefault();
+                                            if (dragFromIdx !== null && dragFromIdx !== idx) {
+                                                state.moveEntry(dragFromIdx, idx);
+                                            }
+                                            setDragFromIdx(null);
+                                            setDragOverIdx(null);
+                                        }}
+                                        onDragEnd={() => {
+                                            setDragFromIdx(null);
+                                            setDragOverIdx(null);
+                                        }}
+                                    >
+                                        <div className="da-ai-entry-row">
+                                            <span className="da-ai-entry-grip" title="拖拽调整顺序">
+                                                <Icon name="grip" />
                                             </span>
-                                            <span className="da-ai-group-name">[{groupHeader.group}]</span>
-                                            <BadgeView
-                                                text={`${groupHeader.enabledCount}/${groupHeader.totalCount} 启用`}
-                                                variant={
-                                                    groupHeader.enabledCount > 0 ? 'primary' : 'neutral'
-                                                }
-                                            />
-                                        </button>
-                                    )}
-
-                                    {!isGroupCollapsed && (
-                                        <div
-                                            className={[
-                                                'da-ai-entry-item',
-                                                entry.enabled ? 'is-enabled' : 'is-disabled',
-                                                isDraggingTarget ? 'is-drag-over' : '',
-                                            ]
-                                                .filter(Boolean)
-                                                .join(' ')}
-                                            draggable={true}
-                                            onDragStart={() => setDragFromIdx(idx)}
-                                            onDragOver={(e) => {
-                                                e.preventDefault();
-                                                if (dragOverIdx !== idx) setDragOverIdx(idx);
-                                            }}
-                                            onDrop={(e) => {
-                                                e.preventDefault();
-                                                if (dragFromIdx !== null && dragFromIdx !== idx) {
-                                                    state.moveEntry(dragFromIdx, idx);
-                                                }
-                                                setDragFromIdx(null);
-                                                setDragOverIdx(null);
-                                            }}
-                                            onDragEnd={() => {
-                                                setDragFromIdx(null);
-                                                setDragOverIdx(null);
-                                            }}
-                                        >
-                                            <div className="da-ai-entry-row">
-                                                <span className="da-ai-entry-grip" title="拖拽排序">
-                                                    <Icon name="grip" />
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    className="da-ai-entry-expand"
-                                                    aria-label={
-                                                        isExpanded ? '收起条目详情' : '展开条目详情'
-                                                    }
-                                                    onClick={() => state.toggleEntryExpanded(entry.id)}
-                                                >
-                                                    <Icon
-                                                        name={
-                                                            isExpanded
-                                                                ? 'chevronDown'
-                                                                : 'chevronRight'
-                                                        }
-                                                    />
-                                                </button>
-                                                <SwitchControl
-                                                    value={entry.enabled}
-                                                    onChange={(checked) =>
-                                                        state.toggleEntry(entry.id, checked)
-                                                    }
+                                            <button
+                                                type="button"
+                                                className="da-ai-entry-expand"
+                                                aria-label={isExpanded ? '收起条目' : '展开条目'}
+                                                aria-expanded={isExpanded}
+                                                onClick={() => state.toggleEntryExpanded(entry.id)}
+                                            >
+                                                <Icon
+                                                    name={isExpanded ? 'chevronDown' : 'chevronRight'}
                                                 />
+                                            </button>
 
-                                                <div
-                                                    className="da-ai-entry-title-area"
-                                                    onClick={() => state.toggleEntryExpanded(entry.id)}
-                                                >
-                                                    <span className="da-ai-entry-name">
-                                                        {meta.displayName || entry.name}
-                                                    </span>
-                                                    <span className="da-ai-entry-badges">
-                                                        <BadgeView
-                                                            text={entry.role.toUpperCase()}
-                                                            variant="neutral"
-                                                        />
-                                                        {meta.selectMode === 'radio' && (
-                                                            <BadgeView text="单选" variant="primary" />
-                                                        )}
-                                                        {meta.selectMode === 'multi' && (
-                                                            <BadgeView text="多选" variant="neutral" />
-                                                        )}
-                                                        {entry.marker && (
-                                                            <BadgeView
-                                                                text={`@${entry.marker}`}
-                                                                variant="warning"
-                                                            />
-                                                        )}
-                                                    </span>
-                                                </div>
+                                            <span className={`da-ai-role-pill is-${entry.role}`}>
+                                                {ROLE_LABELS[entry.role]}
+                                            </span>
 
+                                            <div
+                                                className="da-ai-entry-title-area"
+                                                onClick={() => state.toggleEntryExpanded(entry.id)}
+                                            >
+                                                <span className="da-ai-entry-name">{entry.name}</span>
+                                                {entry.marker && (
+                                                    <span className="da-ai-marker-pill">
+                                                        {markerShortLabel}
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <div className="da-ai-entry-right">
                                                 <div className="da-ai-entry-ops">
                                                     <ButtonControl
                                                         variant="icon"
@@ -539,88 +506,121 @@ function PromptsWorkbenchBody(props: {
                                                         onClick={() => state.removeEntry(entry.id)}
                                                     />
                                                 </div>
+                                                <SwitchControl
+                                                    value={entry.enabled}
+                                                    onChange={(checked) =>
+                                                        state.toggleEntry(entry.id, checked)
+                                                    }
+                                                />
                                             </div>
+                                        </div>
 
-                                            {isExpanded && (
-                                                <div className="da-ai-entry-drawer">
-                                                    <div className="da-ai-entry-meta-grid">
-                                                        <div className="da-ai-entry-field">
-                                                            <label className="da-ai-inline-label">
-                                                                {PROMPTS_UI.entryFields.name.label}
-                                                            </label>
-                                                            <TextInputControl
-                                                                value={entry.name}
-                                                                placeholder={
-                                                                    PROMPTS_UI.entryFields.name
-                                                                        .placeholder
-                                                                }
-                                                                debounceMs={120}
-                                                                onChange={(val) =>
-                                                                    state.updateEntry(entry.id, {
-                                                                        name: val,
-                                                                    })
-                                                                }
-                                                            />
-                                                        </div>
-
-                                                        <div className="da-ai-entry-field">
-                                                            <label className="da-ai-inline-label">
-                                                                {PROMPTS_UI.entryFields.role.label}
-                                                            </label>
-                                                            <SelectControl
-                                                                value={entry.role}
-                                                                options={roleOptions}
-                                                                onChange={(val) =>
-                                                                    state.updateEntry(entry.id, {
-                                                                        role: val as AiMessageRole,
-                                                                    })
-                                                                }
-                                                            />
-                                                        </div>
-
-                                                        <div className="da-ai-entry-field">
-                                                            <label className="da-ai-inline-label">
-                                                                {PROMPTS_UI.entryFields.marker.label}
-                                                            </label>
-                                                            <SelectControl
-                                                                value={entry.marker ?? 'none'}
-                                                                options={markerOptions}
-                                                                onChange={(val) =>
-                                                                    state.updateEntry(entry.id, {
-                                                                        marker:
-                                                                            val === 'none'
-                                                                                ? null
-                                                                                : (val as AiPromptMarkerType),
-                                                                    })
-                                                                }
-                                                            />
-                                                        </div>
+                                        {isExpanded && (
+                                            <div className="da-ai-entry-drawer">
+                                                <div className="da-ai-entry-meta-grid">
+                                                    <div className="da-ai-entry-field">
+                                                        <label className="da-ai-inline-label">
+                                                            {PROMPTS_UI.entryFields.name.label}
+                                                        </label>
+                                                        <TextInputControl
+                                                            value={entry.name}
+                                                            placeholder={
+                                                                PROMPTS_UI.entryFields.name
+                                                                    .placeholder
+                                                            }
+                                                            debounceMs={120}
+                                                            onChange={(val) =>
+                                                                state.updateEntry(entry.id, {
+                                                                    name: val,
+                                                                })
+                                                            }
+                                                        />
                                                     </div>
 
-                                                    <div className="da-ai-entry-snippets">
-                                                        {QUICK_SNIPPETS.map((s) => (
-                                                            <button
-                                                                key={s.label}
-                                                                type="button"
-                                                                className="da-ai-snippet-chip"
-                                                                onClick={() =>
-                                                                    state.appendSnippetToEntry(
-                                                                        entry.id,
-                                                                        s.code
-                                                                    )
-                                                                }
-                                                            >
-                                                                {s.label}
-                                                            </button>
-                                                        ))}
+                                                    <div className="da-ai-entry-field">
+                                                        <label className="da-ai-inline-label">
+                                                            {PROMPTS_UI.entryFields.role.label}
+                                                        </label>
+                                                        <SelectControl
+                                                            value={entry.role}
+                                                            options={roleOptions}
+                                                            onChange={(val) =>
+                                                                state.updateEntry(entry.id, {
+                                                                    role: val as AiMessageRole,
+                                                                })
+                                                            }
+                                                        />
                                                     </div>
 
+                                                    <div className="da-ai-entry-field">
+                                                        <label className="da-ai-inline-label">
+                                                            {PROMPTS_UI.entryFields.marker.label}
+                                                        </label>
+                                                        <SelectControl
+                                                            value={entry.marker ?? 'none'}
+                                                            options={markerOptions}
+                                                            onChange={(val) =>
+                                                                state.updateEntry(entry.id, {
+                                                                    marker:
+                                                                        val === 'none'
+                                                                            ? null
+                                                                            : (val as AiPromptMarkerType),
+                                                                })
+                                                            }
+                                                        />
+                                                    </div>
+                                                </div>
+
+                                                {entry.marker && (
+                                                    <div className="da-ai-marker-hint-bar">
+                                                        <span className="da-ai-marker-hint-text">
+                                                            {entry.marker === 'reference_image'
+                                                                ? PROMPTS_UI.entryFields.content
+                                                                      .imageMarkerHint
+                                                                : PROMPTS_UI.entryFields.content
+                                                                      .textMarkerHint}
+                                                        </span>
+                                                        {entry.marker !== 'reference_image' &&
+                                                            !entry.content.includes(
+                                                                '{{marker_content}}'
+                                                            ) && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="da-ai-snippet-chip"
+                                                                    onClick={() =>
+                                                                        state.insertMarkerTokenInEntry(
+                                                                            entry.id
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    {
+                                                                        PROMPTS_UI.actions
+                                                                            .insertMarkerToken
+                                                                    }
+                                                                </button>
+                                                            )}
+                                                    </div>
+                                                )}
+
+                                                <div className="da-ai-entry-field">
+                                                    <label className="da-ai-inline-label">
+                                                        {entry.marker &&
+                                                        entry.marker !== 'reference_image'
+                                                            ? PROMPTS_UI.entryFields.content
+                                                                  .wrapperLabel
+                                                            : PROMPTS_UI.entryFields.content.label}
+                                                    </label>
                                                     <TextareaControl
                                                         value={entry.content}
                                                         placeholder={
-                                                            PROMPTS_UI.entryFields.content.placeholder
+                                                            entry.marker &&
+                                                            entry.marker !== 'reference_image'
+                                                                ? PROMPTS_UI.entryFields.content
+                                                                      .markerPlaceholder
+                                                                : PROMPTS_UI.entryFields.content
+                                                                      .placeholder
                                                         }
-                                                        rows={4}
+                                                        rows={entry.marker ? 3 : 4}
                                                         onChange={(val) =>
                                                             state.updateEntry(entry.id, {
                                                                 content: val,
@@ -628,13 +628,13 @@ function PromptsWorkbenchBody(props: {
                                                         }
                                                     />
                                                 </div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
             </CardView>
         </>

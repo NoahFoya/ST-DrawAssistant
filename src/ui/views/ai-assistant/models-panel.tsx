@@ -202,35 +202,29 @@ function ChannelConfigCard(props: {
                 />
             </FormFieldView>
 
-            {cachedOptions.length > 0 && (
-                <FormFieldView
-                    label={FIELDS_UI.cachedModelSelect.label}
-                    tooltip={FIELDS_UI.cachedModelSelect.tooltip}
-                    width="w-240"
-                >
-                    <SearchableSelectControl
-                        value={channel.model}
-                        options={cachedOptions}
-                        placeholder={FIELDS_UI.cachedModelSelect.placeholder}
-                        allowCustomValue={true}
-                        searchPlaceholder="筛选或输入模型 ID..."
-                        onChange={(val) => onUpdate({ model: val })}
-                    />
-                </FormFieldView>
-            )}
-
             <FormFieldView
                 label={FIELDS_UI.model.label}
                 tooltip={FIELDS_UI.model.tooltip}
                 width="w-240"
             >
-                <TextInputControl
-                    value={channel.model}
-                    placeholder={FIELDS_UI.model.placeholder}
-                    clearable={true}
-                    debounceMs={200}
-                    onChange={(val) => onUpdate({ model: val.trim() })}
-                />
+                {cachedOptions.length > 0 ? (
+                    <SearchableSelectControl
+                        value={channel.model}
+                        options={cachedOptions}
+                        placeholder={FIELDS_UI.model.placeholder}
+                        allowCustomValue={true}
+                        searchPlaceholder="筛选或直接输入模型 ID..."
+                        onChange={(val) => onUpdate({ model: val.trim() })}
+                    />
+                ) : (
+                    <TextInputControl
+                        value={channel.model}
+                        placeholder={FIELDS_UI.model.placeholder}
+                        clearable={true}
+                        debounceMs={200}
+                        onChange={(val) => onUpdate({ model: val.trim() })}
+                    />
+                )}
             </FormFieldView>
 
             <FormFieldView

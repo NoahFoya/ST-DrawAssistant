@@ -9,21 +9,21 @@
     "channels": {
       "text": {
         "title": "纯文本推理模型",
-        "subtitle": "配置纯文本推理模型的直连服务与模型标识，不占用酒馆主对话连接"
+        "subtitle": "独立直连纯文本推理服务，不占用酒馆主对话连接"
       },
       "vision": {
         "title": "多模态推理模型",
-        "subtitle": "配置支持图片输入的多模态推理模型直连服务与模型标识"
+        "subtitle": "独立直连支持图片输入的多模态推理服务"
       }
     },
     "fields": {
       "enabled": {
         "label": "启用该模型",
-        "tooltip": "开启后允许已绑定任务调用此模型；关闭时相关业务请求将被拦截提示。"
+        "tooltip": "开启后允许已绑定任务调用此模型。"
       },
       "protocol": {
         "label": "接口协议",
-        "tooltip": "按实际服务商选择 OpenAI 兼容 (/chat/completions) 或 Google Gemini 原生 (:generateContent) 协议。",
+        "tooltip": "按实际服务商选择 OpenAI 兼容或 Google Gemini 原生协议。",
         "options": {
           "openai_compatible": "OpenAI 兼容",
           "gemini_native": "Google Gemini 原生"
@@ -33,27 +33,22 @@
         "label": "服务地址",
         "placeholder": "https://api.openai.com/v1",
         "geminiPlaceholder": "https://generativelanguage.googleapis.com/v1beta",
-        "tooltip": "填写 API 根地址（含或不含 /v1 或 /v1beta 均可，发送请求时会自动补齐版本路径），请求统一从浏览器直连发出。"
+        "tooltip": "填写 API 根地址或完整版本路径，请求统一由浏览器直连发出。"
       },
       "apiKey": {
         "label": "API Key",
-        "placeholder": "sk-... 或中转服务密钥",
-        "tooltip": "仅保存在当前浏览器的本地隔离存储中，同步给酒馆宿主与预设/默认导出时自动置空脱敏；「关于」完整备份包含迁移密钥，请注意妥善保管。"
-      },
-      "cachedModelSelect": {
-        "label": "已拉取模型列表",
-        "placeholder": "请点击「拉取模型」或在下方手动输入",
-        "tooltip": "从服务端模型接口拉取并缓存的候选列表，选中后会自动填入模型标识。"
+        "placeholder": "sk-... 或服务商密钥",
+        "tooltip": "仅保存在本机浏览器本地存储，同步至宿主或导出预设时自动置空。"
       },
       "model": {
         "label": "模型标识",
-        "placeholder": "例如: gpt-4o-mini / gemini-2.5-flash",
-        "tooltip": "最终请求发送给服务端的模型 ID，可直接手动输入任意兼容模型名称。"
+        "placeholder": "输入模型 ID，或点击右上「拉取模型」后从列表选择",
+        "tooltip": "支持从已拉取列表筛选，或直接输入任意兼容模型 ID。"
       },
       "timeoutSec": {
         "label": "请求超时",
         "unit": "秒",
-        "tooltip": "单次对话或视觉理解请求的最长等待时间（10–600 秒）。"
+        "tooltip": "单次请求的最长等待时间（10–600 秒）。"
       }
     },
     "actions": {
@@ -76,38 +71,44 @@
   "promptsPanel": {
     "emptyCard": {
       "title": "当前尚无提示词预设",
-      "subtitle": "提示词预设独立于具体功能与模型设置，支持自由增删或从本地 JSON 导入",
+      "subtitle": "新建空白预设或导入本地 JSON 文件开始编排",
       "newBtn": "新建空白预设",
       "importBtn": "导入 JSON 预设"
     },
-    "workbenchCard": {
-      "title": "提示词预设工作台",
-      "subtitle": "配置当前预设的请求参数与模块化消息条目（支持 [分组] 名称 [单选] 互斥与宏模板）；切换下拉仅改变当前编辑对象，不会修改任务绑定"
+    "paramsCard": {
+      "title": "模型请求参数",
+      "subtitle": "随当前预设传递采样与推理配置，接口不支持的字段将自动降级"
+    },
+    "orchestratorCard": {
+      "title": "提示词编排",
+      "subtitle": "按顺序组织发送消息，并通过上下文占位注入动态数据"
     },
     "actions": {
-      "addEntry": "新增条目",
+      "addEntry": "新增提示词",
+      "addMarker": "插入占位",
+      "markerMenuTitle": "选择要插入的上下文占位",
       "expandAll": "展开全部",
-      "collapseAll": "折叠全部",
+      "collapseAll": "收起全部",
+      "expand": "展开",
+      "collapse": "收起",
+      "insertMarkerToken": "插入 {{marker_content}}",
       "moveUp": "上移",
       "moveDown": "下移",
-      "duplicateEntry": "复制条目",
-      "deleteEntry": "删除条目"
-    },
-    "paramsBanner": {
-      "title": "模型请求参数"
+      "duplicateEntry": "复制",
+      "deleteEntry": "删除"
     },
     "paramsFields": {
       "temperature": {
         "label": "采样温度",
-        "tooltip": "直接随当前提示词预设提交给模型（0.0–2.0）。结构化抽取与档案追踪建议保持 0.1–0.4 之间以提升稳定性。"
+        "tooltip": "控制输出随机性（0.0–2.0），结构化提取建议设为 0.1–0.4。"
       },
       "maxTokens": {
         "label": "最大输出 Token",
-        "tooltip": "单次回复允许生成的最大 Token 上限（128–65536），由当前提示词预设直接传递。"
+        "tooltip": "单次回复允许生成的最大 Token 上限（128–65536）。"
       },
       "reasoningEffort": {
         "label": "推理强度",
-        "tooltip": "随当前预设传递思考预算；选择「默认（不传）」时不附带额外字段，Gemini 3+ 映射为 thinkingLevel（3 Pro / Gemini 4+ 最低保留 low），OpenAI 兼容接口不支持时自动兼容降级重试。",
+        "tooltip": "按模型支持传递思考预算，选择「默认（不传）」时不附带额外字段。",
         "options": {
           "default": "默认（不传）",
           "none": "关闭思考 (none)",
@@ -118,53 +119,54 @@
         }
       }
     },
-    "entriesBanner": {
-      "title": "条目前序与启用编排"
-    },
     "entryFields": {
       "name": {
         "label": "条目名称",
-        "placeholder": "例如: [输出风格] 严格 JSON [单选]",
-        "tooltip": "支持 [分组] 前缀与 [单选] / [多选] 后缀；同一分组下的 [单选] 条目启用时会自动互斥关闭其余项。"
+        "placeholder": "例如：核心定位 / 输出格式约束",
+        "tooltip": "用于在编排列表中识别该条目的名称。"
       },
       "role": {
         "label": "消息角色",
-        "tooltip": "提交给大模型 API 时该消息条目所使用的对话角色。",
+        "tooltip": "提交给大模型时该条目的对话角色。",
         "options": {
-          "system": "System（系统）",
-          "user": "User（用户）",
-          "assistant": "Assistant（助手）"
+          "system": "System",
+          "user": "User",
+          "assistant": "Assistant"
         }
       },
       "marker": {
-        "label": "动态占位标记",
-        "tooltip": "指定由运行期上下文自动填入的动态标记；当上下文中无对应数据时将自动省略整条消息。",
+        "label": "内容来源",
+        "tooltip": "选择普通文本正文，或运行期上下文动态注入标记。",
         "options": {
-          "none": "无（普通文本条目）"
+          "none": "普通文本正文"
         }
       },
       "content": {
         "label": "提示词正文",
-        "placeholder": "支持 {{// 注释}}、{{setvar::k::v}}、{{getvar::k}}、{{task.*}} 与 {{marker_content}} 宏",
-        "tooltip": "条目的正文本体；动态占位条目可在正文中添加 <tag>{{marker_content}}</tag> 作为外层包装。"
-      }
+        "wrapperLabel": "外层包装模板（可选）",
+        "placeholder": "输入提示词内容...",
+        "markerPlaceholder": "留空直接注入原文，或填写 <tag>{{marker_content}}</tag> 进行包裹",
+        "textMarkerHint": "运行期无对应数据时自动省略本条，不发送空标签。",
+        "imageMarkerHint": "运行期自动附带参考图像，正文将作为该消息的附带说明文字。"
+      },
+      "emptyHint": "暂无条目，点击上方「新增提示词」或「插入占位」开始编排。"
     }
   },
   "bindingsPanel": {
     "card": {
       "title": "功能启用与预设绑定",
-      "subtitle": "开关插件内已注册的 AI 功能，并为其指定要调用的提示词预设"
+      "subtitle": "控制各项功能的启用状态及对应提示词预设"
     },
-    "emptyText": "当前尚无已注册的功能任务，请先开启对应业务模块或进入相关界面触发注册。",
-    "unboundOption": "未绑定（请选择提示词预设）",
-    "noPresetsOption": "预设池为空（请前往「提示词预设」新建）",
+    "emptyText": "暂无已注册的功能，请先启用对应业务模块。",
+    "unboundOption": "未绑定（请选择预设）",
+    "noPresetsOption": "预设池为空（请先在「提示词预设」新建）",
     "previewCard": {
       "title": "实时编译预览",
-      "subtitle": "查看当前已启用功能在实际请求时将编译发送的消息序列",
+      "subtitle": "查看已启用功能实际将发送的消息序列",
       "scenarioLabel": "预览功能",
-      "noEnabledHint": "当前暂无已启用的功能，开启上方开关并绑定预设后即可预览发送消息。",
-      "unboundHint": "该功能尚未绑定提示词预设，请先在上方下拉框选择可用预设。",
-      "emptyHint": "当前所绑预设下暂无可发送的有效消息，请检查预设条目是否已启用且内容非空。"
+      "noEnabledHint": "暂无已启用功能，开启上方开关并绑定预设后即可预览。",
+      "unboundHint": "该功能尚未绑定提示词预设，请先在上方选择预设。",
+      "emptyHint": "所绑预设暂无有效消息条目，请检查启用状态与正文内容。"
     }
   }
 }

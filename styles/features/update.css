@@ -238,6 +238,27 @@
     padding-top: 4px;
 }
 
+.da-about-status-banner {
+    margin-top: 4px;
+    padding: 6px 10px;
+    border-radius: var(--da-radius-sm, 6px);
+    font-size: 0.78em;
+    line-height: 1.45;
+    word-break: break-word;
+}
+
+.da-about-status-banner--warn {
+    background: var(--da-color-warn-subtle, rgba(245, 158, 11, 0.12));
+    color: var(--da-color-warn);
+    border: 1px solid rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.28);
+}
+
+.da-about-status-banner--error {
+    background: var(--da-color-error-subtle, rgba(244, 63, 94, 0.12));
+    color: var(--da-color-error);
+    border: 1px solid rgba(var(--da-color-error-rgb, 244, 63, 94), 0.28);
+}
+
 /* 7. 线性设置分组与属性行 */
 .da-settings-section {
     display: flex;

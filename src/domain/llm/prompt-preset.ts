@@ -3,7 +3,7 @@
  *
  * @remarks
  * 纯领域模块（无 DOM / 存储 / 网络依赖）：
- * - 解析 `[分组] 名称 [单选]` / `[多选]` 命名约定与不可变切换/重排；
+ * - 提供提示词条目启停切换与不可变重排；
  * - 规范化 `AiPromptRequestParams`、`AiPromptPreset` 及 `AiAssistantSettings`，自然剔除遗留旧字段；
  * - 校验并解析单个及批量 AI 助手提示词预设 JSON 导入文本。
  */
@@ -50,52 +50,7 @@ export interface AiPresetNormalizeOptions {
     readonly allowedMarkers?: ReadonlySet<string>;
 }
 
-export type EntrySelectMode = 'radio' | 'multi' | 'none';
-
-export interface ParsedEntryGroupMeta {
-    readonly group: string | null;
-    readonly displayName: string;
-    readonly selectMode: EntrySelectMode;
-}
-
-/** 解析 `[分组] 名称 [单选]` / `[多选]` 约定 */
-export function parseEntryGroupMeta(rawName: string): ParsedEntryGroupMeta {
-    const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
-    if (!trimmed) {
-        return {
-            group: null,
-            displayName: '',
-            selectMode: 'none',
-        };
-    }
-
-    let selectMode: EntrySelectMode = 'none';
-    let body = trimmed;
-    const modeMatch = /^(.*?)\s*\[(单选|多选)\]\s*$/.exec(trimmed);
-    if (modeMatch) {
-        selectMode = modeMatch[2] === '单选' ? 'radio' : 'multi';
-        body = modeMatch[1].trim();
-    }
-
-    const groupMatch = /^\[([^\]\r\n]+)\]\s*(.*)$/.exec(body);
-    if (groupMatch) {
-        const group = groupMatch[1].trim() || null;
-        const remainder = groupMatch[2].trim();
-        return {
-            group,
-            displayName: remainder || group || body,
-            selectMode,
-        };
-    }
-
-    return {
-        group: null,
-        displayName: body || trimmed,
-        selectMode,
-    };
-}
-
-/** 切换单条提示词条目开关，命中同 `[分组]` 内 `[单选]` 时自动关闭同组其余 `[单选]` 项 */
+/** 切换单条提示词条目开关 */
 export function toggleEntryEnabled(
     entries: readonly AiPromptEntry[],
     entryId: string,
@@ -107,22 +62,9 @@ export function toggleEntryEnabled(
     }
 
     const resolvedEnabled = nextEnabled ?? !target.enabled;
-    const targetMeta = parseEntryGroupMeta(target.name);
-    const shouldExclusiveRadio =
-        resolvedEnabled && targetMeta.group !== null && targetMeta.selectMode === 'radio';
-
-    return entries.map((item) => {
-        if (item.id === entryId) {
-            return { ...item, enabled: resolvedEnabled };
-        }
-        if (shouldExclusiveRadio) {
-            const otherMeta = parseEntryGroupMeta(item.name);
-            if (otherMeta.group === targetMeta.group && otherMeta.selectMode === 'radio') {
-                return item.enabled ? { ...item, enabled: false } : { ...item };
-            }
-        }
-        return { ...item };
-    });
+    return entries.map((item) =>
+        item.id === entryId ? { ...item, enabled: resolvedEnabled } : { ...item }
+    );
 }
 
 /** 不可变重排提示词条目位置 */

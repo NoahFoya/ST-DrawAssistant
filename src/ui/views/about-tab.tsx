@@ -28,7 +28,7 @@ export function AboutTab(props: { state: AboutState }): VNode {
     const aboutCopy = uiCatalog.workspaceTools.aboutTab;
     const secCopy = aboutCopy.sections;
 
-        // 1. 构建版本状态标签
+        // 1. 构建版本状态标签（错误态优先于可更新态，防止历史状态掩盖新失败）
         let statusPill: VNode | null = null;
         if (update.isChecking) {
             statusPill = (
@@ -44,24 +44,29 @@ export function AboutTab(props: { state: AboutState }): VNode {
                     <span>更新中...</span>
                 </span>
             );
-        } else if (update.hasUpdate) {
-            const targetHint =
-                update.remoteCommitSha ||
-                (update.remoteVersion ? `v${update.remoteVersion}` : update.currentBranch || '可用');
-            statusPill = (
-                <span
-                    className="da-version-pill da-version-pill--warn"
-                    title={`发现可用更新: ${targetHint}`}
-                >
-                    <span className="da-version-pill__dot" />
-                    <span>可更新</span>
-                </span>
-            );
         } else if (update.error) {
             statusPill = (
                 <span className="da-version-pill da-version-pill--error" title={`检查失败: ${update.error}`}>
                     <span className="da-version-pill__dot" />
                     <span>检查失败</span>
+                </span>
+            );
+        } else if (update.hasUpdate) {
+            const targetHint = update.remoteCommitSha
+                ? update.currentBranch
+                    ? `${update.currentBranch}@${update.remoteCommitSha}`
+                    : update.remoteCommitSha
+                : update.currentBranch || '可用提交';
+            const summaryHint = update.remoteCommitMessage
+                ? ` · ${update.remoteCommitMessage}`
+                : '';
+            statusPill = (
+                <span
+                    className="da-version-pill da-version-pill--warn"
+                    title={`发现可用更新: ${targetHint}${summaryHint}`}
+                >
+                    <span className="da-version-pill__dot" />
+                    <span>可更新</span>
                 </span>
             );
         } else if (update.lastCheckedAt) {
@@ -82,6 +87,27 @@ export function AboutTab(props: { state: AboutState }): VNode {
             );
         }
 
+        const branchChipSuffix = update.currentBranch ? ` · ${update.currentBranch}` : '';
+        const statusBannerText =
+            !update.isChecking && !update.isUpdating
+                ? update.error
+                    ? `检查更新失败：${update.error}`
+                    : update.hasUpdate
+                      ? (() => {
+                            const branchPart = update.currentBranch
+                                ? `分支 ${update.currentBranch}`
+                                : '当前分支';
+                            const shaPart = update.remoteCommitSha
+                                ? ` · ${update.remoteCommitSha}`
+                                : '';
+                            const msgPart = update.remoteCommitMessage
+                                ? ` — ${update.remoteCommitMessage}`
+                                : '（可点击「立即更新」拉取最新代码）';
+                            return `发现可用更新（${branchPart}${shaPart}）${msgPart}`;
+                        })()
+                      : null
+                : null;
+
         return (
             <>
                 {/* 顶部品牌与全局操作通栏 */}
@@ -95,25 +121,25 @@ export function AboutTab(props: { state: AboutState }): VNode {
                                     ? update.currentBranch
                                         ? `当前分支与提交: ${update.currentBranch}@${update.currentCommitSha}`
                                         : `当前提交: ${update.currentCommitSha}`
-                                    : undefined
+                                    : update.currentBranch
+                                      ? `当前分支: ${update.currentBranch}`
+                                      : undefined
                             }
                         >
-                            v{EXTENSION_VERSION}
+                            {`v${EXTENSION_VERSION}${branchChipSuffix}`}
                         </span>
                         {statusPill}
                     </div>
                     <div className="da-about-header__desc">{aboutCopy.headerDesc}</div>
                     <div className="da-about-header__actions">
-                        {update.hasUpdate && (
+                        {update.hasUpdate && !update.error && (
                             <ButtonControl
                                 label={
                                     update.isUpdating
                                         ? aboutCopy.actions.updating
                                         : update.remoteCommitSha
                                           ? `更新至 ${update.remoteCommitSha}`
-                                          : update.remoteVersion
-                                            ? `更新至 v${update.remoteVersion}`
-                                            : `立即更新 (${update.currentBranch || '最新'})`
+                                          : `立即更新 (${update.currentBranch || '最新'})`
                                 }
                                 variant="primary"
                                 size="sm"
@@ -169,6 +195,18 @@ export function AboutTab(props: { state: AboutState }): VNode {
                             }}
                         />
                     </div>
+                    {statusBannerText && (
+                        <div
+                            className={`da-about-status-banner ${
+                                update.error
+                                    ? 'da-about-status-banner--error'
+                                    : 'da-about-status-banner--warn'
+                            }`}
+                            role="status"
+                        >
+                            {statusBannerText}
+                        </div>
+                    )}
                 </div>
 
                 {/* 分组 1: 状态与诊断 */}

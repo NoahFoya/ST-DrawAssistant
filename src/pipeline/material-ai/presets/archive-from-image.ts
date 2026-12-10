@@ -27,7 +27,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
         },
         {
             id: 'afi_fmt_strict_json',
-            name: '[输出格式] 严格 JSON 对象 [单选]',
+            name: '严格 JSON 输出',
             role: 'system',
             enabled: true,
             content: [
@@ -37,7 +37,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
         },
         {
             id: 'afi_fmt_concise_tags',
-            name: '[输出格式] 精简标签（去冗余装饰词） [单选]',
+            name: '精简核心标签（可选）',
             role: 'system',
             enabled: false,
             content:
@@ -45,7 +45,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
         },
         {
             id: 'afi_style_weighted',
-            name: '[标签细节] 保留重点局部权重 [多选]',
+            name: '局部权重强调（可选）',
             role: 'system',
             enabled: false,
             content: '对于极具辨识度的发色、瞳色或特殊标志物，可使用 `(tag:1.1)` 语法适度强调。',

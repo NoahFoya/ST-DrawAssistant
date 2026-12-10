@@ -10,10 +10,7 @@ export const EXTENSION_VERSION = '1.8.0';
 /** 插件 GitHub 仓库与更新检测配置 */
 export const GITHUB_REPO = 'NoahFoya/ST-DrawAssistant';
 export const GITHUB_API_BASE = 'https://api.github.com';
-export const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com';
-export const GITHUB_CDN_BASE = 'https://cdn.jsdelivr.net/gh';
 export const UPDATE_CHECK_COOLDOWN_MS = 5 * 60 * 1000;
-export const INSTALLED_COMMIT_SHA_KEY = 'st_da_installed_sha';
 export const PENDING_CHANGELOG_POPUP_KEY = 'st_da_pending_changelog_popup';
 
 /** 默认单任务超时时间（毫秒） */

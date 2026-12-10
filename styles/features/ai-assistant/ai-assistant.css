@@ -2,9 +2,9 @@
  * AI 助手核心视图与子面板样式 (`ai-assistant.css`)。
  *
  * @remarks
- * 严格遵循全局 `CardView`、`FormFieldView`、`.da-section-banner` 与 `.da-card--padded` 节奏：
+ * 严格遵循全局 `CardView`、`FormFieldView`、Soft-UI 表面层级与卡片 16px（窄屏 12px）对齐节奏：
  * - 统一管理「模型设置」「提示词预设」「启用设置」三大子面板布局；
- * - 条目容器、参数区与实时预览统一对齐卡片 16px 左右边界（窄屏 12px）；「启用设置」行列表复用 `.da-channel-enable-list` 体系；
+ * - 「启用设置」行列表复用 `.da-channel-enable-list` 体系；
  * - 全部色彩与层级使用 `--da-*` 令牌以同时兼容暗色与亮色阅读主题。
  */
 
@@ -44,28 +44,9 @@
     gap: 8px;
 }
 
-.da-ai-params-banner {
-    border-left: none;
-    border-right: none;
-    border-top: none;
-    cursor: pointer;
-    text-align: left;
-    transition: background-color 0.15s ease;
-}
-
-.da-ai-params-banner:hover {
-    background: var(--da-bg-hover);
-}
-
 .da-ai-params-rows {
-    border-bottom: 1px solid var(--da-separator);
-}
-
-.da-ai-entries-toolbar {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
+    display: flex;
+    flex-direction: column;
 }
 
 .da-ai-entries-body {
@@ -76,65 +57,53 @@
     box-sizing: border-box;
 }
 
+.da-ai-entries-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+}
+
+.da-ai-entries-toolbar__left,
+.da-ai-entries-toolbar__right {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
 .da-ai-entries-list {
     display: flex;
     flex-direction: column;
     gap: 8px;
 }
 
-.da-ai-entry-slot {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.da-ai-group-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 6px 10px;
-    border: 1px solid var(--da-border-subtle);
-    border-radius: var(--da-radius-md, 8px);
-    background: var(--da-bg-tertiary);
-    color: var(--da-text-primary);
-    font-size: var(--da-font-size-xs, 12px);
-    font-weight: 600;
-    cursor: pointer;
-    text-align: left;
-    box-sizing: border-box;
-}
-
-.da-ai-group-header:hover {
-    background: var(--da-bg-hover);
-}
-
-.da-ai-group-arrow {
-    display: inline-flex;
-    align-items: center;
-    color: var(--da-text-muted);
-    flex-shrink: 0;
-}
-
 .da-ai-entry-item {
     border: 1px solid var(--da-border-color);
-    border-radius: var(--da-radius-sm, 6px);
-    background: var(--da-bg-card);
-    box-shadow: var(--da-shadow-sm);
-    transition: border-color 0.15s ease, opacity 0.15s ease;
+    border-radius: var(--da-radius-md, 8px);
+    background: var(--da-bg-input, rgba(255, 255, 255, 0.03));
+    transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
     min-width: 0;
     box-sizing: border-box;
 }
 
 .da-ai-entry-item:hover {
     border-color: var(--da-border-highlight);
+    background: var(--da-bg-card);
+}
+
+.da-ai-entry-item.is-marker {
+    border-style: dashed;
 }
 
 .da-ai-entry-item.is-disabled {
-    opacity: 0.65;
+    opacity: 0.62;
 }
 
 .da-ai-entry-item.is-drag-over {
+    border-style: solid;
     border-color: var(--da-accent-color);
 }
 
@@ -143,8 +112,8 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    min-height: 40px;
-    padding: 6px 10px;
+    min-height: 44px;
+    padding: 6px 12px;
     min-width: 0;
     box-sizing: border-box;
 }
@@ -161,8 +130,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
     padding: 0;
     border: none;
     background: transparent;
@@ -173,6 +142,32 @@
 
 .da-ai-entry-expand:hover {
     color: var(--da-text-primary);
+}
+
+.da-ai-role-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.35;
+    border: 1px solid var(--da-border-subtle);
+    background: var(--da-bg-secondary);
+    color: var(--da-text-secondary);
+    flex-shrink: 0;
+}
+
+.da-ai-role-pill.is-user {
+    color: var(--da-accent-color);
+    border-color: rgba(var(--da-accent-rgb), 0.3);
+    background: rgba(var(--da-accent-rgb), 0.1);
+}
+
+.da-ai-role-pill.is-assistant {
+    color: var(--da-color-success, #10b981);
+    border-color: rgba(var(--da-color-success-rgb, 16, 185, 129), 0.3);
+    background: rgba(var(--da-color-success-rgb, 16, 185, 129), 0.1);
 }
 
 .da-ai-entry-title-area {
@@ -192,18 +187,31 @@
     word-break: break-word;
 }
 
-.da-ai-entry-badges {
+.da-ai-marker-pill {
     display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 4px;
+    padding: 2px 7px;
+    border-radius: var(--da-radius-sm, 6px);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--da-text-secondary);
+    border: 1px dashed var(--da-border-color);
+    background: var(--da-bg-tertiary);
+}
+
+.da-ai-entry-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    flex-shrink: 0;
 }
 
 .da-ai-entry-ops {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    margin-left: auto;
+    gap: 2px;
     flex-shrink: 0;
 }
 
@@ -211,9 +219,11 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 10px 12px 12px;
+    padding: 12px;
     border-top: 1px solid var(--da-border-subtle);
     background: var(--da-bg-tertiary);
+    border-bottom-left-radius: var(--da-radius-md, 8px);
+    border-bottom-right-radius: var(--da-radius-md, 8px);
 }
 
 .da-ai-entry-meta-grid {
@@ -235,28 +245,40 @@
     flex-shrink: 0;
 }
 
-.da-ai-entry-snippets {
+.da-ai-marker-hint-bar {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--da-radius-sm, 6px);
+    border: 1px dashed var(--da-border-color);
+    background: var(--da-bg-input);
+}
+
+.da-ai-marker-hint-text {
+    font-size: var(--da-font-size-xs, 12px);
+    color: var(--da-text-secondary);
+    line-height: 1.45;
 }
 
 .da-ai-snippet-chip {
     padding: 3px 8px;
     border-radius: var(--da-radius-sm, 6px);
     border: 1px solid var(--da-border-color);
-    background: var(--da-bg-input);
-    color: var(--da-text-secondary);
+    background: var(--da-bg-card);
+    color: var(--da-text-primary);
     font-size: var(--da-font-size-xs, 12px);
     cursor: pointer;
+    flex-shrink: 0;
 }
 
 .da-ai-snippet-chip:hover {
-    border-color: var(--da-border-highlight);
-    color: var(--da-text-primary);
+    border-color: var(--da-accent-color);
 }
 
-/* ─── 3. 实时编译预览 (Preview Card) ─────────────────────── */
+/* ─── 3. 实时编译预览 (BindingsPanel) ───────────────────── */
 
 .da-ai-preview-scenario-bar {
     display: flex;
@@ -328,7 +350,7 @@
         flex: 1 1 100%;
     }
 
-    .da-ai-entry-ops {
+    .da-ai-entry-right {
         width: 100%;
         justify-content: flex-end;
     }

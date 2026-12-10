@@ -26,7 +26,7 @@ export const BUILTIN_DNA_TRACK_RECENT_FLOORS_PRESET: AiPromptPreset = {
         },
         {
             id: 'dna_rules_core',
-            name: '[追踪边界] 增量操作安全约束',
+            name: '增量操作安全约束',
             role: 'system',
             enabled: true,
             content: [
@@ -38,14 +38,14 @@ export const BUILTIN_DNA_TRACK_RECENT_FLOORS_PRESET: AiPromptPreset = {
         },
         {
             id: 'dna_focus_clothing',
-            name: '[关注维度] 重点关注换装与破损凌乱状态 [多选]',
+            name: '关注换装与破损凌乱状态',
             role: 'system',
             enabled: true,
             content: '留意衣物的穿戴、脱卸、湿透、撕裂与 disheveled 凌乱细节，及时反映到服装或身体暴露层级。',
         },
         {
             id: 'dna_focus_appearance',
-            name: '[关注维度] 留意临时伤痕、污渍、饰品与发型变化 [多选]',
+            name: '关注伤痕、配饰与发型变化',
             role: 'system',
             enabled: true,
             content: '留意新出现的伤痕、纹身、配饰戴卸、汗水泪痕、披发扎发等角色外貌临时变动。',

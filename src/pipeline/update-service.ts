@@ -2,12 +2,12 @@
  * 插件版本与在线更新状态管理服务 (UpdateService)。
  *
  * @remarks
- * 负责插件版本更新检测、更新说明拉取与宿主同步：
- * 1. 分级在线检测：宿主环境下优先通过 SillyTavern `/api/extensions/discover` 与 `/api/extensions/version`
- *    直接比对本地 Git 仓库真实状态；受限或非 Git 安装时降级至限流感知的 GitHub Commits API 与 `manifest.json` 语义版本比对；
- * 2. 状态通知：维护响应式 UpdateState 并在状态变更时广播事件；
- * 3. 宿主协同：调用 SillyTavern 服务端 `/api/extensions/update` 执行版本同步，回查最新提交后引导刷新；
- * 4. 更新说明：提供结构化更新日志数据源，保障离线与弱网环境下的可用性。
+ * 负责基于 SillyTavern 宿主 Git 能力的更新检测、更新应用与更新说明联动：
+ * 1. 纯宿主 Git 校验：通过 `/api/extensions/discover` 与 `/api/extensions/version`
+ *    直接比对当前检出分支（如 `main` 或 `dev`）的本地与远端提交状态；不进行跨分支猜测或非 Git 隐性降级；
+ * 2. 可选提交摘要：当且仅当宿主确认存在可用更新时，按当前分支向 GitHub 提交接口请求最新提交短哈希与说明（带 `cache: 'no-store'`）；
+ * 3. 状态通知与并发控制：维护响应式 UpdateState、防并发竞态代数校验与多调用方解耦取消控制；
+ * 4. 宿主同步与更新日志：调用 `/api/extensions/update` 执行 `git pull`，回查最新提交后标记刷新弹窗并管理已读版本。
  */
 
 import type {
@@ -21,7 +21,6 @@ import {
     EXTENSION_VERSION,
     GITHUB_REPO,
     UPDATE_CHECK_COOLDOWN_MS,
-    INSTALLED_COMMIT_SHA_KEY,
     PENDING_CHANGELOG_POPUP_KEY,
 } from '../config/constants';
 import {
@@ -37,14 +36,10 @@ import { settingsStore, type SettingsStore } from '../store/settings-store';
 import { eventBus } from '../util/event-bus';
 import { HttpError } from '../util/http-client';
 import { logger } from '../util/logger';
-import {
-    UpdateRemoteClient,
-    compareSemver,
-    parseGithubRepoSlug,
-} from './update-remote-client';
+import { UpdateRemoteClient, parseGithubRepoSlug } from './update-remote-client';
 import defaultChangelog from '../../config/changelog.json';
 
-/** 默认远程网络检测超时时间 (8 秒) */
+/** 默认远端提交摘要补充请求超时时间 (8 秒) */
 const DEFAULT_CHECK_TIMEOUT_MS = 8000;
 /** 宿主 Git 版本校验超时时间 (12 秒，含服务端 git fetch) */
 const HOST_VERSION_TIMEOUT_MS = 12000;
@@ -52,6 +47,28 @@ const HOST_VERSION_TIMEOUT_MS = 12000;
 const HOST_UPDATE_TIMEOUT_MS = 45000;
 /** 宿主扩展发现超时时间 (3 秒) */
 const HOST_DISCOVER_TIMEOUT_MS = 3000;
+
+interface HostGitVersionResult {
+    readonly hasUpdate: boolean;
+    readonly branch: string;
+    readonly currentSha: string | null;
+    readonly repoSlug: string;
+}
+
+type HostTargetStepResult<T> =
+    | { readonly ok: true; readonly value: T }
+    | { readonly ok: false; readonly fatal?: boolean; readonly error: string };
+
+function isTimeoutError(err: unknown): boolean {
+    return (
+        err instanceof DOMException &&
+        (err.name === 'TimeoutError' || err.name === 'AbortError')
+    );
+}
+
+function getHostTargetKey(target: HostExtensionTarget): string {
+    return `${target.global ? 'g' : 'l'}:${target.extensionName}`;
+}
 
 export class UpdateService {
     private static _instance: UpdateService | null = null;
@@ -66,7 +83,6 @@ export class UpdateService {
 
     private _state: UpdateState;
     private _cachedHostTarget: HostExtensionTarget | null = null;
-    private _resolvedGithubRepo: string | null = null;
     private readonly _remoteClient = new UpdateRemoteClient();
     private _checkGeneration = 0;
     private _inFlightGeneration = 0;
@@ -85,25 +101,21 @@ export class UpdateService {
             hasUpdate: false,
             currentBranch: '',
             currentVersion: EXTENSION_VERSION,
-            currentCommitSha: this.getLocalInstalledCommitSha(),
+            currentCommitSha: null,
             remoteCommitSha: null,
             remoteCommitMessage: null,
             checkSource: null,
-            remoteVersion: null,
             rateLimitedUntil: null,
             error: null,
             lastCheckedAt: null,
         };
     }
 
-    /**
-     * 清空内存缓存与限流时间戳。
-     */
+    /** 清空内存缓存与限流时间戳 */
     public clearCache(): void {
         this._checkGeneration += 1;
         this._inFlightGeneration = 0;
         this._cachedHostTarget = null;
-        this._resolvedGithubRepo = null;
         this._remoteClient.clearCache();
         this._inFlightCheckController?.abort();
         this._inFlightCheckController = null;
@@ -112,30 +124,12 @@ export class UpdateService {
         this._state = this.createInitialState();
     }
 
-    /**
-     * 从本地存储中读取已安装的提交短哈希。
-     */
-    public getLocalInstalledCommitSha(): string | null {
-        return browserStorage.getItem(INSTALLED_COMMIT_SHA_KEY);
-    }
-
-    /**
-     * 将已安装的提交短哈希写入本地存储。
-     */
-    public setLocalInstalledCommitSha(sha: string): void {
-        browserStorage.setItem(INSTALLED_COMMIT_SHA_KEY, sha);
-    }
-
-    /**
-     * 获取当前更新服务只读状态快照。
-     */
+    /** 获取当前更新服务只读状态快照 */
     public getState(): Readonly<UpdateState> {
         return this._state;
     }
 
-    /**
-     * 内部更新状态并分发通知。
-     */
+    /** 内部更新状态并分发通知 */
     private setState(patch: Partial<UpdateState>): void {
         this._state = { ...this._state, ...patch };
         eventBus.emit('update:status-changed', this._state);
@@ -143,81 +137,169 @@ export class UpdateService {
 
     /** 从 SillyTavern 宿主发现实际扩展名称与安装作用域 (`local` / `global`) */
     private async resolveHostExtensionTargets(
+        useCached: boolean,
         externalSignal?: AbortSignal
     ): Promise<HostExtensionTarget[]> {
         return await discoverHostExtensionTargets(
-            this._cachedHostTarget,
+            useCached ? this._cachedHostTarget : null,
             externalSignal,
             HOST_DISCOVER_TIMEOUT_MS
         );
     }
 
-    /** 通过宿主 `/api/extensions/version` 校验本地 Git 仓库真实提交状态 */
-    private async tryHostGitVersionCheck(externalSignal?: AbortSignal): Promise<{
-        hasUpdate: boolean;
-        branch: string;
-        currentSha: string | null;
-        repoSlug: string;
-    } | null> {
+    /**
+     * 遍历候选宿主扩展目标；若缓存目标非致命性失败，当次自动清缓存并重新 discover 重试未尝试目标。
+     */
+    private async withHostTargetRetry<T>(
+        run: (target: HostExtensionTarget) => Promise<HostTargetStepResult<T>>,
+        externalSignal?: AbortSignal,
+        fallbackError = '无法连接 SillyTavern 宿主扩展接口'
+    ): Promise<T> {
         const hadCachedTarget = Boolean(this._cachedHostTarget);
-        const targets = await this.resolveHostExtensionTargets(externalSignal);
+        const triedKeys = new Set<string>();
+        let lastError = '';
 
-        for (const target of targets) {
-            if (externalSignal?.aborted) {
-                throw new DOMException('Aborted', 'AbortError');
-            }
-            try {
-                const data = await postHostExtensionVersion(target, {
-                    signal: externalSignal,
-                    timeoutMs: HOST_VERSION_TIMEOUT_MS,
-                });
-                if (typeof data?.isUpToDate !== 'boolean' && !data?.currentCommitHash) {
-                    continue;
-                }
-
-                this._cachedHostTarget = target;
-                const fullHash = typeof data.currentCommitHash === 'string' ? data.currentCommitHash.trim() : '';
-                const currentSha = fullHash ? fullHash.slice(0, 7) : this.getLocalInstalledCommitSha();
-                const branch =
-                    typeof data.currentBranchName === 'string'
-                        ? data.currentBranchName.trim()
-                        : '';
-                const repoSlug = parseGithubRepoSlug(data.remoteUrl) || GITHUB_REPO;
-                this._resolvedGithubRepo = repoSlug;
-
-                if (currentSha) {
-                    this.setLocalInstalledCommitSha(currentSha);
-                }
-
-                return {
-                    hasUpdate: data.isUpToDate === false,
-                    branch,
-                    currentSha,
-                    repoSlug,
-                };
-            } catch (err: unknown) {
+        const tryTargets = async (
+            targets: ReadonlyArray<HostExtensionTarget>
+        ): Promise<{ done: true; value: T } | { done: false; fatal?: boolean }> => {
+            for (const target of targets) {
                 if (externalSignal?.aborted) {
-                    throw err instanceof DOMException && err.name === 'AbortError'
-                        ? err
-                        : new DOMException('Aborted', 'AbortError');
+                    throw new DOMException('Aborted', 'AbortError');
                 }
-                if (err instanceof HttpError) {
-                    const errMsg = await extractHostApiError(err);
-                    // 若明确提示非 Git 仓库或缺少 git 命令，无需继续尝试其余作用域
-                    if (/not a git repository|spawn git|enoent/i.test(errMsg)) {
-                        logger.info(`[UpdateService] 宿主扩展暂不支持 Git 版本比对 (${errMsg})，回退远程校验`);
-                        return null;
-                    }
+                const key = getHostTargetKey(target);
+                if (triedKeys.has(key)) {
                     continue;
                 }
-                logger.debug(`[UpdateService] 宿主 Git 版本接口查询异常 (${target}):`, err);
+                triedKeys.add(key);
+
+                const step = await run(target);
+                if (step.ok) {
+                    this._cachedHostTarget = target;
+                    return { done: true, value: step.value };
+                }
+
+                lastError = step.error;
+                if (step.fatal) {
+                    return { done: false, fatal: true };
+                }
             }
+            return { done: false };
+        };
+
+        const initialTargets = await this.resolveHostExtensionTargets(true, externalSignal);
+        const firstPass = await tryTargets(initialTargets);
+        if (firstPass.done) {
+            return firstPass.value;
+        }
+        if (firstPass.fatal) {
+            throw new Error(lastError || fallbackError);
         }
 
         if (hadCachedTarget) {
             this._cachedHostTarget = null;
+            const freshTargets = await this.resolveHostExtensionTargets(false, externalSignal);
+            const secondPass = await tryTargets(freshTargets);
+            if (secondPass.done) {
+                return secondPass.value;
+            }
         }
-        return null;
+
+        throw new Error(lastError || fallbackError);
+    }
+
+    /** 格式化宿主 Git 版本检测致命异常提示 */
+    private formatCheckGitError(rawError: string): string {
+        if (/not a git repository/i.test(rawError)) {
+            return `当前扩展目录未包含 Git 仓库信息 (${rawError})。请确认通过 SillyTavern Git 方式安装。`;
+        }
+        if (/spawn git|enoent/i.test(rawError)) {
+            return `宿主服务端未检测到可用的 Git 命令 (${rawError})。请确认运行 SillyTavern 的环境已安装 Git 并加入 PATH。`;
+        }
+        return rawError || '宿主 Git 版本检测失败，请查看 SillyTavern 服务端日志';
+    }
+
+    /** 通过宿主 `/api/extensions/version` 校验本地 Git 仓库真实提交状态 */
+    private async tryHostGitVersionCheck(
+        externalSignal?: AbortSignal
+    ): Promise<HostGitVersionResult> {
+        return await this.withHostTargetRetry<HostGitVersionResult>(
+            async (target) => {
+                try {
+                    const data = await postHostExtensionVersion(target, {
+                        signal: externalSignal,
+                        timeoutMs: HOST_VERSION_TIMEOUT_MS,
+                    });
+                    if (externalSignal?.aborted) {
+                        throw new DOMException('Aborted', 'AbortError');
+                    }
+
+                    const fullHash =
+                        typeof data?.currentCommitHash === 'string'
+                            ? data.currentCommitHash.trim()
+                            : '';
+                    const currentSha = fullHash ? fullHash.slice(0, 7) : null;
+                    const branch =
+                        typeof data?.currentBranchName === 'string'
+                            ? data.currentBranchName.trim()
+                            : '';
+
+                    if (typeof data?.isUpToDate !== 'boolean') {
+                        if (currentSha || branch) {
+                            return {
+                                ok: false,
+                                fatal: true,
+                                error: '宿主 Git 接口未返回有效的远端对比状态 (isUpToDate)，请检查上游跟踪分支或服务端 Git 网络连接',
+                            };
+                        }
+                        return {
+                            ok: false,
+                            error: '宿主扩展目录未返回有效版本状态',
+                        };
+                    }
+
+                    const repoSlug = parseGithubRepoSlug(data.remoteUrl) || GITHUB_REPO;
+                    return {
+                        ok: true,
+                        value: {
+                            hasUpdate: data.isUpToDate === false,
+                            branch,
+                            currentSha,
+                            repoSlug,
+                        },
+                    };
+                } catch (err: unknown) {
+                    if (externalSignal?.aborted) {
+                        throw err instanceof DOMException && err.name === 'AbortError'
+                            ? err
+                            : new DOMException('Aborted', 'AbortError');
+                    }
+                    if (isTimeoutError(err)) {
+                        return {
+                            ok: false,
+                            error: `宿主 Git 版本检测超时 (${Math.round(HOST_VERSION_TIMEOUT_MS / 1000)}s)`,
+                        };
+                    }
+                    if (err instanceof HttpError) {
+                        const errMsg = await extractHostApiError(err);
+                        if (/not a git repository|spawn git|enoent/i.test(errMsg)) {
+                            return {
+                                ok: false,
+                                fatal: true,
+                                error: this.formatCheckGitError(errMsg),
+                            };
+                        }
+                        return { ok: false, error: errMsg };
+                    }
+                    logger.debug(`[UpdateService] 宿主 Git 版本接口查询异常 (${target.extensionName}):`, err);
+                    return {
+                        ok: false,
+                        error: err instanceof Error ? err.message : String(err),
+                    };
+                }
+            },
+            externalSignal,
+            '未能从 SillyTavern 宿主获取扩展 Git 版本状态'
+        );
     }
 
     /** 构造更新检测结果并同步响应式状态（仅当前代数仍有效时写入状态） */
@@ -237,11 +319,11 @@ export class UpdateService {
         return {
             success: result.success,
             hasUpdate: result.hasUpdate,
-            currentSha: result.currentSha ?? this._state.currentCommitSha,
-            remoteSha: result.remoteSha ?? this._state.remoteCommitSha,
-            remoteMessage: result.remoteMessage ?? this._state.remoteCommitMessage,
+            currentSha: result.currentSha !== undefined ? result.currentSha : this._state.currentCommitSha,
+            remoteSha: result.remoteSha !== undefined ? result.remoteSha : this._state.remoteCommitSha,
+            remoteMessage:
+                result.remoteMessage !== undefined ? result.remoteMessage : this._state.remoteCommitMessage,
             checkSource: this._state.checkSource,
-            remoteVersion: this._state.remoteVersion,
             rateLimitedUntil: this._state.rateLimitedUntil,
             message: result.message,
         };
@@ -255,7 +337,6 @@ export class UpdateService {
             remoteSha: this._state.remoteCommitSha,
             remoteMessage: this._state.remoteCommitMessage,
             checkSource: this._state.checkSource,
-            remoteVersion: this._state.remoteVersion,
             rateLimitedUntil: this._state.rateLimitedUntil,
             message: '更新检测已取消',
         };
@@ -332,11 +413,8 @@ export class UpdateService {
         });
     }
 
-    /**
-     * 在线检测插件更新。
-     */
+    /** 在线检测插件更新 */
     public async checkUpdate(options?: {
-        branch?: string;
         signal?: AbortSignal;
         timeoutMs?: number;
         force?: boolean;
@@ -353,7 +431,6 @@ export class UpdateService {
                 remoteSha: this._state.remoteCommitSha,
                 remoteMessage: this._state.remoteCommitMessage,
                 checkSource: this._state.checkSource,
-                remoteVersion: this._state.remoteVersion,
                 rateLimitedUntil: this._state.rateLimitedUntil,
                 message: this._state.hasUpdate ? '发现可用新版本提交' : '当前已是最新版本',
             };
@@ -368,7 +445,6 @@ export class UpdateService {
                     options?.signal
                 );
             }
-            // 强制刷新立即失效旧检查代数并中止底层请求，避免阻塞新检查启动
             this._checkGeneration += 1;
             const staleController = this._inFlightCheckController;
             this._inFlightCheckPromise = null;
@@ -409,21 +485,17 @@ export class UpdateService {
     private async executeCheckUpdate(
         generation: number,
         options?: {
-            branch?: string;
             signal?: AbortSignal;
             timeoutMs?: number;
             force?: boolean;
         }
     ): Promise<CheckUpdateResult> {
         const isCurrentGen = () => generation === this._checkGeneration;
-        const explicitBranch = options?.branch?.trim() || '';
 
-        // 非强制检查且距离上次成功检测不足 5 分钟时直接复用缓存状态，防止频繁切换页签打满请求
         if (
             !options?.force &&
             this._state.lastCheckedAt !== null &&
             this._state.error === null &&
-            (!explicitBranch || explicitBranch === this._state.currentBranch) &&
             Date.now() - this._state.lastCheckedAt < UPDATE_CHECK_COOLDOWN_MS
         ) {
             return {
@@ -433,7 +505,6 @@ export class UpdateService {
                 remoteSha: this._state.remoteCommitSha,
                 remoteMessage: this._state.remoteCommitMessage,
                 checkSource: this._state.checkSource,
-                remoteVersion: this._state.remoteVersion,
                 rateLimitedUntil: this._state.rateLimitedUntil,
                 message: this._state.hasUpdate
                     ? `发现新版本提交 (${this._state.remoteCommitSha || '可用'})`
@@ -445,254 +516,126 @@ export class UpdateService {
             return this.buildCancelledCheckResult();
         }
 
-        const timeoutMs = options?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS;
-        this.setState({
-            isChecking: true,
-            ...(explicitBranch ? { currentBranch: explicitBranch } : {}),
-            error: null,
-        });
-
-        try {
-            // 1. 宿主环境下优先通过 SillyTavern 原生 Git 查询接口检查（零 API 限流，且反映真实本地仓库状态）
-            if (isHostContextAvailable() && !explicitBranch) {
-                try {
-                    const hostRes = await this.tryHostGitVersionCheck(options?.signal);
-                    if (!isCurrentGen() || options?.signal?.aborted) {
-                        return this.cancelCheckWithoutError(generation);
-                    }
-                    if (hostRes) {
-                        let remoteSha: string | null = hostRes.hasUpdate ? null : hostRes.currentSha;
-                        let remoteMessage: string | null = null;
-
-                        if (hostRes.hasUpdate && hostRes.branch && !this._remoteClient.isRateLimited()) {
-                            try {
-                                const commit = await this._remoteClient.fetchLatestCommit(
-                                    hostRes.branch,
-                                    Math.min(timeoutMs, 3500),
-                                    options?.signal,
-                                    hostRes.repoSlug
-                                );
-                                remoteSha = commit.sha;
-                                remoteMessage = commit.message;
-                            } catch (err: unknown) {
-                                logger.debug('[UpdateService] 补充远端最新提交摘要失败:', err);
-                            }
-                        }
-
-                        if (!isCurrentGen() || options?.signal?.aborted) {
-                            return this.cancelCheckWithoutError(generation);
-                        }
-
-                        const now = Date.now();
-                        const branchDesc = hostRes.branch ? `（分支: ${hostRes.branch}）` : '';
-                        const msg = hostRes.hasUpdate
-                            ? remoteSha
-                                ? `发现新版本提交 (${remoteSha}): ${remoteMessage || hostRes.branch}`
-                                : `发现可用新版本提交${branchDesc}，可点击一键更新`
-                            : `当前已是最新版本 (${hostRes.currentSha || `v${EXTENSION_VERSION}`})`;
-
-                        return this.commitCheckState(
-                            generation,
-                            {
-                                isChecking: false,
-                                hasUpdate: hostRes.hasUpdate,
-                                currentBranch: hostRes.branch,
-                                currentCommitSha: hostRes.currentSha,
-                                remoteCommitSha: remoteSha,
-                                remoteCommitMessage: remoteMessage,
-                                checkSource: 'host-git' as UpdateCheckSource,
-                                remoteVersion: null,
-                                rateLimitedUntil: this._remoteClient.isRateLimited()
-                                    ? this._remoteClient.rateLimitedUntil
-                                    : null,
-                                error: null,
-                                lastCheckedAt: now,
-                            },
-                            {
-                                success: true,
-                                hasUpdate: hostRes.hasUpdate,
-                                currentSha: hostRes.currentSha,
-                                remoteSha,
-                                remoteMessage,
-                                message: msg,
-                            }
-                        );
-                    }
-                } catch (err: unknown) {
-                    if (!isCurrentGen() || options?.signal?.aborted) {
-                        return this.cancelCheckWithoutError(generation);
-                    }
-                    logger.warn('[UpdateService] 宿主 Git 版本检测异常，降级远程检测:', err);
-                }
-            }
-
-            const targetRepo = this._resolvedGithubRepo || GITHUB_REPO;
-            let resolvedBranch = explicitBranch || this._state.currentBranch.trim();
-            if (!resolvedBranch && !this._remoteClient.isRateLimited()) {
-                try {
-                    const defaultBranch = await this._remoteClient.resolveDefaultBranch(
-                        targetRepo,
-                        Math.min(timeoutMs, 5000),
-                        options?.signal
-                    );
-                    if (!isCurrentGen() || options?.signal?.aborted) {
-                        return this.cancelCheckWithoutError(generation);
-                    }
-                    if (defaultBranch) {
-                        resolvedBranch = defaultBranch;
-                        this.setState({ currentBranch: resolvedBranch });
-                    }
-                } catch (err: unknown) {
-                    if (!isCurrentGen() || options?.signal?.aborted) {
-                        return this.cancelCheckWithoutError(generation);
-                    }
-                    logger.debug('[UpdateService] 获取仓库默认分支失败，将使用 HEAD 检查:', err);
-                }
-            }
-
-            // 2. 远程提交检测（带限流冷却感知；未解析出具名分支时回退查询上游 HEAD）
-            let apiErrorMsg = '';
-            let fetchedRemoteCommit: { sha: string; message: string } | null = null;
-            if (!this._remoteClient.isRateLimited()) {
-                try {
-                    const commitRef = resolvedBranch || 'HEAD';
-                    const commit = await this._remoteClient.fetchLatestCommit(
-                        commitRef,
-                        timeoutMs,
-                        options?.signal,
-                        targetRepo
-                    );
-                    if (!isCurrentGen() || options?.signal?.aborted) {
-                        return this.cancelCheckWithoutError(generation);
-                    }
-                    const localSha = this.getLocalInstalledCommitSha();
-                    if (localSha) {
-                        const hasUpdate = localSha.toLowerCase() !== commit.sha.toLowerCase();
-                        const now = Date.now();
-                        const resultMessage = hasUpdate
-                            ? `发现新版本提交 (${commit.sha}): ${commit.message}`
-                            : `当前已是最新版本 (${localSha})`;
-
-                        return this.commitCheckState(
-                            generation,
-                            {
-                                isChecking: false,
-                                hasUpdate,
-                                currentBranch: resolvedBranch,
-                                currentCommitSha: localSha,
-                                remoteCommitSha: commit.sha,
-                                remoteCommitMessage: commit.message,
-                                checkSource: 'github-api' as UpdateCheckSource,
-                                remoteVersion: null,
-                                rateLimitedUntil: null,
-                                error: null,
-                                lastCheckedAt: now,
-                            },
-                            {
-                                success: true,
-                                hasUpdate,
-                                currentSha: localSha,
-                                remoteSha: commit.sha,
-                                remoteMessage: commit.message,
-                                message: resultMessage,
-                            }
-                        );
-                    }
-
-                    // 无本地 commit 记录（如 ZIP 安装首次检查）时，不将远端 SHA 写入本地缓存，继续由 manifest 语义版本判定更新
-                    fetchedRemoteCommit = commit;
-                } catch (err: unknown) {
-                    if (!isCurrentGen() || options?.signal?.aborted) {
-                        return this.cancelCheckWithoutError(generation);
-                    }
-                    apiErrorMsg = err instanceof Error ? err.message : String(err);
-                    logger.warn(`[UpdateService] GitHub 提交检测失败: ${apiErrorMsg}`);
-                }
-            } else {
-                const resetTimeStr = new Date(this._remoteClient.rateLimitedUntil).toLocaleTimeString();
-                apiErrorMsg = `GitHub API 请求频次超限，将在 ${resetTimeStr} 后恢复`;
-            }
-
-            // 3. 静态 manifest.json 语义版本检查（解决无本地 SHA 或 GitHub API 限流场景）
-            if (isCurrentGen() && !options?.signal?.aborted) {
-                try {
-                    const remoteVersion = await this._remoteClient.fetchRemoteManifestVersion(
-                        resolvedBranch,
-                        Math.min(timeoutMs, 5000),
-                        options?.signal,
-                        targetRepo
-                    );
-                    if (!isCurrentGen() || options?.signal?.aborted) {
-                        return this.cancelCheckWithoutError(generation);
-                    }
-                    if (remoteVersion) {
-                        const hasNewVersion = compareSemver(remoteVersion, EXTENSION_VERSION) > 0;
-                        const now = Date.now();
-                        const remoteSha = fetchedRemoteCommit?.sha ?? null;
-                        const remoteMsg =
-                            fetchedRemoteCommit?.message ||
-                            (hasNewVersion ? `发布版本 v${remoteVersion}` : null);
-                        const msg = hasNewVersion
-                            ? `发现新版本 v${remoteVersion}（当前 v${EXTENSION_VERSION}）`
-                            : apiErrorMsg
-                              ? `当前核心版本与远端一致 (v${EXTENSION_VERSION})；提交详情因限流暂未拉取`
-                              : `当前已是最新版本 (v${EXTENSION_VERSION})`;
-
-                        return this.commitCheckState(
-                            generation,
-                            {
-                                isChecking: false,
-                                hasUpdate: hasNewVersion,
-                                remoteCommitSha: remoteSha,
-                                remoteCommitMessage: remoteMsg,
-                                checkSource: 'manifest' as UpdateCheckSource,
-                                remoteVersion,
-                                rateLimitedUntil: this._remoteClient.isRateLimited()
-                                    ? this._remoteClient.rateLimitedUntil
-                                    : null,
-                                error: null,
-                                lastCheckedAt: now,
-                            },
-                            {
-                                success: true,
-                                hasUpdate: hasNewVersion,
-                                remoteSha,
-                                remoteMessage: remoteMsg,
-                                message: msg,
-                            }
-                        );
-                    }
-                } catch (err: unknown) {
-                    if (!isCurrentGen() || options?.signal?.aborted) {
-                        return this.cancelCheckWithoutError(generation);
-                    }
-                    logger.warn('[UpdateService] 静态版本清单回退检测失败:', err);
-                }
-            } else {
-                return this.cancelCheckWithoutError(generation);
-            }
-
-            // 4. 所有可用版本比较渠道均失败
-            const finalError =
-                apiErrorMsg ||
-                (fetchedRemoteCommit
-                    ? '未能获取远端版本清单完成比对'
-                    : '网络连接异常，无法获取更新信息');
+        if (!isHostContextAvailable()) {
+            const noHostMsg = '未检测到 SillyTavern 宿主环境，无法检查 Git 更新';
             return this.commitCheckState(
                 generation,
                 {
                     isChecking: false,
-                    rateLimitedUntil: this._remoteClient.isRateLimited()
-                        ? this._remoteClient.rateLimitedUntil
-                        : null,
-                    error: finalError,
+                    hasUpdate: false,
+                    remoteCommitSha: null,
+                    remoteCommitMessage: null,
+                    checkSource: null,
+                    error: noHostMsg,
                 },
                 {
                     success: false,
                     hasUpdate: false,
-                    remoteSha: fetchedRemoteCommit?.sha ?? null,
-                    remoteMessage: fetchedRemoteCommit?.message ?? null,
-                    message: finalError,
+                    remoteSha: null,
+                    remoteMessage: null,
+                    message: noHostMsg,
+                }
+            );
+        }
+
+        const timeoutMs = options?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS;
+        this.setState({
+            isChecking: true,
+            error: null,
+        });
+
+        try {
+            const hostRes = await this.tryHostGitVersionCheck(options?.signal);
+            if (!isCurrentGen() || options?.signal?.aborted) {
+                return this.cancelCheckWithoutError(generation);
+            }
+
+            let remoteSha: string | null = hostRes.hasUpdate ? null : hostRes.currentSha;
+            let remoteMessage: string | null = null;
+
+            if (hostRes.hasUpdate && hostRes.branch && !this._remoteClient.isRateLimited()) {
+                try {
+                    const commit = await this._remoteClient.fetchLatestCommit(
+                        hostRes.branch,
+                        Math.min(timeoutMs, 3500),
+                        options?.signal,
+                        hostRes.repoSlug
+                    );
+                    remoteSha = commit.sha;
+                    remoteMessage = commit.message;
+                } catch (err: unknown) {
+                    if (options?.signal?.aborted) {
+                        throw err;
+                    }
+                    logger.debug('[UpdateService] 补充远端最新提交摘要失败:', err);
+                }
+            }
+
+            if (!isCurrentGen() || options?.signal?.aborted) {
+                return this.cancelCheckWithoutError(generation);
+            }
+
+            const now = Date.now();
+            const branchDesc = hostRes.branch ? `（分支: ${hostRes.branch}）` : '';
+            const versionTag = hostRes.branch
+                ? `${hostRes.branch}@${hostRes.currentSha || `v${EXTENSION_VERSION}`}`
+                : hostRes.currentSha || `v${EXTENSION_VERSION}`;
+            const msg = hostRes.hasUpdate
+                ? remoteSha
+                    ? `发现新版本提交 (${remoteSha}): ${remoteMessage || hostRes.branch}`
+                    : `发现可用新版本提交${branchDesc}，可点击立即更新`
+                : `当前已是最新版本 (${versionTag})`;
+
+            return this.commitCheckState(
+                generation,
+                {
+                    isChecking: false,
+                    hasUpdate: hostRes.hasUpdate,
+                    currentBranch: hostRes.branch,
+                    currentCommitSha: hostRes.currentSha,
+                    remoteCommitSha: remoteSha,
+                    remoteCommitMessage: remoteMessage,
+                    checkSource: 'host-git' as UpdateCheckSource,
+                    rateLimitedUntil: this._remoteClient.isRateLimited()
+                        ? this._remoteClient.rateLimitedUntil
+                        : null,
+                    error: null,
+                    lastCheckedAt: now,
+                },
+                {
+                    success: true,
+                    hasUpdate: hostRes.hasUpdate,
+                    currentSha: hostRes.currentSha,
+                    remoteSha,
+                    remoteMessage,
+                    message: msg,
+                }
+            );
+        } catch (err: unknown) {
+            if (!isCurrentGen() || options?.signal?.aborted) {
+                return this.cancelCheckWithoutError(generation);
+            }
+            const errMsg = err instanceof Error ? err.message : String(err);
+            logger.warn(`[UpdateService] 宿主 Git 检查更新失败: ${errMsg}`);
+            return this.commitCheckState(
+                generation,
+                {
+                    isChecking: false,
+                    hasUpdate: false,
+                    remoteCommitSha: null,
+                    remoteCommitMessage: null,
+                    checkSource: 'host-git' as UpdateCheckSource,
+                    rateLimitedUntil: this._remoteClient.isRateLimited()
+                        ? this._remoteClient.rateLimitedUntil
+                        : null,
+                    error: errMsg,
+                },
+                {
+                    success: false,
+                    hasUpdate: false,
+                    remoteSha: null,
+                    remoteMessage: null,
+                    message: errMsg,
                 }
             );
         } finally {
@@ -713,6 +656,9 @@ export class UpdateService {
         if (/spawn git|enoent/i.test(rawError)) {
             return `宿主服务端未检测到可用的 Git 命令 (${rawError})。请确认运行 SillyTavern 的环境已安装 Git 并加入 PATH。`;
         }
+        if (/未检测到 SillyTavern 宿主环境/.test(rawError)) {
+            return rawError;
+        }
         return (
             `宿主更新接口响应失败 (${rawError || '无法连接 /api/extensions/update'})。\n` +
             '请在 SillyTavern 扩展设置菜单中点击更新，或在插件目录手动执行 git pull。'
@@ -723,8 +669,8 @@ export class UpdateService {
      * 执行插件一键更新。
      *
      * @remarks
-     * 依次尝试候选目标并调用 SillyTavern 宿主 `/api/extensions/update` 执行 git pull，
-     * 成功后回查 `/api/extensions/version` 核对本地最新提交标识并通知调用方引导刷新。
+     * 依次尝试候选目标并调用 SillyTavern 宿主 `/api/extensions/update` 执行 `git pull`，
+     * 成功后回查最新提交标识并通知调用方引导刷新。
      */
     public async applyUpdate(options?: { signal?: AbortSignal }): Promise<ApplyUpdateResult> {
         if (options?.signal?.aborted) {
@@ -742,85 +688,86 @@ export class UpdateService {
             };
         }
 
+        if (!isHostContextAvailable()) {
+            const noHostMsg = '未检测到 SillyTavern 宿主环境，无法执行一键更新';
+            this.setState({ error: noHostMsg });
+            return {
+                success: false,
+                message: noHostMsg,
+                needsReload: false,
+            };
+        }
+
         this.setState({
             isUpdating: true,
             error: null,
         });
 
         try {
-            const hadCachedTarget = Boolean(this._cachedHostTarget);
-            const targets = await this.resolveHostExtensionTargets(options?.signal);
-
-            let updateSuccess = false;
-            let pulledSha: string | null = null;
-            let lastError = '';
-
-            for (const target of targets) {
-                if (options?.signal?.aborted) {
-                    throw new DOMException('Aborted', 'AbortError');
-                }
-                try {
-                    const data = await postHostExtensionUpdate(target, {
-                        signal: options?.signal,
-                        timeoutMs: HOST_UPDATE_TIMEOUT_MS,
-                    });
-                    this._cachedHostTarget = target;
-                    if (typeof data?.currentCommitHash === 'string' && data.currentCommitHash.trim()) {
-                        pulledSha = data.currentCommitHash.trim().slice(0, 7);
-                    }
-                    updateSuccess = true;
-                    break;
-                } catch (e: unknown) {
-                    if (options?.signal?.aborted) {
-                        throw e instanceof DOMException && e.name === 'AbortError'
-                            ? e
-                            : new DOMException('Aborted', 'AbortError');
-                    }
-                    if (
-                        (e instanceof DOMException && e.name === 'TimeoutError') ||
-                        (e instanceof DOMException && e.name === 'AbortError')
-                    ) {
-                        lastError = `连接或 git pull 超时 (${Math.round(HOST_UPDATE_TIMEOUT_MS / 1000)}s)`;
-                        continue;
-                    }
-                    if (e instanceof HttpError) {
-                        lastError = await extractHostApiError(e);
-                        if (/not a git repository|dirty|local changes|would be overwritten|uncommitted|spawn git|enoent/i.test(lastError)) {
-                            break;
+            let pulledSha = await this.withHostTargetRetry<string | null>(
+                async (target) => {
+                    try {
+                        const data = await postHostExtensionUpdate(target, {
+                            signal: options?.signal,
+                            timeoutMs: HOST_UPDATE_TIMEOUT_MS,
+                        });
+                        if (options?.signal?.aborted) {
+                            throw new DOMException('Aborted', 'AbortError');
                         }
-                        continue;
+                        const sha =
+                            typeof data?.currentCommitHash === 'string' && data.currentCommitHash.trim()
+                                ? data.currentCommitHash.trim().slice(0, 7)
+                                : null;
+                        return { ok: true, value: sha };
+                    } catch (e: unknown) {
+                        if (options?.signal?.aborted) {
+                            throw e instanceof DOMException && e.name === 'AbortError'
+                                ? e
+                                : new DOMException('Aborted', 'AbortError');
+                        }
+                        if (isTimeoutError(e)) {
+                            return {
+                                ok: false,
+                                error: `连接或 git pull 超时 (${Math.round(HOST_UPDATE_TIMEOUT_MS / 1000)}s)`,
+                            };
+                        }
+                        if (e instanceof HttpError) {
+                            const lastError = await extractHostApiError(e);
+                            const isFatal =
+                                /not a git repository|dirty|local changes|would be overwritten|uncommitted|spawn git|enoent/i.test(
+                                    lastError
+                                );
+                            return { ok: false, fatal: isFatal, error: lastError };
+                        }
+                        return {
+                            ok: false,
+                            error: e instanceof Error ? e.message : String(e),
+                        };
                     }
-                    lastError = e instanceof Error ? e.message : String(e);
-                }
-            }
+                },
+                options?.signal,
+                '无法连接 /api/extensions/update'
+            );
 
-            if (!updateSuccess) {
-                if (hadCachedTarget) {
-                    this._cachedHostTarget = null;
-                }
-                throw new Error(this.formatApplyError(lastError));
-            }
-
-            // 更新完成后优先回查宿主真实 Git HEAD，获取拉取后的最新提交哈希与当前分支
             let refreshedBranch: string | undefined;
-            if (!pulledSha && isHostContextAvailable()) {
+            if (!pulledSha) {
                 try {
                     const fresh = await this.tryHostGitVersionCheck(options?.signal);
-                    if (fresh?.currentSha) {
+                    if (fresh.currentSha) {
                         pulledSha = fresh.currentSha;
                     }
-                    if (fresh?.branch) {
+                    if (fresh.branch) {
                         refreshedBranch = fresh.branch;
                     }
                 } catch (err: unknown) {
+                    if (options?.signal?.aborted) {
+                        throw err;
+                    }
                     logger.debug('[UpdateService] 更新后回查宿主 Git 状态失败，沿用既有状态:', err);
                 }
             }
 
             const targetSha = pulledSha || this._state.remoteCommitSha || this._state.currentCommitSha;
-            if (targetSha) {
-                this.setLocalInstalledCommitSha(targetSha);
-            }
             this.markPendingChangelogPopup();
 
             this.setState({
@@ -829,6 +776,8 @@ export class UpdateService {
                 ...(refreshedBranch ? { currentBranch: refreshedBranch } : {}),
                 currentCommitSha: targetSha,
                 remoteCommitSha: targetSha,
+                remoteCommitMessage: null,
+                checkSource: 'host-git',
                 error: null,
                 lastCheckedAt: Date.now(),
             });
@@ -840,12 +789,10 @@ export class UpdateService {
                 needsReload: true,
             };
         } catch (err: unknown) {
-            const errorMsg =
-                options?.signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')
-                    ? '更新已取消'
-                    : err instanceof Error
-                      ? err.message
-                      : String(err);
+            const isAborted =
+                options?.signal?.aborted || (err instanceof DOMException && err.name === 'AbortError');
+            const rawErrorMsg = err instanceof Error ? err.message : String(err);
+            const errorMsg = isAborted ? '更新已取消' : this.formatApplyError(rawErrorMsg);
             this.setState({
                 isUpdating: false,
                 error: errorMsg,
@@ -859,11 +806,7 @@ export class UpdateService {
         }
     }
 
-    /**
-     * 获取更新日志列表。
-     *
-     * @returns 结构化更新日志条目列表
-     */
+    /** 获取更新日志列表 */
     public getChangelog(): ChangelogItem[] {
         if (Array.isArray(defaultChangelog) && defaultChangelog.length > 0) {
             return defaultChangelog as ChangelogItem[];
@@ -909,9 +852,7 @@ export class UpdateService {
         return normalizedSeen !== this.getLatestChangelogVersion();
     }
 
-    /**
-     * 将当前更新日志版本标记为已阅读并清除待弹窗临时标记。
-     */
+    /** 将当前更新日志版本标记为已阅读并清除待弹窗临时标记 */
     public markChangelogAsSeen(
         store: Pick<SettingsStore, 'get' | 'set'> = settingsStore
     ): void {
