@@ -186,7 +186,7 @@
     "versionBadgeText": "v{version}",
     "versionUpdateBadgeText": "v{version} · 可更新",
     "versionTitle": "点击查看关于与诊断信息",
-    "versionUpdateTitle": "检测到新版本，点击前往「关于」查看并更新",
+    "versionUpdateTitle": "检测到新版本，点击前往「关于」查看说明并更新",
     "themeSelectAriaLabel": "快捷切换界面主题",
     "themeDefaultTitle": "快捷切换界面主题",
     "themeInvalidTitleTemplate": "当前主题预设不存在或已失效 (ID: {id})",
@@ -229,6 +229,11 @@
     "changelog": {
       "title": "版本更新说明",
       "subtitle": "查看 ST-DrawAssistant 版本更新与变更记录",
+      "remoteDiffBannerTemplate": "远端已发布新版本 v{remoteVersion}（当前运行 v{currentVersion}），可先预览更新要点再决定更新。",
+      "newBadge": "新版未安装",
+      "currentBadge": "当前运行",
+      "applyUpdateBtn": "立即更新至 v{version}",
+      "updatingBtn": "正在更新...",
       "closeAriaLabel": "关闭弹窗",
       "gotoPresetsBtn": "前往预设管理",
       "confirmBtn": "知道了",
@@ -236,6 +241,31 @@
       "expandTooltipTemplate": "展开全部 {count} 项更新",
       "collapseTooltip": "收起更新细节",
       "collapseBtn": "收起"
+    },
+    "updateTroubleshoot": {
+      "title": "无法自动更新 · 重装指引",
+      "subtitle": "服务端 Git 拉取失败或当前非 Git 安装时，可复制仓库地址重新安装最新版",
+      "reasonLabel": "原因说明",
+      "dataSafeTitle": "数据与配置安全提示",
+      "dataSafeDesc": "卸载并重新安装扩展目录仅替换插件程序文件，不会丢失你在 SillyTavern 中的设置、提示词与本机图库图片。",
+      "repoUrlLabel": "扩展安装仓库地址",
+      "copyRepoBtn": "复制地址",
+      "copiedRepoBtn": "已复制",
+      "stepsTitle": "手动重装步骤",
+      "steps": [
+        "点击酒馆顶部扩展菜单（积木图标）➔「管理扩展 (Manage extensions)」。",
+        "在列表中找到「ST-DrawAssistant」，点击右侧删除按钮卸载旧目录。",
+        "回到扩展菜单点击「安装扩展 (Install extension)」。",
+        "粘贴上方 Git 仓库地址并确认安装，等待自动提示完成后刷新页面即可。"
+      ],
+      "reinstallConfirmTitle": "确认卸载并重装扩展",
+      "reinstallConfirmDesc": "将先通过宿主接口删除当前扩展目录，再从 GitHub 重新克隆安装。若服务端网络不稳定建议先点击上方「复制地址」备用，确定继续吗？",
+      "reinstallBtn": "尝试自动卸载并重装",
+      "reinstallingBtn": "正在卸载重装...",
+      "reinstallDisabledGlobal": "当前扩展安装在全局目录且账号非管理员，请使用管理员账号或联系部署者手动重装。",
+      "reinstallDisabledNoHost": "未检测到 SillyTavern 宿主环境，请在宿主页面或手动覆盖扩展目录更新。",
+      "closeAriaLabel": "关闭重装指引弹窗",
+      "closeBtn": "我知道了"
     },
     "lora": {
       "title": "LoRA 模型与权重配置",

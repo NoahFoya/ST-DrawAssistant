@@ -3,9 +3,10 @@
  *
  * @remarks
  * 基于 Preact 与 `ModalShell` 构建，呈现各版本更新日志与变更明细：
- * 1. 结构化呈现版本更新记录（版本号、发布日期、特性摘要与折叠变更明细）；
- * 2. 通过 `ModalShell` 接入 OverlayStack 集中层级管理，支持 Esc 键与遮罩点击退出；
- * 3. UI 关闭动作自动记录已读版本状态（`updateService.markChangelogAsSeen`）。
+ * 1. 自动融合远端高于当前运行版本的待更新日志（标记「新版未安装」）与本地历史记录（标记「当前运行」）；
+ * 2. 检测到远端待更新版本时自动展开首条新版详情，并在底栏提供「立即更新」快捷触发；
+ * 3. 通过 `ModalShell` 接入 OverlayStack 集中层级管理，支持 Esc 键与遮罩点击退出；
+ * 4. UI 关闭动作自动记录已读版本状态（`updateService.markChangelogAsSeen`）。
  */
 
 import type { VNode } from 'preact';
@@ -19,19 +20,22 @@ import {
     type ModalPortalHandle,
     type ModalShellController,
 } from '../framework';
+import { EXTENSION_VERSION } from '../../config/constants';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { updateService } from '../../pipeline/update-service';
 import { logger } from '../../util/logger';
-import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 
 const CHANGELOG_UI = uiCatalog.modals.changelog;
 
 export interface ChangelogModalOptions {
-    /** 自定义传入的更新日志列表，未提供时由 UpdateService 自动读取 */
+    /** 自定义传入的更新日志列表，未提供时由 UpdateService 自动合并远端与本地日志 */
     readonly items?: ChangelogItem[];
     /** 关闭回调 */
     readonly onClose?: () => void;
     /** 点击「前往预设管理」跳转回调 */
     readonly onNavigateToPresetManager?: () => void;
+    /** 存在远端待更新版本时点击「立即更新」回调 */
+    readonly onApplyUpdate?: () => void;
 }
 
 function resolveSummaryText(item: ChangelogItem, detailItems: string[]): string {
@@ -47,19 +51,33 @@ function ChangelogModalView(props: {
 }): VNode {
     const { options, onUserClose } = props;
     const shellControllerRef = useRef<ModalShellController | null>(null);
-    const [expandedMap, setExpandedMap] = useState<Record<number, boolean>>({});
 
-    const items = useMemo<ChangelogItem[]>(() => {
+    const { items, newerVersions } = useMemo<{
+        items: ChangelogItem[];
+        newerVersions: ReadonlySet<string>;
+    }>(() => {
         if (options.items) {
-            return options.items;
+            return { items: options.items, newerVersions: new Set<string>() };
         }
         try {
-            return updateService.getChangelog();
+            return updateService.getDisplayChangelogItems();
         } catch (err) {
             logger.error('[ChangelogModal] 读取更新日志异常:', err);
-            return [];
+            return { items: [], newerVersions: new Set<string>() };
         }
     }, [options.items]);
+
+    // 若顶部存在远端未安装新版条目，默认展开首条以便先看更新内容再更新；仅查看本地日志时默认折叠
+    const [expandedMap, setExpandedMap] = useState<Record<number, boolean>>(
+        (): Record<number, boolean> => (newerVersions.size > 0 ? { 0: true } : {})
+    );
+
+    const updateState = updateService.getState();
+    const showRemoteBanner =
+        !options.items &&
+        updateState.hasUpdate &&
+        !updateState.diskPendingReloadVersion &&
+        Boolean(updateState.remoteVersion);
 
     const toggleExpand = useCallback((idx: number) => {
         setExpandedMap((prev) => ({
@@ -73,6 +91,36 @@ function ChangelogModalView(props: {
         onUserClose();
         navigate?.();
     }, [options.onNavigateToPresetManager, onUserClose]);
+
+    const handleApplyUpdateClick = useCallback(() => {
+        const apply = options.onApplyUpdate;
+        onUserClose();
+        apply?.();
+    }, [options.onApplyUpdate, onUserClose]);
+
+    const footerLeftNode = options.onApplyUpdate && showRemoteBanner && updateState.remoteVersion ? (
+        <ButtonControl
+            variant="primary"
+            size="sm"
+            label={
+                updateState.isUpdating
+                    ? CHANGELOG_UI.updatingBtn
+                    : formatUiText(CHANGELOG_UI.applyUpdateBtn, {
+                          version: updateState.remoteVersion,
+                      })
+            }
+            disabled={updateState.isUpdating}
+            onClick={handleApplyUpdateClick}
+        />
+    ) : options.onNavigateToPresetManager ? (
+        <ButtonControl
+            variant="secondary"
+            size="sm"
+            label={CHANGELOG_UI.gotoPresetsBtn}
+            className="da-changelog-goto-presets-btn"
+            onClick={handleNavigateToPresets}
+        />
+    ) : undefined;
 
     return (
         <ModalShell
@@ -88,20 +136,10 @@ function ChangelogModalView(props: {
             closeButtonAriaLabel={CHANGELOG_UI.closeAriaLabel}
             controllerRef={shellControllerRef}
             onClose={onUserClose}
-            footerLeft={
-                options.onNavigateToPresetManager ? (
-                    <ButtonControl
-                        variant="secondary"
-                        size="sm"
-                        label={CHANGELOG_UI.gotoPresetsBtn}
-                        className="da-changelog-goto-presets-btn"
-                        onClick={handleNavigateToPresets}
-                    />
-                ) : undefined
-            }
+            footerLeft={footerLeftNode}
             footerRight={
                 <ButtonControl
-                    variant="primary"
+                    variant={footerLeftNode && options.onApplyUpdate && showRemoteBanner ? 'secondary' : 'primary'}
                     size="sm"
                     label={CHANGELOG_UI.confirmBtn}
                     onClick={() => {
@@ -110,6 +148,15 @@ function ChangelogModalView(props: {
                 />
             }
         >
+            {showRemoteBanner && updateState.remoteVersion && (
+                <div className="da-changelog-remote-banner" role="status">
+                    {formatUiText(CHANGELOG_UI.remoteDiffBannerTemplate, {
+                        remoteVersion: updateState.remoteVersion,
+                        currentVersion: EXTENSION_VERSION,
+                    })}
+                </div>
+            )}
+
             <div className="da-changelog-versions">
                 {items.length === 0 ? (
                     <div className="da-changelog-empty">{CHANGELOG_UI.emptyText}</div>
@@ -125,16 +172,32 @@ function ChangelogModalView(props: {
                         });
                         const collapseHint = CHANGELOG_UI.collapseTooltip;
                         const toggleHint = isExpanded ? collapseHint : expandHint;
+                        const isRemoteNew = newerVersions.has(item.version.trim());
+                        const isCurrentVer = !isRemoteNew && item.version.trim() === EXTENSION_VERSION;
 
                         return (
                             <div
                                 key={`${item.version}_${idx}`}
-                                className={`da-changelog-version-card${isExpanded ? ' is-expanded' : ''}`}
+                                className={`da-changelog-version-card${
+                                    isExpanded ? ' is-expanded' : ''
+                                }${isRemoteNew ? ' da-changelog-version-card--remote' : ''}`}
                             >
                                 <div className="da-changelog-version-header">
                                     <div className="da-changelog-tag-row">
                                         <span className="da-changelog-badge">{`v${item.version}`}</span>
-                                        <span className="da-changelog-date">{item.date}</span>
+                                        {isRemoteNew && (
+                                            <span className="da-changelog-state-badge da-changelog-state-badge--new">
+                                                {CHANGELOG_UI.newBadge}
+                                            </span>
+                                        )}
+                                        {isCurrentVer && (
+                                            <span className="da-changelog-state-badge da-changelog-state-badge--current">
+                                                {CHANGELOG_UI.currentBadge}
+                                            </span>
+                                        )}
+                                        {item.date && (
+                                            <span className="da-changelog-date">{item.date}</span>
+                                        )}
                                     </div>
                                     {item.title && (
                                         <div className="da-changelog-version-title">

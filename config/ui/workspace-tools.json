@@ -218,6 +218,10 @@
       "checkUpdate": "检查更新",
       "checking": "正在检查...",
       "updating": "正在更新...",
+      "applyUpdateTemplate": "更新至 v{version}",
+      "refreshPage": "刷新页面生效",
+      "viewNewChangelog": "新版说明",
+      "reinstallGuide": "重装指引",
       "changelog": "更新说明",
       "github": "GitHub ↗",
       "issue": "Issue ↗"

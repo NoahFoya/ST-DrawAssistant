@@ -1,9 +1,9 @@
 /**
- * SillyTavern 扩展管理服务端 HTTP 接口适配层 (`host-extension-api.ts`)。
+ * SillyTavern 扩展管理服务端 HTTP 接口与本地目录查找适配层 (`host-extension-api.ts`)。
  *
  * @remarks
- * 封装 `/api/extensions/discover`、`/api/extensions/version` 与 `/api/extensions/update`
- * 的请求构造、目标查找与响应解包逻辑。
+ * 封装扩展静态目录路径识别、`/api/extensions/discover`、`/api/extensions/update`、
+ * `/api/extensions/delete` 与 `/api/extensions/install` 的请求构造与响应解包逻辑。
  */
 
 import { EXTENSION_NAME } from '../config/constants';
@@ -19,20 +19,126 @@ export const DEFAULT_HOST_EXTENSION_TARGETS: ReadonlyArray<HostExtensionTarget> 
     { extensionName: EXTENSION_NAME, global: true },
 ];
 
-export interface HostExtensionVersionResponse {
+/**
+ * SillyTavern `/api/extensions/update` 实际响应结构：
+ * `{ shortCommitHash, extensionPath, isUpToDate, remoteUrl }`；
+ * 同时兼容部分测试或衍生端返回 `currentCommitHash`。
+ */
+export interface HostExtensionUpdateResponse {
+    readonly shortCommitHash?: string;
     readonly currentCommitHash?: string;
-    readonly currentBranchName?: string;
     readonly isUpToDate?: boolean;
     readonly remoteUrl?: string;
+    readonly extensionPath?: string;
 }
 
-export interface HostExtensionUpdateResponse {
-    readonly currentCommitHash?: string;
+export interface HostExtensionInstallRequest {
+    readonly url: string;
+    readonly global?: boolean;
+    readonly branch?: string;
+}
+
+export interface HostExtensionInstallResponse {
+    readonly version?: string;
+    readonly author?: string;
+    readonly display_name?: string;
+    readonly extensionPath?: string;
+    readonly folderName?: string;
 }
 
 export interface HostExtensionRequestOptions {
     readonly signal?: AbortSignal;
     readonly timeoutMs?: number;
+}
+
+interface DetectedExtensionLocation {
+    readonly folderName: string;
+    readonly baseUrl: string;
+}
+
+const EXTENSION_ASSET_PATH_PATTERN =
+    /^(.*\/scripts\/extensions\/(?:third-party\/)?([^/?#]+))\/(?:dist\/index\.js|styles\/main\.css)(?:[?#]|$)/i;
+
+function parseExtensionLocationFromUrl(rawUrl: string): DetectedExtensionLocation | null {
+    if (!rawUrl || typeof rawUrl !== 'string') {
+        return null;
+    }
+    try {
+        const pathname = rawUrl.startsWith('http://') || rawUrl.startsWith('https://')
+            ? new URL(rawUrl).pathname
+            : rawUrl;
+        const match = pathname.match(EXTENSION_ASSET_PATH_PATTERN);
+        if (!match?.[1] || !match[2]) {
+            return null;
+        }
+        const folderName = decodeURIComponent(match[2]).trim();
+        const baseUrl = match[1].replace(/\/+$/, '');
+        if (!folderName || !baseUrl) {
+            return null;
+        }
+        return {
+            folderName,
+            baseUrl,
+        };
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 从当前浏览器已加载的扩展脚本或样式表资源路径识别真实磁盘目录名与静态基础路径。
+ * 确保即便用户重命名或克隆带分支后缀目录时也能准确读取本地 `manifest.json`。
+ */
+export function detectExtensionLocation(): DetectedExtensionLocation {
+    if (typeof document !== 'undefined') {
+        const candidates = document.querySelectorAll<HTMLElement>(
+            'script[src*="dist/index.js"], link[rel="stylesheet"][href*="styles/main.css"]'
+        );
+        for (const el of Array.from(candidates)) {
+            const rawAttr =
+                el instanceof HTMLScriptElement
+                    ? el.src || el.getAttribute('src') || ''
+                    : el instanceof HTMLLinkElement
+                      ? el.href || el.getAttribute('href') || ''
+                      : '';
+            const parsed = parseExtensionLocationFromUrl(rawAttr);
+            if (
+                parsed &&
+                (parsed.folderName === EXTENSION_NAME ||
+                    parsed.folderName.toLowerCase().includes('drawassistant'))
+            ) {
+                return parsed;
+            }
+        }
+    }
+
+    if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
+        try {
+            const entries = performance.getEntriesByType('resource');
+            for (const entry of entries) {
+                const parsed = parseExtensionLocationFromUrl(entry.name || '');
+                if (
+                    parsed &&
+                    (parsed.folderName === EXTENSION_NAME ||
+                        parsed.folderName.toLowerCase().includes('drawassistant'))
+                ) {
+                    return parsed;
+                }
+            }
+        } catch {
+            // 忽略受限环境性能条目读取失败
+        }
+    }
+
+    return {
+        folderName: EXTENSION_NAME,
+        baseUrl: `/scripts/extensions/third-party/${EXTENSION_NAME}`,
+    };
+}
+
+/** 解析当前激活扩展的本地 `manifest.json` 静态请求地址 */
+export function resolveLocalManifestUrl(): string {
+    return `${detectExtensionLocation().baseUrl}/manifest.json`;
 }
 
 /** 提取宿主接口返回的错误信息文本（兼容 HttpError 与 Response） */
@@ -92,6 +198,7 @@ export async function discoverHostExtensionTargets(
         return [cachedTarget];
     }
 
+    const detectedFolder = detectExtensionLocation().folderName;
     const discovered: HostExtensionTarget[] = [];
     try {
         const resp = await httpClient.fetchHost('/api/extensions/discover', {
@@ -106,10 +213,10 @@ export async function discoverHostExtensionTargets(
                 const rec = entry as { name?: unknown; type?: unknown };
                 const name = typeof rec?.name === 'string' ? rec.name.trim() : '';
                 const dirName = name.replace(/^third-party\//, '').trim();
-                // /api/extensions/discover 会为第三方扩展附加 third-party/ 前缀，而 /version 与 /update 统一以实际目录名为准
-                if (dirName === EXTENSION_NAME) {
+                // /api/extensions/discover 会为第三方扩展附加 third-party/ 前缀，而 /update 与 /delete 统一以实际目录名为准
+                if (dirName === detectedFolder || dirName === EXTENSION_NAME) {
                     discovered.push({
-                        extensionName: EXTENSION_NAME,
+                        extensionName: dirName,
                         global: rec.type === 'global',
                     });
                 }
@@ -126,25 +233,15 @@ export async function discoverHostExtensionTargets(
         return dedupeTargets(discovered);
     }
 
-    return dedupeTargets(DEFAULT_HOST_EXTENSION_TARGETS);
-}
+    if (detectedFolder !== EXTENSION_NAME) {
+        return dedupeTargets([
+            { extensionName: detectedFolder, global: false },
+            { extensionName: detectedFolder, global: true },
+            ...DEFAULT_HOST_EXTENSION_TARGETS,
+        ]);
+    }
 
-/** 调用 `/api/extensions/version` 查询宿主本地扩展 Git 状态 */
-export async function postHostExtensionVersion(
-    target: HostExtensionTarget,
-    options?: HostExtensionRequestOptions
-): Promise<HostExtensionVersionResponse> {
-    const resp = await httpClient.fetchHost('/api/extensions/version', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(target),
-        timeoutMs: options?.timeoutMs,
-        retries: 0,
-        signal: options?.signal,
-    });
-    return (await resp.json()) as HostExtensionVersionResponse;
+    return dedupeTargets(DEFAULT_HOST_EXTENSION_TARGETS);
 }
 
 /** 调用 `/api/extensions/update` 触发宿主服务端执行扩展拉取更新 */
@@ -163,4 +260,39 @@ export async function postHostExtensionUpdate(
         signal: options?.signal,
     });
     return (await resp.json().catch(() => ({}))) as HostExtensionUpdateResponse;
+}
+
+/** 调用 `/api/extensions/delete` 删除指定宿主扩展目录（供重装流程使用） */
+export async function postHostExtensionDelete(
+    target: HostExtensionTarget,
+    options?: HostExtensionRequestOptions
+): Promise<void> {
+    await httpClient.fetchHost('/api/extensions/delete', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(target),
+        timeoutMs: options?.timeoutMs,
+        retries: 0,
+        signal: options?.signal,
+    });
+}
+
+/** 调用 `/api/extensions/install` 从 Git 仓库安装扩展（供重装流程使用） */
+export async function postHostExtensionInstall(
+    request: HostExtensionInstallRequest,
+    options?: HostExtensionRequestOptions
+): Promise<HostExtensionInstallResponse> {
+    const resp = await httpClient.fetchHost('/api/extensions/install', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(request),
+        timeoutMs: options?.timeoutMs,
+        retries: 0,
+        signal: options?.signal,
+    });
+    return (await resp.json().catch(() => ({}))) as HostExtensionInstallResponse;
 }

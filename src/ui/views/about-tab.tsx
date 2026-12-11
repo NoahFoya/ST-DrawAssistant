@@ -16,7 +16,7 @@ import type { StatefulSettingsTabDescriptor } from '../types';
 import { openChangelogModal } from '../modal/changelog-modal';
 import { EXTENSION_TITLE, EXTENSION_VERSION } from '../../config/constants';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
-import { uiCatalog } from '../../config/ui-catalog';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import { extractUrlHostLabel, normalizeSafeHttpUrl } from '../../util/browser-io';
 import { AboutState } from '../state';
 
@@ -46,24 +46,30 @@ export function AboutTab(props: { state: AboutState }): VNode {
         );
     } else if (update.error) {
         statusPill = (
-            <span className="da-version-pill da-version-pill--error" title={`检查失败: ${update.error}`}>
+            <span className="da-version-pill da-version-pill--error" title={`检查或更新异常: ${update.error}`}>
                 <span className="da-version-pill__dot" />
                 <span>检查失败</span>
             </span>
         );
+    } else if (update.diskPendingReloadVersion) {
+        statusPill = (
+            <span
+                className="da-version-pill da-version-pill--warn"
+                title={`扩展文件已在磁盘更新至 v${update.diskPendingReloadVersion}，刷新页面后生效`}
+            >
+                <span className="da-version-pill__dot" />
+                <span>待刷新</span>
+            </span>
+        );
     } else if (update.hasUpdate) {
-        const targetHint = update.remoteCommitSha
-            ? update.currentBranch
-                ? `${update.currentBranch}@${update.remoteCommitSha}`
-                : update.remoteCommitSha
-            : update.currentBranch || '可用提交';
-        const summaryHint = update.remoteCommitMessage
-            ? ` · ${update.remoteCommitMessage}`
+        const remoteTag = update.remoteVersion ? `v${update.remoteVersion}` : '新版本';
+        const summaryHint = update.remoteChangelog[0]?.summary
+            ? ` · ${update.remoteChangelog[0].summary}`
             : '';
         statusPill = (
             <span
                 className="da-version-pill da-version-pill--warn"
-                title={`发现可用更新: ${targetHint}${summaryHint}`}
+                title={`发现新版本 ${remoteTag}${summaryHint}`}
             >
                 <span className="da-version-pill__dot" />
                 <span>可更新</span>
@@ -71,15 +77,10 @@ export function AboutTab(props: { state: AboutState }): VNode {
         );
     } else if (update.lastCheckedAt) {
         const timeStr = new Date(update.lastCheckedAt).toLocaleTimeString();
-        const commitShort = update.currentCommitSha
-            ? update.currentCommitSha.slice(0, 7)
-            : '';
-        const branchPrefix = update.currentBranch ? `${update.currentBranch}@` : '';
-        const commitDetail = commitShort ? ` (${branchPrefix}${commitShort})` : '';
         statusPill = (
             <span
                 className="da-version-pill da-version-pill--success"
-                title={`已是最新版本${commitDetail} · 检查时间: ${timeStr}`}
+                title={`已是最新版本 (v${EXTENSION_VERSION}) · 检查时间: ${timeStr}`}
             >
                 <span className="da-version-pill__dot" />
                 <span>已是最新</span>
@@ -87,26 +88,28 @@ export function AboutTab(props: { state: AboutState }): VNode {
         );
     }
 
-    const branchChipSuffix = update.currentBranch ? ` · ${update.currentBranch}` : '';
+    const latestRemoteEntry = update.remoteChangelog?.[0];
     const statusBannerText =
         !update.isChecking && !update.isUpdating
             ? update.error
-                ? `检查更新失败：${update.error}`
-                : update.hasUpdate
-                  ? (() => {
-                        const branchPart = update.currentBranch
-                            ? `分支 ${update.currentBranch}`
-                            : '当前分支';
-                        const shaPart = update.remoteCommitSha
-                            ? ` · ${update.remoteCommitSha}`
-                            : '';
-                        const msgPart = update.remoteCommitMessage
-                            ? ` — ${update.remoteCommitMessage}`
-                            : '（可点击「立即更新」拉取最新代码）';
-                        return `发现可用更新（${branchPart}${shaPart}）${msgPart}`;
-                    })()
-                  : null
+                ? `检查或更新提示：${update.error}`
+                : update.diskPendingReloadVersion
+                  ? `扩展文件已在本地更新至 v${update.diskPendingReloadVersion}（当前页面仍运行 v${EXTENSION_VERSION}），点击「${aboutCopy.actions.refreshPage}」即可应用新版本。`
+                  : update.hasUpdate
+                    ? (() => {
+                          const targetVer = update.remoteVersion ? `v${update.remoteVersion}` : '新版';
+                          const headline = latestRemoteEntry?.title || '';
+                          const summary = latestRemoteEntry?.summary || '';
+                          const preview = summary || headline;
+                          return preview
+                              ? `发现新版本 ${targetVer}：${preview}`
+                              : `发现新版本 ${targetVer}（当前 v${EXTENSION_VERSION}），可点击「更新说明」预览详情或立即更新。`;
+                      })()
+                    : null
             : null;
+
+    const canApplyUpdateFromChangelog =
+        update.hasUpdate && !update.diskPendingReloadVersion && !update.error;
 
     return (
         <>
@@ -114,38 +117,37 @@ export function AboutTab(props: { state: AboutState }): VNode {
             <div className="da-about-header">
                 <div className="da-about-header__title-row">
                     <h2 className="da-about-header__title">{EXTENSION_TITLE}</h2>
-                    <span
-                        className="da-tag-chip"
-                        title={
-                            update.currentCommitSha
-                                ? update.currentBranch
-                                    ? `当前分支与提交: ${update.currentBranch}@${update.currentCommitSha}`
-                                    : `当前提交: ${update.currentCommitSha}`
-                                : update.currentBranch
-                                  ? `当前分支: ${update.currentBranch}`
-                                  : undefined
-                        }
-                    >
-                        {`v${EXTENSION_VERSION}${branchChipSuffix}`}
-                    </span>
+                    <span className="da-tag-chip">{`v${EXTENSION_VERSION}`}</span>
                     {statusPill}
                 </div>
                 <div className="da-about-header__desc">{aboutCopy.headerDesc}</div>
                 <div className="da-about-header__actions">
-                    {update.hasUpdate && !update.error && (
+                    {update.diskPendingReloadVersion ? (
                         <ButtonControl
-                            label={
-                                update.isUpdating
-                                    ? aboutCopy.actions.updating
-                                    : update.remoteCommitSha
-                                      ? `更新至 ${update.remoteCommitSha}`
-                                      : `立即更新 (${update.currentBranch || '最新'})`
-                            }
+                            label={aboutCopy.actions.refreshPage}
                             variant="primary"
                             size="sm"
-                            disabled={update.isUpdating}
-                            onClick={() => void state.handleApplyUpdate()}
+                            onClick={() => state.handleReloadPage()}
                         />
+                    ) : (
+                        update.hasUpdate &&
+                        !update.error && (
+                            <ButtonControl
+                                label={
+                                    update.isUpdating
+                                        ? aboutCopy.actions.updating
+                                        : update.remoteVersion
+                                          ? formatUiText(aboutCopy.actions.applyUpdateTemplate, {
+                                                version: update.remoteVersion,
+                                            })
+                                          : '立即更新'
+                                }
+                                variant="primary"
+                                size="sm"
+                                disabled={update.isUpdating}
+                                onClick={() => void state.handleApplyUpdate()}
+                            />
+                        )
                     )}
                     <ButtonControl
                         label={
@@ -163,9 +165,22 @@ export function AboutTab(props: { state: AboutState }): VNode {
                         variant="secondary"
                         size="sm"
                         onClick={() => {
-                            openChangelogModal();
+                            openChangelogModal({
+                                onApplyUpdate: canApplyUpdateFromChangelog
+                                    ? () => void state.handleApplyUpdate()
+                                    : undefined,
+                            });
                         }}
                     />
+                    {(update.error || update.hasUpdate) && (
+                        <ButtonControl
+                            label={aboutCopy.actions.reinstallGuide}
+                            variant="ghost"
+                            size="sm"
+                            disabled={update.isUpdating}
+                            onClick={() => state.handleOpenTroubleshootGuide()}
+                        />
+                    )}
                     <ButtonControl
                         label={aboutCopy.actions.github}
                         variant="ghost"

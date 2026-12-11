@@ -61,6 +61,42 @@
     color: var(--da-text-on-accent);
 }
 
+.da-changelog-state-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 9999px;
+    font-size: 0.74em;
+    font-weight: 600;
+    line-height: 1.1;
+}
+
+.da-changelog-state-badge--new {
+    background: var(--da-color-warn-subtle, rgba(245, 158, 11, 0.14));
+    color: var(--da-color-warn);
+    border: 1px solid rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.34);
+}
+
+.da-changelog-state-badge--current {
+    background: var(--da-color-success-subtle, rgba(16, 185, 129, 0.12));
+    color: var(--da-color-success);
+    border: 1px solid rgba(var(--da-color-success-rgb, 16, 185, 129), 0.28);
+}
+
+.da-changelog-remote-banner {
+    padding: 8px 12px;
+    border-radius: var(--da-radius-sm, 6px);
+    background: var(--da-color-warn-subtle, rgba(245, 158, 11, 0.12));
+    border: 1px solid rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.32);
+    color: var(--da-color-warn);
+    font-size: 0.84em;
+    line-height: 1.5;
+}
+
+.da-changelog-version-card--remote {
+    border-color: rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.38);
+}
+
 .da-changelog-date {
     font-size: 0.82em;
     color: var(--da-text-muted);
@@ -633,4 +669,92 @@
     .da-friend-link-editor__grid {
         grid-template-columns: 1fr;
     }
+
+    .da-troubleshoot-repo-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}
+
+/* 10. 重装指引弹窗 (.da-troubleshoot-*) */
+.da-troubleshoot-body {
+    gap: 12px;
+}
+
+.da-troubleshoot-box {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: var(--da-radius-sm, 6px);
+    font-size: 0.84em;
+    line-height: 1.5;
+    word-break: break-word;
+}
+
+.da-troubleshoot-box--warn {
+    background: var(--da-color-warn-subtle, rgba(245, 158, 11, 0.12));
+    border: 1px solid rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.32);
+    color: var(--da-text-primary);
+}
+
+.da-troubleshoot-box--safe {
+    background: var(--da-color-success-subtle, rgba(16, 185, 129, 0.1));
+    border: 1px solid rgba(var(--da-color-success-rgb, 16, 185, 129), 0.28);
+    color: var(--da-text-secondary);
+}
+
+.da-troubleshoot-box__title {
+    font-weight: 600;
+    color: var(--da-text-primary);
+}
+
+.da-troubleshoot-box__text {
+    color: var(--da-text-secondary);
+}
+
+.da-troubleshoot-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.da-troubleshoot-section__label {
+    font-size: 0.82em;
+    font-weight: 600;
+    color: var(--da-text-primary);
+}
+
+.da-troubleshoot-repo-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.da-troubleshoot-repo-input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--da-font-mono, monospace);
+    font-size: 0.82em;
+}
+
+.da-troubleshoot-steps {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 0.84em;
+    line-height: 1.5;
+    color: var(--da-text-secondary);
+}
+
+.da-troubleshoot-steps__item {
+    padding-left: 2px;
+}
+
+.da-troubleshoot-hint {
+    font-size: 0.78em;
+    color: var(--da-text-muted);
+    line-height: 1.45;
 }

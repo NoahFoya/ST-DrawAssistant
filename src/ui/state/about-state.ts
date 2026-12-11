@@ -27,6 +27,7 @@ import { Toast } from '../feedback/toast';
 import { reportRuntimeError } from '../feedback/error-feedback';
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { openResetFactoryModal } from '../modal/reset-factory-modal';
+import { openUpdateTroubleshootModal } from '../modal/update-troubleshoot-modal';
 
 export interface EnvSummaryState {
     hasST: boolean;
@@ -307,13 +308,12 @@ export class AboutState implements Disposable {
 
         const lines = [
             `### ${EXTENSION_TITLE} 系统诊断报告`,
-            `- **插件版本**: v${EXTENSION_VERSION}`,
-            `- **代码提交**: ${
-                this.updateState.value.currentCommitSha
-                    ? this.updateState.value.currentBranch
-                        ? `${this.updateState.value.currentBranch}@${this.updateState.value.currentCommitSha}`
-                        : this.updateState.value.currentCommitSha
-                    : '本地构建'
+            `- **插件版本**: v${EXTENSION_VERSION}${
+                this.updateState.value.diskPendingReloadVersion
+                    ? ` (本地磁盘已升级至 v${this.updateState.value.diskPendingReloadVersion}，待刷新)`
+                    : this.updateState.value.hasUpdate && this.updateState.value.remoteVersion
+                      ? ` (远端最新 v${this.updateState.value.remoteVersion})`
+                      : ''
             }`,
             `- **生成时间**: ${new Date().toISOString()}`,
             `- **SillyTavern 宿主**: ${env.hasST ? '已集成' : '未检测到宿主'}`,
@@ -389,15 +389,14 @@ export class AboutState implements Disposable {
         }
         if (this.disposed || controller.signal.aborted) return;
         if (!silent) {
-            if (res.hasUpdate) {
-                const branch = this.updateState.value.currentBranch;
-                const targetHint = res.remoteSha
-                    ? branch
-                        ? `${branch}@${res.remoteSha}`
-                        : res.remoteSha
-                    : branch || '最新';
-                const summaryHint = res.remoteMessage ? ` · ${res.remoteMessage}` : '';
-                Toast.show(`发现新版本提交 (${targetHint}${summaryHint})，可点击立即更新`, {
+            if (res.diskPendingReloadVersion) {
+                Toast.show(
+                    `扩展文件已在本地更新至 v${res.diskPendingReloadVersion}，请刷新页面生效`,
+                    { level: 'info' }
+                );
+            } else if (res.hasUpdate) {
+                const targetVer = res.remoteVersion ? `v${res.remoteVersion}` : '最新版本';
+                Toast.show(`发现新版本 ${targetVer}，可查看更新说明或点击立即更新`, {
                     level: 'info',
                 });
             } else if (!res.success) {
@@ -412,16 +411,30 @@ export class AboutState implements Disposable {
         }
     }
 
+    public handleReloadPage(): void {
+        if (!this.disposed) {
+            this.onReloadPage?.();
+        }
+    }
+
+    public handleOpenTroubleshootGuide(reason?: string): void {
+        if (this.disposed) return;
+        openUpdateTroubleshootModal({
+            reason: reason ?? this.updateState.value.error ?? undefined,
+            onReloadPage: this.onReloadPage,
+        });
+    }
+
     public async handleApplyUpdate(): Promise<void> {
         const state = this.updateState.value;
-        const targetLabel = state.remoteCommitSha
-            ? state.currentBranch
-                ? `${state.currentBranch}@${state.remoteCommitSha}`
-                : state.remoteCommitSha
-            : `${state.currentBranch || '最新'}提交`;
+        if (state.diskPendingReloadVersion) {
+            this.handleReloadPage();
+            return;
+        }
+        const targetLabel = state.remoteVersion ? ` v${state.remoteVersion}` : '';
         const confirmed = await ConfirmDialog.confirm({
             title: '确认更新插件',
-            message: `即将从远程仓库拉取最新代码 (${targetLabel}) 并更新当前插件。更新完成后将自动刷新页面，确定继续吗？`,
+            message: `即将拉取 ST-DrawAssistant 最新版本${targetLabel}并覆盖扩展代码。更新完成后将自动刷新页面，确定继续吗？`,
             confirmText: '立即更新',
             cancelText: '取消',
         });
@@ -442,6 +455,15 @@ export class AboutState implements Disposable {
                     this.onReloadPage?.();
                 }
             }, 1500);
+        } else if (result.needsReinstallGuide) {
+            logger.warn('[AboutState] 应用更新未生效或失败:', result.message);
+            openUpdateTroubleshootModal({
+                reason: result.message,
+                errorStatus: result.errorStatus,
+                targetGlobal: result.targetGlobal,
+                targetExtensionName: result.targetExtensionName,
+                onReloadPage: this.onReloadPage,
+            });
         } else {
             reportRuntimeError(
                 '[AboutState] 应用更新失败:',
