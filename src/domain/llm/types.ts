@@ -42,7 +42,7 @@ export type AiPromptMarkerType = string;
 /** 模块化提示词单条消息条目 */
 export interface AiPromptEntry {
     readonly id: string;
-    /** 条目名称，支持 `[分组] 名称 [单选]` / `[多选]` 约定 */
+    /** 提示词条目名称 */
     readonly name: string;
     readonly role: AiMessageRole;
     readonly enabled: boolean;

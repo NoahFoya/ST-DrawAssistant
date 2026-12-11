@@ -8,7 +8,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
     id: 'preset_archive_from_image',
     name: '图像识别建档与完善',
     description:
-        '根据参考图识别提取角色特征、分层身体部位与服装标签；若同时传入已有档案草稿，则结合图像对照补全并修正偏差。',
+        '根据参考图识别并生成角色与服装分层档案；若附带已有档案草稿，则保留既有名称与未冲突设定并按图补全完善。',
     params: {
         temperature: 0.2,
         maxTokens: 2048,
@@ -22,7 +22,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
             enabled: true,
             content: [
                 '你是面向 AI 绘画提示词整理的角色与服装视觉档案解析助手。',
-                '请仔细观察用户提供的参考图，客观提取或对照校对角色外貌体型、五官发色、体表特征与服装分层标签；若提供了已有档案草稿，请在保留未冲突及图中遮挡设定的前提下重点补全缺漏并纠正明显偏差。',
+                '请仔细观察参考图中的人物外貌、身体特征与服饰结构，按照基础层 (`common`) 与状态层分工整理精准的英文 Danbooru 标签，并用简洁自然的中文总结档案描述；若提供了已有档案草稿，必须原样保留其既有档案名称 (`name`) 与未冲突设定，在此基础上对照图像补全缺漏或修正可见偏差。',
             ].join('\n'),
         },
         {
@@ -32,7 +32,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
             enabled: true,
             content: [
                 '仅输出一个合法的 JSON 对象，不要包含 Markdown 代码块之外的多余寒暄。',
-                '所有标签使用简洁、标准的英文 Danbooru 标签，以英文半角逗号加空格 `, ` 分隔，禁止编造图中不可见的细节。',
+                '所有 `parts` 与 `trigger` 均使用简洁、标准的英文 Danbooru 标签，以 `, ` 分隔；`description` 必须使用自然流畅的中文概况，不要将英文标签混入 `description`；严禁编造图中不可见的细节。',
             ].join('\n'),
         },
         {
@@ -60,7 +60,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
         },
         {
             id: 'afi_existing',
-            name: '动态占位 · 当前已有档案草稿（补全时自动注入）',
+            name: '动态占位 · 当前已有档案草稿（存在时自动注入）',
             role: 'user',
             enabled: true,
             marker: 'existing_archive',
@@ -80,7 +80,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
             role: 'user',
             enabled: true,
             marker: 'reference_image',
-            content: '请根据这张参考图（如附带已有档案草稿请结合对照）输出结构化建档 JSON。',
+            content: '请根据这张参考图（若已附带已有档案草稿，请保持原有名称不变并在其基础上对照完善）输出结构化档案 JSON。',
         },
     ],
 };

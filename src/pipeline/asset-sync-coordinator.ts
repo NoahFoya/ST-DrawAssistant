@@ -3,9 +3,9 @@
  *
  * @remarks
  * 统一承载生图后端的模型资产同步、持久化缓存管理、增减差异分析与预设有效性校验：
- * 1. 启动初始化同步：插件启动 (initOnce) 时仅对当前激活服务 (activeProvider) 发起一次轻量连通性检查并拉取资产；
- * 2. 差异计算与浮动通知：拉取完成后对比本地前次缓存与当前预设模型，在有变动或失效时展示 3 秒浮动提示；
- * 3. 按需拉取缓存：仅在启动、手动刷新、服务地址变更或切换服务商时请求服务端，切换设置选项卡直接读取本地缓存。
+ * 1. 健康检测优先同步：插件启动 (`initOnce`) 不主动请求外部生图后端；自动拉取均由连通性健康检测确认在线后通过 `syncAfterConnectionReady()` / `ensureConnectionAndSync()` 协调触发；
+ * 2. 会话配置指纹去重：按 `providerType::serviceId::serverUrl::transport` 与本地缓存时间戳去重，避免重复拉取或跳过无必要二次检测；
+ * 3. 差异计算与浮动通知：拉取完成后对比本地前次缓存与当前预设模型，在有变动、失效或手动触发时展示 3 秒浮动提示，切换设置选项卡直接读取本地缓存。
  */
 
 import type {
@@ -49,7 +49,7 @@ export interface AssetDiffResult {
 export interface AssetSyncOptions {
     /** 是否为用户在 UI 中显式点击触发（手动触发时始终展示浮动提示，即使无变动） */
     readonly isManual?: boolean;
-    /** 在无资产变动且预设完整时是否保持静默（启动初始化时设为 true） */
+    /** 在无资产变动且预设完整时是否保持静默（后台/健康检查触发的被动同步设为 true） */
     readonly silentIfNoChange?: boolean;
     /** 是否跳过健康连通性检查（调用方已预检时可用） */
     readonly skipHealthCheck?: boolean;

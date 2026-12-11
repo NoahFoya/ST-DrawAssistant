@@ -6,7 +6,6 @@ import type { VNode } from 'preact';
 import type { Signal } from '@preact/signals';
 import type { OutfitPresetData, OutfitPartKey } from '@types';
 import { PresetToolbar, type PresetActionType } from '../../composite';
-import { ButtonControl } from '../../framework';
 import { openAiVisionArchiveModal } from '../../modal/ai-vision-archive-modal';
 import { openArchiveConfirmModal } from '../../modal/archive-confirm-modal';
 import type { PresetController } from '../../state';
@@ -44,32 +43,18 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
     const isDirty = outfitController.isDirty.value;
     const dirtySet = outfitController.dirtyFields.value;
 
-    const handleOpenVisionExtract = () => {
+    const handleOpenVisionGenerate = () => {
         openAiVisionArchiveModal({
-            mode: 'extract',
             defaultScope: 'outfit',
-            allowScopeSwitch: true,
-            sourceAvatarId: draft.avatarId || undefined,
-            onConfirmExtract: (payload) => openArchiveConfirmModal(payload),
-        });
-    };
-
-    const handleOpenVisionRefine = () => {
-        openAiVisionArchiveModal({
-            mode: 'refine',
-            defaultScope: 'outfit',
-            allowScopeSwitch: false,
             sourceAvatarId: draft.avatarId || undefined,
             existingArchive: { outfit: draft },
-            onRefinedDraft: ({ outfit }) => {
-                if (!outfit) return;
-                if (!draft.name.trim() && outfit.name) {
-                    outfitController.updateDraft('name', outfit.name);
+            defaultAlsoExportGlobal: true,
+            onUploadAvatar,
+            onOpenArchiveConfirm: (payload) => openArchiveConfirmModal(payload),
+            onArchiveConfirmed: (savedCount, meta) => {
+                if (savedCount > 0 && meta?.savedToGlobal !== false) {
+                    outfitController.reloadFromStore();
                 }
-                outfitController.updateDraft('aliases', outfit.aliases);
-                outfitController.updateDraft('description', outfit.description);
-                outfitController.updateDraft('trigger', outfit.trigger);
-                outfitController.updateDraft('parts', { ...outfit.parts });
             },
         });
     };
@@ -83,23 +68,6 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                     dirty={isDirty}
                     onAction={(action, id) => onAction(action, id)}
                     onImportFiles={onImportFiles}
-                />
-            </div>
-
-            <div className="da-ai-material-vision-bar">
-                <ButtonControl
-                    size="sm"
-                    variant="secondary"
-                    icon="sparkles"
-                    label="AI 识图建档"
-                    onClick={handleOpenVisionExtract}
-                />
-                <ButtonControl
-                    size="sm"
-                    variant="secondary"
-                    icon="image"
-                    label="AI 对照修正"
-                    onClick={handleOpenVisionRefine}
                 />
             </div>
 
@@ -119,6 +87,7 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
                     onUploadAvatar,
                     onRemoveAvatar,
                     onEnsureAvatarLoaded,
+                    onVisionGenerate: handleOpenVisionGenerate,
                 }}
                 onChangeField={(field, val) => outfitController.updateDraft(field, val)}
                 onChangePart={(partKey, val) => {

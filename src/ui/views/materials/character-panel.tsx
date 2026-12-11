@@ -10,7 +10,6 @@ import type {
     CharacterPartKey,
 } from '@types';
 import { PresetToolbar, type PresetActionType } from '../../composite';
-import { ButtonControl } from '../../framework';
 import { openAiVisionArchiveModal } from '../../modal/ai-vision-archive-modal';
 import { openArchiveConfirmModal } from '../../modal/archive-confirm-modal';
 import type { PresetController } from '../../state';
@@ -81,32 +80,18 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
         charController.updateDraft('boundOutfitIds', validBoundIds);
     };
 
-    const handleOpenVisionExtract = () => {
+    const handleOpenVisionGenerate = () => {
         openAiVisionArchiveModal({
-            mode: 'extract',
             defaultScope: 'character',
-            allowScopeSwitch: true,
-            sourceAvatarId: draft.avatarId || undefined,
-            onConfirmExtract: (payload) => openArchiveConfirmModal(payload),
-        });
-    };
-
-    const handleOpenVisionRefine = () => {
-        openAiVisionArchiveModal({
-            mode: 'refine',
-            defaultScope: 'character',
-            allowScopeSwitch: false,
             sourceAvatarId: draft.avatarId || undefined,
             existingArchive: { character: draft },
-            onRefinedDraft: ({ character }) => {
-                if (!character) return;
-                if (!draft.name.trim() && character.name) {
-                    charController.updateDraft('name', character.name);
+            defaultAlsoExportGlobal: true,
+            onUploadAvatar,
+            onOpenArchiveConfirm: (payload) => openArchiveConfirmModal(payload),
+            onArchiveConfirmed: (savedCount, meta) => {
+                if (savedCount > 0 && meta?.savedToGlobal !== false) {
+                    charController.reloadFromStore();
                 }
-                charController.updateDraft('aliases', character.aliases);
-                charController.updateDraft('description', character.description);
-                charController.updateDraft('trigger', character.trigger);
-                charController.updateDraft('parts', { ...character.parts });
             },
         });
     };
@@ -120,23 +105,6 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                     dirty={isDirty}
                     onAction={(action, id) => onAction(action, id)}
                     onImportFiles={onImportFiles}
-                />
-            </div>
-
-            <div className="da-ai-material-vision-bar">
-                <ButtonControl
-                    size="sm"
-                    variant="secondary"
-                    icon="sparkles"
-                    label="AI 识图建档"
-                    onClick={handleOpenVisionExtract}
-                />
-                <ButtonControl
-                    size="sm"
-                    variant="secondary"
-                    icon="image"
-                    label="AI 对照修正"
-                    onClick={handleOpenVisionRefine}
                 />
             </div>
 
@@ -155,6 +123,7 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
                     onUploadAvatar,
                     onRemoveAvatar,
                     onEnsureAvatarLoaded,
+                    onVisionGenerate: handleOpenVisionGenerate,
                 }}
                 onChangeField={(field, val) => charController.updateDraft(field, val)}
                 onChangePart={(partKey, val) => {

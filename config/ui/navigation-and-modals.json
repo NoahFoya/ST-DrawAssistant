@@ -592,36 +592,30 @@
       "confirmBtn": "确认重绘"
     },
     "visionArchive": {
-      "extractTitle": "AI 参考图识图建档",
-      "extractSubtitle": "分析参考图片提取角色与服装标签，并在下一步确认保存",
-      "refineTitle": "AI 对照参考图修正档案",
-      "refineSubtitle": "结合参考图补全当前编辑草稿，确认结果后再手动保存",
+      "title": "AI 识图生成",
+      "subtitle": "分析参考图片并生成或补全档案设定，可在下一步弹窗编辑确认后存档",
       "scopeLabel": "识别范围",
       "scopes": {
-        "character": "仅角色档案",
-        "both": "角色 + 配套服装",
-        "outfit": "仅服装档案"
+        "character": "仅角色",
+        "outfit": "仅服装",
+        "both": "全部"
       },
-      "strategyLabel": "草稿合并策略",
-      "strategies": {
-        "fill_empty": "仅补全空字段与空部位",
-        "overwrite": "覆盖更新已识别部位（未提及保留）"
-      },
-      "imageLabel": "参考图片来源",
-      "useCurrentAvatarBtn": "使用当前参考图",
-      "uploadTempBtn": "选择/上传临时图片",
+      "imageLabel": "参考图片",
+      "uploadBtn": "上传参考图",
+      "replaceBtn": "更换参考图",
+      "missingImageTitle": "尚未上传参考图",
+      "missingImageDesc": "请先上传一张参考图片后再开始生成；上传后将同步写入当前档案参考图。",
       "noteLabel": "补充识别提示（可选）",
       "notePlaceholder": "例如：重点关注发型颜色、耳饰细节或外衣层搭结构...",
       "notConfiguredTitle": "尚未配置多模态推理模型",
       "notConfiguredDesc": "需在「AI 助手 → 模型设置」开启多模态模型并填写地址与模型标识。",
       "goConfigBtn": "前往模型设置",
-      "disabledTitle": "识图建档功能已关闭",
+      "disabledTitle": "识图生成功能已关闭",
       "disabledDesc": "当前功能已在「AI 助手 → 启用设置」关闭，开启后即可使用。",
       "unboundTitle": "尚未绑定识图提示词预设",
       "unboundDesc": "需在「AI 助手 → 启用设置」为「{taskLabel}」绑定提示词预设。",
       "goBindingsBtn": "前往启用设置",
-      "startExtractBtn": "开始识图建档",
-      "startRefineBtn": "开始对照修正",
+      "startBtn": "AI 识图生成",
       "runningBtn": "正在识别分析...",
       "cancelTaskBtn": "取消识别",
       "closeBtn": "关闭"

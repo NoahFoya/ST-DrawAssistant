@@ -49,7 +49,6 @@ import { logger } from './util/logger';
 
 let isInitialized = false;
 let initPromise: Promise<void> | null = null;
-let lifecycleAbortController: AbortController | null = null;
 let settingsModalInstance: SettingsModal | null = null;
 let fabInstance: FloatingActionButton | null = null;
 let drawerEntryInstance: DrawerEntry | null = null;
@@ -217,8 +216,6 @@ export async function initOnce(): Promise<void> {
 
     floorCoordinator.resetLifecycle();
     const expectedLifecycleGen = floorCoordinator.getLifecycleGeneration();
-    lifecycleAbortController?.abort();
-    lifecycleAbortController = new AbortController();
 
     initPromise = (async () => {
         try {
@@ -252,6 +249,7 @@ export async function initOnce(): Promise<void> {
                 openArchiveConfirmModal({
                     items: (payload.items || []) as ExtractedArchiveItem[],
                     deferredAvatarBlob: payload.deferredAvatarBlob,
+                    defaultAlsoExportGlobal: payload.defaultAlsoExportGlobal,
                     onConfirmed: payload.onConfirmed,
                 });
             });
@@ -469,8 +467,6 @@ export function disposeExtension(): void {
     floorCoordinator.resetLifecycle();
     floorTrackerController.dispose();
     aiAssistantApi.abortAll();
-    lifecycleAbortController?.abort();
-    lifecycleAbortController = null;
     initPromise = null;
 
     promptInjector.clearAllFromHost();

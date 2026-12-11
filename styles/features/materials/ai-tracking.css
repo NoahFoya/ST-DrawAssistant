@@ -4,7 +4,7 @@
  * @remarks
  * 涵盖：
  * 1. 「素材管理 → 启用设置」底部的 AI 自动追踪卡片与变更历史列表；
- * 2. 角色/服装编辑器内的「AI 识图建档 / 对照修正」动作条；
+ * 2. 参考图下方的「AI 识图生成」操作按钮样式；
  * 3. `AiVisionArchiveModal` 与 `AiChangeReviewModal` 弹窗内部排布。
  */
 
@@ -183,14 +183,6 @@
 
 /* ─── 素材识图与审阅弹窗样式 ─────────────────────────────── */
 
-.da-ai-material-vision-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 4px;
-}
-
 .da-ai-vision-modal-body {
     display: flex;
     flex-direction: column;
@@ -272,6 +264,22 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+}
+
+.da-ai-vision-missing-desc {
+    margin: 0;
+    font-size: var(--da-font-size-xs, 12px);
+    line-height: 1.45;
+    color: var(--da-text-secondary);
+}
+
+.da-ai-vision-scope-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    min-width: 0;
 }
 
 .da-ai-vision-error {

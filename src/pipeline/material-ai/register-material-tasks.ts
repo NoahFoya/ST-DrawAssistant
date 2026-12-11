@@ -22,8 +22,8 @@ export const MATERIAL_AI_TASK_DEFINITIONS: readonly AiTaskDefinition[] = [
         taskId: 'archive_from_image',
         capability: 'vision',
         label: '图像识别建档与完善',
-        shortLabel: '识图建档',
-        description: '解析参考图片提取角色与服装档案，并在编辑器中支持结合草稿对照补全与修正。',
+        shortLabel: 'AI 识图生成',
+        description: '分析参考图片生成角色与服装分层档案；存在既有草稿时保持名称不变并补全完善。',
         defaultPreset: BUILTIN_ARCHIVE_FROM_IMAGE_PRESET,
         supportedMarkers: [
             { type: 'schema_spec', label: '数据结构规范 (@schema_spec)' },
@@ -34,13 +34,17 @@ export const MATERIAL_AI_TASK_DEFINITIONS: readonly AiTaskDefinition[] = [
         getSchemaSpec: () => buildArchiveSchemaSpec(),
         buildSampleContext: () => ({
             schemaSpec: buildArchiveSchemaSpec(),
-            taskInstruction: '本次识别范围：角色 + 配套服装；补充说明：保留发尾挑染特征。',
+            taskInstruction: '本次识别范围：角色 + 配套服装（全部）；补充说明：保留发尾挑染特征。',
             markers: {
                 existing_archive: JSON.stringify(
                     {
                         character: {
                             name: '示例角色',
-                            hairAndEye: 'silver hair, blue eyes',
+                            description: '银发蓝眼的学院风少女',
+                            parts: {
+                                hair: 'silver hair, long hair',
+                                face: 'blue eyes',
+                            },
                         },
                     },
                     null,

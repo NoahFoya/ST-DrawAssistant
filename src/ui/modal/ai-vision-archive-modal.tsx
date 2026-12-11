@@ -1,15 +1,15 @@
 /**
- * 素材域视觉识图建档与对照修正弹窗 (`AiVisionArchiveModal`)。
+ * 素材域参考图 AI 识图生成弹窗 (`AiVisionArchiveModal`)。
  *
  * @remarks
- * 作为 AI 助手的外层功能调用方，仅通过 `aiAssistantApi` 查询通道状态、订阅配置变化、执行识图任务与跳转设置。
+ * 作为 AI 助手的外层功能调用方，仅通过 `aiAssistantApi` 查询通道状态、订阅配置变化、执行识图任务与跳转设置；
+ * 识别完成后统一交由 `ArchiveConfirmModal` 暂存审阅、编辑修改并确认存档。
  */
 
 import type { VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { CharacterPresetData, OutfitPresetData } from '@types';
 import { formatUiText, uiCatalog } from '../../config/ui-catalog';
-import type { ArchiveMergeStrategy, ExtractedArchiveItem } from '../../pipeline/archive-extractor';
+import type { ExtractedArchiveItem } from '../../pipeline/archive-extractor';
 import {
     TaskChannelNotReadyError,
     TaskDisabledError,
@@ -18,10 +18,8 @@ import {
     type AiTaskReadiness,
 } from '../../pipeline/llm';
 import {
-    applyRefinedArchiveToDraft,
     ensureMaterialAiTasksRegistered,
     runArchiveVisionTask,
-    type ArchiveVisionMode,
     type ArchiveVisionScope,
     type ExistingArchiveDraftInput,
 } from '../../pipeline/material-ai';
@@ -37,10 +35,8 @@ import { Toast } from '../feedback/toast';
 import {
     BadgeView,
     ButtonControl,
-    FormFieldView,
     ModalShell,
     SegmentedControlView,
-    SelectControl,
     TextareaControl,
     createSingletonModal,
     type ModalShellController,
@@ -49,33 +45,33 @@ import {
 const VISION_UI = uiCatalog.modals.visionArchive;
 
 export interface AiVisionArchiveModalOptions {
-    readonly mode: ArchiveVisionMode;
     readonly defaultScope: ArchiveVisionScope;
-    readonly allowScopeSwitch?: boolean;
-    /** 关联当前素材编辑器中已保存的 avatarId（存在时可一键沿用） */
+    /** 关联当前素材编辑器中已保存的 avatarId（存在时直接加载作为待识别参考图） */
     readonly sourceAvatarId?: string;
-    /** 预先提供的待识别图像 Blob（如来自画廊图像检视弹窗） */
+    /** 在档案编辑页触发时注入上传处理器，弹窗内上传/更换图片将同步写回当前档案参考图 */
+    readonly onUploadAvatar?: (file: File) => Promise<string>;
+    /** 预先提供的待识别图像 Blob（如来自本地图库 / 大图元信息弹窗） */
     readonly initialImageBlob?: Blob;
-    /** 初始图像是已存入本地存储的素材还是临时上传/画廊图（决定确认建档后是否需延迟存入 MaterialImageStorage） */
-    readonly initialImageOrigin?: 'material' | 'temp';
-    /** 对照修正模式下当前编辑器草稿 */
+    /** 当前编辑中的已有档案草稿（存在时注入 @existing_archive 并严格锁定已有名称） */
     readonly existingArchive?: ExistingArchiveDraftInput;
-    /** 若从模型/图片详情等外层弹窗拉起，跳转配置前关闭外层弹窗（返回 false 时中止跳转） */
+    /** 从全局「角色管理 / 服装管理」进入时，有聊天会话情况下默认同步勾选导出至全局库 */
+    readonly defaultAlsoExportGlobal?: boolean;
+    /** 若从外层弹窗拉起，跳转 AI 设置前回调关闭外层弹窗（返回 false 时中止跳转） */
     readonly onNavigateToSettings?: () => boolean | Promise<boolean> | void;
-    /** 修正模式合并完成后回调，将补全/更新后的草稿回填编辑器 */
-    readonly onRefinedDraft?: (payload: {
-        readonly character?: CharacterPresetData;
-        readonly outfit?: OutfitPresetData;
-        readonly items: ExtractedArchiveItem[];
-        readonly note?: string;
-    }) => void;
-    /** 建档确认写入后的通知回调 */
-    readonly onArchiveConfirmed?: (savedCount: number) => void;
-    /** 识别提取完成并弹出确认框的注入处理器（省略时通过 ui:open-archive-confirm 事件拉起） */
-    readonly onConfirmExtract?: (payload: {
+    /** 确认存档完成后的通知回调 */
+    readonly onArchiveConfirmed?: (
+        savedCount: number,
+        meta?: { readonly savedToGlobal: boolean; readonly savedToSession: boolean }
+    ) => void;
+    /** 识别完成后弹出确认框的注入处理器（省略时通过 ui:open-archive-confirm 事件拉起） */
+    readonly onOpenArchiveConfirm?: (payload: {
         readonly items: ExtractedArchiveItem[];
         readonly deferredAvatarBlob?: Blob;
-        readonly onConfirmed?: (savedCount: number) => void;
+        readonly defaultAlsoExportGlobal?: boolean;
+        readonly onConfirmed?: (
+            savedCount: number,
+            meta?: { readonly savedToGlobal: boolean; readonly savedToSession: boolean }
+        ) => void;
     }) => void;
     readonly store?: SettingsStore;
     readonly onClose?: () => void;
@@ -98,29 +94,25 @@ function AiVisionArchiveView(props: {
     const abortCtrlRef = useRef<AbortController | null>(null);
 
     const [scope, setScope] = useState<ArchiveVisionScope>(options.defaultScope);
-    const [strategy, setStrategy] = useState<Exclude<ArchiveMergeStrategy, 'import_new'>>('fill_empty');
     const [note, setNote] = useState('');
-    const [imageBlob, setImageBlob] = useState<Blob | null>(options.initialImageBlob ?? null);
-    const [imageOrigin, setImageOrigin] = useState<'material' | 'temp'>(
-        options.initialImageBlob
-            ? (options.initialImageOrigin ?? 'temp')
-            : options.sourceAvatarId
-              ? 'material'
-              : 'temp'
+    const [activeAvatarId, setActiveAvatarId] = useState<string>(
+        () => (options.sourceAvatarId || '').trim()
     );
+    const [imageBlob, setImageBlob] = useState<Blob | null>(options.initialImageBlob ?? null);
     const [previewUrl, setPreviewUrl] = useState('');
+    const [uploadingAvatar, setUploadingAvatar] = useState(false);
     const [running, setRunning] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
     const [readiness, setReadiness] = useState<AiTaskReadiness>(() => getVisionTaskReadiness());
 
-    // 若未传入 Blob 但存在 sourceAvatarId，自动读取当前素材预览图
+    // 若未直接传入 Blob 但存在 sourceAvatarId，自动读取当前参考图
     useEffect(() => {
         let cancelled = false;
-        if (!options.initialImageBlob && options.sourceAvatarId) {
-            void materialImageStorage.getAvatarBlob(options.sourceAvatarId).then((blob) => {
+        const cleanAvatarId = (options.sourceAvatarId || '').trim();
+        if (!options.initialImageBlob && cleanAvatarId) {
+            void materialImageStorage.getAvatarBlob(cleanAvatarId).then((blob) => {
                 if (!cancelled && blob) {
                     setImageBlob(blob);
-                    setImageOrigin('material');
                 }
             });
         }
@@ -180,27 +172,32 @@ function AiVisionArchiveView(props: {
         navigateToAiSettings('bindings');
     };
 
-    const handleSelectTempFile = async (file: File) => {
+    const handleSelectImageFile = async (file: File) => {
         const verified = await verifyUploadedImageFile(file);
         if (!verified) {
             Toast.error('请选择合法的图片文件');
             return;
         }
-        setImageBlob(file);
-        setImageOrigin('temp');
         setErrorMsg('');
-    };
 
-    const handleUseCurrentAvatar = async () => {
-        if (!options.sourceAvatarId) return;
-        const blob = await materialImageStorage.getAvatarBlob(options.sourceAvatarId);
-        if (!blob) {
-            Toast.warning('未在本地缓存中找到当前参考图，请上传临时图片');
+        if (options.onUploadAvatar) {
+            setUploadingAvatar(true);
+            try {
+                const nextAvatarId = await options.onUploadAvatar(file);
+                setActiveAvatarId((nextAvatarId || '').trim());
+                setImageBlob(file);
+            } catch (err: unknown) {
+                const msg = err instanceof Error ? err.message : String(err || '处理参考图片失败');
+                setErrorMsg(msg);
+                Toast.error(`上传参考图失败: ${msg}`);
+            } finally {
+                setUploadingAvatar(false);
+            }
             return;
         }
-        setImageBlob(blob);
-        setImageOrigin('material');
-        setErrorMsg('');
+
+        setActiveAvatarId('');
+        setImageBlob(file);
     };
 
     const handleCancelRunning = () => {
@@ -208,14 +205,14 @@ function AiVisionArchiveView(props: {
     };
 
     const handleStartRun = async () => {
-        if (running) return;
+        if (running || uploadingAvatar) return;
         const latestReadiness = getVisionTaskReadiness();
         if (!latestReadiness.ready) {
             setReadiness(latestReadiness);
             return;
         }
         if (!imageBlob) {
-            Toast.warning('请先提供或上传一张待分析的参考图片');
+            Toast.warning('请先上传一张参考图片');
             return;
         }
 
@@ -225,71 +222,37 @@ function AiVisionArchiveView(props: {
         abortCtrlRef.current = controller;
 
         try {
-            const avatarIdForExisting =
-                imageOrigin === 'material' ? options.sourceAvatarId : undefined;
+            const cleanAvatarId = activeAvatarId.trim() || undefined;
             const res = await runArchiveVisionTask({
-                mode: options.mode,
                 scope,
                 imageBlob,
-                avatarIdForItems: avatarIdForExisting,
+                avatarIdForItems: cleanAvatarId,
                 existingArchive: options.existingArchive,
                 userNote: note,
                 signal: controller.signal,
             });
 
-            if (options.mode === 'extract') {
-                const deferredBlob = imageOrigin === 'temp' ? imageBlob : undefined;
-                modalCtrlRef.current?.forceClose();
-                if (options.onConfirmExtract) {
-                    options.onConfirmExtract({
-                        items: res.items,
-                        deferredAvatarBlob: deferredBlob,
-                        onConfirmed: options.onArchiveConfirmed,
-                    });
-                } else {
-                    eventBus.emit('ui:open-archive-confirm', {
-                        items: res.items,
-                        deferredAvatarBlob: deferredBlob,
-                        onConfirmed: options.onArchiveConfirmed,
-                    });
-                }
-                return;
-            }
-
-            // refine 模式：合并后只更新编辑器草稿，不直接写盘
-            let nextChar: CharacterPresetData | undefined;
-            let nextOutfit: OutfitPresetData | undefined;
-            const charItem = res.items.find((it) => it.kind === 'character');
-            const outfitItem = res.items.find((it) => it.kind === 'outfit');
-
-            if (charItem && options.existingArchive?.character) {
-                nextChar = applyRefinedArchiveToDraft(
-                    'character',
-                    options.existingArchive.character as CharacterPresetData,
-                    charItem,
-                    strategy
-                );
-            }
-            if (outfitItem && options.existingArchive?.outfit) {
-                nextOutfit = applyRefinedArchiveToDraft(
-                    'outfit',
-                    options.existingArchive.outfit as OutfitPresetData,
-                    outfitItem,
-                    strategy
-                );
-            }
-
-            options.onRefinedDraft?.({
-                character: nextChar,
-                outfit: nextOutfit,
-                items: res.items,
-                note: res.note,
-            });
-            Toast.success(res.note ? `AI 对照修正完成：${res.note}` : 'AI 对照修正结果已回填至编辑草稿');
+            const deferredBlob = cleanAvatarId ? undefined : imageBlob;
             modalCtrlRef.current?.forceClose();
+
+            if (options.onOpenArchiveConfirm) {
+                options.onOpenArchiveConfirm({
+                    items: res.items,
+                    deferredAvatarBlob: deferredBlob,
+                    defaultAlsoExportGlobal: options.defaultAlsoExportGlobal,
+                    onConfirmed: options.onArchiveConfirmed,
+                });
+            } else {
+                eventBus.emit('ui:open-archive-confirm', {
+                    items: res.items,
+                    deferredAvatarBlob: deferredBlob,
+                    defaultAlsoExportGlobal: options.defaultAlsoExportGlobal,
+                    onConfirmed: options.onArchiveConfirmed,
+                });
+            }
         } catch (err: unknown) {
             if (err instanceof DOMException && err.name === 'AbortError') {
-                Toast.info('已取消参考图 AI 识别');
+                Toast.info('已取消参考图 AI 识图');
                 return;
             }
             if (
@@ -312,23 +275,18 @@ function AiVisionArchiveView(props: {
 
     const scopeOptions = [
         { value: 'character', label: VISION_UI.scopes.character },
-        { value: 'both', label: VISION_UI.scopes.both },
         { value: 'outfit', label: VISION_UI.scopes.outfit },
-    ];
-
-    const strategyOptions = [
-        { value: 'fill_empty', label: VISION_UI.strategies.fill_empty },
-        { value: 'overwrite', label: VISION_UI.strategies.overwrite },
+        { value: 'both', label: VISION_UI.scopes.both },
     ];
 
     return (
         <ModalShell
             id="ai-vision-archive-modal"
-            title={options.mode === 'extract' ? VISION_UI.extractTitle : VISION_UI.refineTitle}
-            subtitle={
-                options.mode === 'extract' ? VISION_UI.extractSubtitle : VISION_UI.refineSubtitle
-            }
+            title={VISION_UI.title}
+            subtitle={VISION_UI.subtitle}
             size="md"
+            backdropClassName="da-ai-vision-archive-backdrop"
+            panelClassName="da-ai-vision-archive-panel"
             controllerRef={modalCtrlRef}
             onBeforeClose={() => {
                 abortCtrlRef.current?.abort(new DOMException('用户关闭弹窗取消', 'AbortError'));
@@ -362,12 +320,8 @@ function AiVisionArchiveView(props: {
                         icon="sparkles"
                         loading={running}
                         loadingText={VISION_UI.runningBtn}
-                        disabled={!readiness.ready || !imageBlob}
-                        label={
-                            options.mode === 'extract'
-                                ? VISION_UI.startExtractBtn
-                                : VISION_UI.startRefineBtn
-                        }
+                        disabled={!readiness.ready || !imageBlob || uploadingAvatar}
+                        label={VISION_UI.startBtn}
                         onClick={() => void handleStartRun()}
                     />
                 </>
@@ -426,7 +380,7 @@ function AiVisionArchiveView(props: {
                         {previewUrl ? (
                             <img src={previewUrl} alt="待识别参考图" className="da-ai-vision-preview-img" />
                         ) : (
-                            <span className="da-ai-vision-empty-hint">尚未选择图片</span>
+                            <span className="da-ai-vision-empty-hint">{VISION_UI.missingImageTitle}</span>
                         )}
                     </div>
 
@@ -434,31 +388,20 @@ function AiVisionArchiveView(props: {
                         <div className="da-ai-vision-image-meta">
                             <span className="da-ai-inline-label">{VISION_UI.imageLabel}</span>
                             <BadgeView
-                                text={
-                                    imageBlob
-                                        ? imageOrigin === 'material'
-                                            ? '已绑定参考图'
-                                            : '临时/待确认图片'
-                                        : '未选图'
-                                }
-                                variant={imageBlob ? 'primary' : 'neutral'}
+                                text={imageBlob ? '已就绪' : VISION_UI.missingImageTitle}
+                                variant={imageBlob ? 'primary' : 'warning'}
                             />
                         </div>
+                        {!imageBlob && (
+                            <p className="da-ai-vision-missing-desc">{VISION_UI.missingImageDesc}</p>
+                        )}
                         <div className="da-ai-vision-image-btns">
-                            {options.sourceAvatarId && (
-                                <ButtonControl
-                                    size="sm"
-                                    variant={imageOrigin === 'material' ? 'primary' : 'secondary'}
-                                    label={VISION_UI.useCurrentAvatarBtn}
-                                    disabled={running}
-                                    onClick={() => void handleUseCurrentAvatar()}
-                                />
-                            )}
                             <ButtonControl
                                 size="sm"
-                                variant="secondary"
+                                variant={imageBlob ? 'secondary' : 'primary'}
                                 icon="upload"
-                                label={VISION_UI.uploadTempBtn}
+                                loading={uploadingAvatar}
+                                label={imageBlob ? VISION_UI.replaceBtn : VISION_UI.uploadBtn}
                                 disabled={running}
                                 onClick={() => fileInputRef.current?.click()}
                             />
@@ -472,7 +415,7 @@ function AiVisionArchiveView(props: {
                                 const inputEl = e.currentTarget as HTMLInputElement;
                                 const file = inputEl.files?.[0];
                                 if (file) {
-                                    void handleSelectTempFile(file);
+                                    void handleSelectImageFile(file);
                                     inputEl.value = '';
                                 }
                             }}
@@ -480,27 +423,14 @@ function AiVisionArchiveView(props: {
                     </div>
                 </div>
 
-                {options.allowScopeSwitch !== false && (
-                    <FormFieldView label={VISION_UI.scopeLabel} width="w-240">
-                        <SegmentedControlView
-                            value={scope}
-                            options={scopeOptions}
-                            onChange={(v) => setScope(v as ArchiveVisionScope)}
-                        />
-                    </FormFieldView>
-                )}
-
-                {options.mode === 'refine' && (
-                    <FormFieldView label={VISION_UI.strategyLabel} width="w-240">
-                        <SelectControl
-                            value={strategy}
-                            options={strategyOptions}
-                            onChange={(v) =>
-                                setStrategy(v as Exclude<ArchiveMergeStrategy, 'import_new'>)
-                            }
-                        />
-                    </FormFieldView>
-                )}
+                <div className="da-ai-vision-scope-row">
+                    <label className="da-ai-inline-label">{VISION_UI.scopeLabel}</label>
+                    <SegmentedControlView
+                        value={scope}
+                        options={scopeOptions}
+                        onChange={(v) => setScope(v as ArchiveVisionScope)}
+                    />
+                </div>
 
                 <div className="da-ai-entry-field">
                     <label className="da-ai-inline-label">{VISION_UI.noteLabel}</label>
@@ -523,7 +453,7 @@ function AiVisionArchiveView(props: {
     );
 }
 
-/** 打开 AI 参考图识图建档 / 对照修正操作弹窗 */
+/** 打开参考图 AI 识图生成弹窗 */
 export const openAiVisionArchiveModal = createSingletonModal<AiVisionArchiveModalOptions>({
     render: (options, controls) => (
         <AiVisionArchiveView options={options} onClose={() => controls.close(true)} />

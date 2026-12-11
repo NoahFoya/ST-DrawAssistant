@@ -137,10 +137,20 @@
     grid-column: 1;
     grid-row: 1 / span 2;
     display: flex;
-    align-items: flex-start;
-    justify-content: center;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 6px;
     width: 120px;
     padding: 0;
+}
+
+.da-material-avatar-vision-btn {
+    width: 100%;
+    justify-content: center;
+    white-space: nowrap;
+    padding-left: 6px;
+    padding-right: 6px;
 }
 
 .da-material-avatar-box {
@@ -795,8 +805,14 @@
     .da-material-avatar-center-wrap {
         grid-column: 1;
         grid-row: auto;
+        align-items: center;
         width: 100%;
         padding: 2px 0;
+    }
+
+    .da-material-avatar-vision-btn {
+        width: 120px;
+        max-width: 100%;
     }
 
     .da-material-avatar-box {

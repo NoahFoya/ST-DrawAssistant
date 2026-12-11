@@ -487,10 +487,6 @@ export class ProviderConnectionSync {
 
     public deactivate(): void {
         this.cancelInFlightAssetSync();
-        if (this.urlSyncTimer) {
-            clearTimeout(this.urlSyncTimer);
-            this.urlSyncTimer = null;
-        }
     }
 
     public dispose(): void {

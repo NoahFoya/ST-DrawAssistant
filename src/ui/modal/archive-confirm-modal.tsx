@@ -53,8 +53,13 @@ export interface ArchiveConfirmModalOptions {
     readonly items: ExtractedArchiveItem[];
     /** 可选配置存储实例（默认使用全局 settingsStore） */
     readonly store?: SettingsStore;
-    /** 确认导入完成后的回调，返回实际写入的档案条数 */
-    readonly onConfirmed?: (savedCount: number) => void;
+    /** 有活跃聊天时是否默认勾选「同时导出/覆盖至全局预设库」 */
+    readonly defaultAlsoExportGlobal?: boolean;
+    /** 确认导入完成后的回调，返回实际写入的档案条数与目标范围 */
+    readonly onConfirmed?: (
+        savedCount: number,
+        meta?: { readonly savedToGlobal: boolean; readonly savedToSession: boolean }
+    ) => void;
     /** 弹窗关闭回调 */
     readonly onClose?: () => void;
     /** 临时上传或画廊图像 Blob：仅在用户点击确认保存后才写入 MaterialImageStorage 并绑定 avatarId */
@@ -159,8 +164,12 @@ interface ArchiveConfirmViewProps {
     readonly initialItems: ExtractedArchiveItem[];
     readonly store: SettingsStore;
     readonly hasSessionTarget: boolean;
+    readonly defaultAlsoExportGlobal?: boolean;
     readonly deferredAvatarBlob?: Blob;
-    readonly onConfirmed?: (savedCount: number) => void;
+    readonly onConfirmed?: (
+        savedCount: number,
+        meta?: { readonly savedToGlobal: boolean; readonly savedToSession: boolean }
+    ) => void;
     readonly onClose: () => void;
 }
 
@@ -169,6 +178,7 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
         initialItems,
         store,
         hasSessionTarget,
+        defaultAlsoExportGlobal,
         deferredAvatarBlob,
         onConfirmed,
         onClose,
@@ -188,7 +198,7 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
     const [activeIndex, setActiveIndex] = useState(0);
     const [nameErrorIndices, setNameErrorIndices] = useState<Set<number>>(() => new Set());
     const [autoActivate, setAutoActivate] = useState(true);
-    const [alsoExportGlobal, setAlsoExportGlobal] = useState(false);
+    const [alsoExportGlobal, setAlsoExportGlobal] = useState(Boolean(defaultAlsoExportGlobal));
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [clearedDeferredIndices, setClearedDeferredIndices] = useState<Set<number>>(
         () => new Set()
@@ -514,8 +524,11 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                         : `已成功保存 ${savedCount} 项全局档案预设`
                 );
             }
-            onConfirmed?.(savedCount);
             modalCtrlRef.current?.forceClose();
+            onConfirmed?.(savedCount, {
+                savedToGlobal: savedCount > 0 && (!hasSessionTarget || alsoExportGlobal),
+                savedToSession: savedCount > 0 && hasSessionTarget,
+            });
         } catch (err: unknown) {
             reportRuntimeError(
                 '[ArchiveConfirmModal] 保存角色/服装档案异常:',
@@ -868,6 +881,7 @@ export const openArchiveConfirmModal = createSingletonModal<ArchiveConfirmModalO
                 initialItems={options.items}
                 store={store}
                 hasSessionTarget={hasSessionTarget}
+                defaultAlsoExportGlobal={options.defaultAlsoExportGlobal}
                 deferredAvatarBlob={options.deferredAvatarBlob}
                 onConfirmed={options.onConfirmed}
                 onClose={() => controls.close(true)}

@@ -81,7 +81,11 @@ export type AppEventMap = {
     'ui:open-archive-confirm': {
         items: unknown[];
         deferredAvatarBlob?: Blob;
-        onConfirmed?: (savedCount: number) => void;
+        defaultAlsoExportGlobal?: boolean;
+        onConfirmed?: (
+            savedCount: number,
+            meta?: { readonly savedToGlobal: boolean; readonly savedToSession: boolean }
+        ) => void;
     };
     /** 界面反馈提示条显示 */
     'toast:show': {

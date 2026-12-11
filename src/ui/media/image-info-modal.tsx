@@ -443,26 +443,23 @@ function ImageInfoModalView(props: {
         }
     }, [activeImageUrl, imageId]);
 
-    const openVisionExtract = useCallback(async () => {
+    const openVisionGenerate = useCallback(async () => {
         try {
             let blob: Blob | null = await mediaAssetResolver.resolveBlob(imageId, activeImageUrl);
             if (!blob && activeImageUrl?.startsWith('data:')) {
                 blob = dataUrlToBlob(activeImageUrl);
             }
             if (!blob || blob.size === 0) {
-                Toast.error('未能获取当前图像的二进制内容，无法发起识图建档');
+                Toast.error('未能获取当前图像的二进制内容，无法发起 AI 识图生成');
                 return;
             }
             openAiVisionArchiveModal({
-                mode: 'extract',
                 defaultScope: 'both',
-                allowScopeSwitch: true,
                 initialImageBlob: blob,
-                initialImageOrigin: 'temp',
                 onNavigateToSettings: () => shellControllerRef.current?.forceClose(),
             });
         } catch (err) {
-            logger.warn('[ImageInfoModal] 准备识图建档图像失败:', err);
+            logger.warn('[ImageInfoModal] 准备 AI 识图生成图像失败:', err);
             Toast.error('读取当前图片失败，请尝试下载后再上传识图');
         }
     }, [activeImageUrl, imageId]);
@@ -685,8 +682,8 @@ function ImageInfoModalView(props: {
                                 variant="secondary"
                                 size="sm"
                                 icon="sparkles"
-                                label="AI 识图建档"
-                                onClick={() => void openVisionExtract()}
+                                label="AI 识图生成"
+                                onClick={() => void openVisionGenerate()}
                             />
                             <ButtonControl
                                 variant="secondary"

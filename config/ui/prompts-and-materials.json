@@ -252,7 +252,9 @@
         "characterAliasesPlaceholder": "以 | 分隔，例如: alice|爱丽丝",
         "outfitAliasesPlaceholder": "以 | 分隔，例如: school_uniform|制服",
         "characterDescPlaceholder": "填写角色性格背景、外貌气质与剧情定位，会随素材通道发给 AI 参考...",
-        "outfitDescPlaceholder": "填写服装风格、面料剪裁与整体款式说明，会随素材通道发给 AI 参考..."
+        "outfitDescPlaceholder": "填写服装风格、面料剪裁与整体款式说明，会随素材通道发给 AI 参考...",
+        "avatarVisionBtn": "AI 识图生成",
+        "avatarVisionTooltip": "结合参考图片与补充提示，生成或补全档案设定并在下一步确认存档"
       },
       "tagsCard": {
         "title": "绘画标签",

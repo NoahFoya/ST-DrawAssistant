@@ -7,7 +7,7 @@ export type UpdateCheckSource = 'host-git';
 
 /** 更新日志单条版本结构 */
 export interface ChangelogItem {
-    /** 语义版本号 (如 2.0.0-dev, 0.5.0) */
+    /** 语义版本号 (如 1.8.0) */
     readonly version: string;
     /** 发布日期 (YYYY-MM-DD) */
     readonly date: string;

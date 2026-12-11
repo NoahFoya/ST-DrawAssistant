@@ -1,19 +1,17 @@
 /**
- * 参考图多模态识图建档与档案对照修正任务执行器 (`archive-vision-task.ts`)。
+ * 参考图多模态 AI 识图生成档案任务执行器 (`archive-vision-task.ts`)。
  *
  * @remarks
  * 位于 `pipeline` 层：
- * 1. 前置校验 `vision` 通道启用与配置完备性；
+ * 1. 确保注册统一任务 `archive_from_image`（「图像识别建档与完善」），并调用 `aiAssistantApi.assertTaskReady` 执行三态校验（任务开关启用 ➔ 提示词预设绑定 ➔ `vision` 模型就绪）；
  * 2. 经 `prepareImageForVisionApi` 标准化为视觉 API 兼容的 JPEG 与尺寸；
- * 3. 调用 `aiAssistantApi.executeTask` 并解析 JSON 响应；
- * 4. 严格依据 `CHARACTER_PART_KEYS` / `OUTFIT_PART_KEYS` 清洗丢弃非法部位键并规整分层标签；
- * 5. 对「对照修正」模式提供保留未提及字段的草稿合并工具，不直接写盘持久化。
+ * 3. 若传入当前编辑中的既有档案草稿（`existingArchive`），注入 `@existing_archive` 并在识别前后严格锁定既有非空 `name` 不被 AI 改写；
+ * 4. 严格依据 `CHARACTER_PART_KEYS` / `OUTFIT_PART_KEYS` 与基础层/状态层规范清洗模型返回的 JSON，产出 `ExtractedArchiveItem[]` 交由 `ArchiveConfirmModal` 暂存审阅与确认存档。
  */
 
 import type {
     CharacterPresetData,
     OutfitPresetData,
-    PresetItem,
 } from '@types';
 import {
     CHARACTER_PART_STATES,
@@ -23,7 +21,6 @@ import {
     isOutfitPartKey,
     normalizeCharacterData,
     normalizeOutfitData,
-    parseLayeredPartTags,
     serializeParts,
     setLayeredPartLayerRaw,
     type AiTaskId,
@@ -31,19 +28,13 @@ import {
     type MaterialPartSingleLayerKey,
 } from '../../domain';
 import { prepareImageForVisionApi } from '../../util/image-compress';
-import {
-    buildMergedArchivePreset,
-    type ArchiveMergeStrategy,
-    type ExtractedArchiveItem,
-} from '../archive-extractor';
+import type { ExtractedArchiveItem } from '../archive-extractor';
 import { aiAssistantApi, type AiAssistantPluginApi } from '../llm';
 import { ensureMaterialTasksOnApi } from './register-material-tasks';
 
 export type ArchiveVisionScope = 'character' | 'both' | 'outfit';
-export type ArchiveVisionMode = 'extract' | 'refine';
 
 export interface RunArchiveVisionTaskOptions {
-    readonly mode: ArchiveVisionMode;
     readonly scope: ArchiveVisionScope;
     readonly imageBlob: Blob;
     /** 仅当图片已保存在 MaterialImageStorage 时传入，用于随结果回传保留关联 */
@@ -85,26 +76,23 @@ function cleanTextField(raw: unknown): string {
     return typeof raw === 'string' ? raw.trim() : '';
 }
 
-function buildDescriptionFromMeta(obj: Record<string, unknown>, extraKeys: string[]): string {
-    const directDesc = cleanTextField(obj.description);
-    const metaLines: string[] = [];
-    const labelMap: Record<string, string> = {
-        gender: '性别',
-        identity: '身份设定',
-        hairAndEye: '发瞳特征',
-        appearanceStyle: '外貌气质',
-        matchCharacter: '搭配角色',
-    };
-    for (const k of extraKeys) {
-        const val = cleanTagField(obj[k]);
-        if (val && !directDesc.includes(val)) {
-            metaLines.push(`${labelMap[k] ?? k}: ${val}`);
+function hasAnyExistingDraftField(existing?: ExistingArchiveDraftInput): boolean {
+    if (!existing) return false;
+    const checkDraft = (
+        draft: Partial<CharacterPresetData> | Partial<OutfitPresetData> | undefined
+    ): boolean => {
+        if (!draft) return false;
+        if (
+            draft.name?.trim() ||
+            draft.aliases?.trim() ||
+            draft.trigger?.trim() ||
+            draft.description?.trim()
+        ) {
+            return true;
         }
-    }
-    if (directDesc && metaLines.length > 0) {
-        return `${directDesc}\n${metaLines.join('；')}`.trim();
-    }
-    return directDesc || metaLines.join('；');
+        return Object.values(draft.parts || {}).some((val) => typeof val === 'string' && val.trim());
+    };
+    return checkDraft(existing.character) || checkDraft(existing.outfit);
 }
 
 /** 严格按白名单部位键与层级键清洗模型输出的 `parts` 对象，剔除一切非法部位键 */
@@ -189,26 +177,31 @@ function buildExistingArchiveJsonText(
 
 function buildExtractedCharacterItem(
     rawChar: Record<string, unknown>,
-    avatarId?: string,
-    linkedOutfitName?: string
+    options: {
+        readonly avatarId?: string;
+        readonly lockedName?: string;
+        readonly existingBoundOutfitIds?: readonly string[];
+        readonly linkedOutfitName?: string;
+    }
 ): { item: ExtractedArchiveItem; draft: CharacterPresetData } {
     const parts = normalizeVisionPartsMap('character', rawChar.parts);
-    const name = cleanTextField(rawChar.name) || 'AI 识图角色';
+    const name = options.lockedName || cleanTextField(rawChar.name) || 'AI 识图角色';
     const aliases = cleanTextField(rawChar.aliases);
     const trigger = cleanTagField(rawChar.trigger);
-    const description = buildDescriptionFromMeta(rawChar, [
-        'gender',
-        'identity',
-        'hairAndEye',
-        'appearanceStyle',
-    ]);
+    const description = cleanTextField(rawChar.description);
+    const mergedOutfitIds = Array.from(
+        new Set([
+            ...(options.existingBoundOutfitIds || []),
+            ...(options.linkedOutfitName ? [options.linkedOutfitName] : []),
+        ])
+    );
     const normalized = normalizeCharacterData({
         name,
         aliases,
         trigger,
         description,
-        avatarId: avatarId ?? '',
-        boundOutfitIds: linkedOutfitName ? [linkedOutfitName] : [],
+        avatarId: options.avatarId ?? '',
+        boundOutfitIds: mergedOutfitIds,
         parts,
     });
     return {
@@ -230,23 +223,22 @@ function buildExtractedCharacterItem(
 
 function buildExtractedOutfitItem(
     rawOutfit: Record<string, unknown>,
-    avatarId?: string
+    options: {
+        readonly avatarId?: string;
+        readonly lockedName?: string;
+    }
 ): { item: ExtractedArchiveItem; draft: OutfitPresetData } {
     const parts = normalizeVisionPartsMap('outfit', rawOutfit.parts);
-    const stylePrompt = cleanTagField(rawOutfit.stylePrompt);
-    if (stylePrompt && !parts.style) {
-        parts.style = stylePrompt;
-    }
-    const name = cleanTextField(rawOutfit.name) || 'AI 识图服装';
+    const name = options.lockedName || cleanTextField(rawOutfit.name) || 'AI 识图服装';
     const aliases = cleanTextField(rawOutfit.aliases);
     const trigger = cleanTagField(rawOutfit.trigger);
-    const description = buildDescriptionFromMeta(rawOutfit, ['matchCharacter']);
+    const description = cleanTextField(rawOutfit.description);
     const normalized = normalizeOutfitData({
         name,
         aliases,
         trigger,
         description,
-        avatarId: avatarId ?? '',
+        avatarId: options.avatarId ?? '',
         parts,
     });
     return {
@@ -273,7 +265,7 @@ export interface ExistingArchiveDraftInput {
 
 const ARCHIVE_VISION_TASK_ID: AiTaskId = 'archive_from_image';
 
-/** 执行图像识别建档与完善任务（新建提取 / 草稿对照共用同一预设） */
+/** 执行 AI 识图生成档案任务（有既有档案草稿时自动附带对照，并锁定已有名称） */
 export async function runArchiveVisionTask(
     options: RunArchiveVisionTaskOptions
 ): Promise<ArchiveVisionTaskResult> {
@@ -295,21 +287,29 @@ export async function runArchiveVisionTask(
         throw new DOMException('请求已取消', 'AbortError');
     }
 
+    const lockedCharName = cleanTextField(options.existingArchive?.character?.name);
+    const lockedOutfitName = cleanTextField(options.existingArchive?.outfit?.name);
+    const hasExisting = hasAnyExistingDraftField(options.existingArchive);
+    const existingArchiveText = hasExisting
+        ? buildExistingArchiveJsonText(options.scope, options.existingArchive)
+        : '';
+
     const noteText = (options.userNote || '').trim();
     const instructionLines = [
-        options.mode === 'refine'
-            ? '当前模式：结合已有档案草稿对照图像完善并修正偏差；未冲突且图中遮挡部分请保留。'
-            : '当前模式：依据参考图像提取新建角色/服装档案。',
+        existingArchiveText
+            ? '当前上下文：已提供既有档案草稿，请保留原样名称 (`name`) 与未冲突设定，结合参考图补全完善部位标签与描述。'
+            : '当前上下文：尚未提供既有档案草稿，请根据参考图生成清晰结构化的角色/服装档案。',
         SCOPE_DESCRIPTIONS[options.scope],
     ];
+    if (lockedCharName && (options.scope === 'character' || options.scope === 'both')) {
+        instructionLines.push(`角色档案已有名称为「${lockedCharName}」，严禁改名。`);
+    }
+    if (lockedOutfitName && (options.scope === 'outfit' || options.scope === 'both')) {
+        instructionLines.push(`服装档案已有名称为「${lockedOutfitName}」，严禁改名。`);
+    }
     if (noteText) {
         instructionLines.push(`用户补充说明：${noteText}`);
     }
-
-    const existingArchiveText =
-        options.mode === 'refine'
-            ? buildExistingArchiveJsonText(options.scope, options.existingArchive)
-            : '';
 
     const response = await aiApi.executeTask(
         ARCHIVE_VISION_TASK_ID,
@@ -324,7 +324,6 @@ export async function runArchiveVisionTask(
                 dataUrl: prepared.dataUrl,
             },
             extraVars: {
-                'task.mode': options.mode,
                 'task.scope': options.scope,
                 'task.note': noteText,
             },
@@ -361,18 +360,22 @@ export async function runArchiveVisionTask(
 
     let outfitNameForBinding: string | undefined;
     if ((options.scope === 'outfit' || options.scope === 'both') && rawOutfit) {
-        const builtOutfit = buildExtractedOutfitItem(rawOutfit, options.avatarIdForItems);
+        const builtOutfit = buildExtractedOutfitItem(rawOutfit, {
+            avatarId: options.avatarIdForItems,
+            lockedName: lockedOutfitName || undefined,
+        });
         items.push(builtOutfit.item);
         outfitNameForBinding = builtOutfit.item.name;
         outfitDraft = builtOutfit.draft;
     }
 
     if ((options.scope === 'character' || options.scope === 'both') && rawChar) {
-        const builtChar = buildExtractedCharacterItem(
-            rawChar,
-            options.avatarIdForItems,
-            options.scope === 'both' ? outfitNameForBinding : undefined
-        );
+        const builtChar = buildExtractedCharacterItem(rawChar, {
+            avatarId: options.avatarIdForItems,
+            lockedName: lockedCharName || undefined,
+            existingBoundOutfitIds: options.existingArchive?.character?.boundOutfitIds,
+            linkedOutfitName: options.scope === 'both' ? outfitNameForBinding : undefined,
+        });
         items.unshift(builtChar.item);
         characterDraft = builtChar.draft;
     }
@@ -388,101 +391,4 @@ export async function runArchiveVisionTask(
         note: cleanTextField(parsed.note) || undefined,
         rawText: response.text,
     };
-}
-
-function mergeLayeredPartWithStrategy(
-    kind: MaterialLayerKind,
-    existingRaw: string,
-    incomingRaw: string,
-    strategy: Exclude<ArchiveMergeStrategy, 'import_new'>
-): string {
-    const cleanIncoming = (incomingRaw || '').trim();
-    if (!cleanIncoming) {
-        return existingRaw;
-    }
-    const cleanExisting = (existingRaw || '').trim();
-    if (!cleanExisting) {
-        return cleanIncoming;
-    }
-
-    const left = parseLayeredPartTags(cleanExisting);
-    const right = parseLayeredPartTags(cleanIncoming);
-    const validStates = kind === 'character' ? CHARACTER_PART_STATES : OUTFIT_PART_STATES;
-    let merged = cleanExisting;
-
-    if (right.commonTags.trim()) {
-        if (strategy === 'overwrite') {
-            merged = setLayeredPartLayerRaw(kind, merged, 'common', right.commonTags.trim());
-        } else if (!left.commonTags.trim()) {
-            merged = setLayeredPartLayerRaw(kind, merged, 'common', right.commonTags.trim());
-        }
-    }
-
-    for (const st of validStates) {
-        const incomingState = (right.stateTags[st] || '').trim();
-        if (!incomingState) continue;
-        const existingState = (left.stateTags[st] || '').trim();
-        if (strategy === 'overwrite') {
-            merged = setLayeredPartLayerRaw(
-                kind,
-                merged,
-                st as MaterialPartSingleLayerKey,
-                incomingState
-            );
-        } else if (!existingState) {
-            merged = setLayeredPartLayerRaw(
-                kind,
-                merged,
-                st as MaterialPartSingleLayerKey,
-                incomingState
-            );
-        }
-    }
-
-    return merged;
-}
-
-/** 将视觉模型修正结果按 `fill_empty` / `overwrite` 策略合并回当前编辑草稿（不直接写盘） */
-export function applyRefinedArchiveToDraft<T extends CharacterPresetData | OutfitPresetData>(
-    kind: 'character' | 'outfit',
-    currentDraft: T,
-    refinedItem: ExtractedArchiveItem,
-    strategy: Exclude<ArchiveMergeStrategy, 'import_new'> = 'fill_empty'
-): T {
-    const baseData =
-        kind === 'character'
-            ? normalizeCharacterData(currentDraft as Partial<CharacterPresetData>)
-            : normalizeOutfitData(currentDraft as Partial<OutfitPresetData>);
-
-    const preMergedParts: Record<string, string> = {};
-    for (const [partKey, incomingVal] of Object.entries(refinedItem.parts)) {
-        const existingVal = (baseData.parts as Record<string, string>)[partKey] || '';
-        preMergedParts[partKey] = mergeLayeredPartWithStrategy(
-            kind,
-            existingVal,
-            incomingVal,
-            strategy
-        );
-    }
-
-    const tempPreset: PresetItem<CharacterPresetData | OutfitPresetData> = {
-        id: 'draft_preview',
-        name: baseData.name || refinedItem.name,
-        description: baseData.description,
-        data: baseData,
-        updatedAt: Date.now(),
-    };
-
-    const mergedPreset = buildMergedArchivePreset(
-        {
-            ...refinedItem,
-            // 保持既有草稿名称与参考图关联不被视觉识别意外改写
-            avatarId: baseData.avatarId,
-            parts: preMergedParts,
-        },
-        tempPreset,
-        strategy
-    );
-
-    return mergedPreset.data as T;
 }

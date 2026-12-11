@@ -29,6 +29,7 @@ import {
 import { ConfirmDialog } from '../feedback/confirm-dialog';
 import { Toast } from '../feedback/toast';
 import { openAiVisionArchiveModal } from './ai-vision-archive-modal';
+import { openArchiveConfirmModal } from './archive-confirm-modal';
 import {
     ButtonControl,
     ModalShell,
@@ -511,50 +512,6 @@ function SessionMaterialEditorView(props: {
                         />
                     </div>
                 )}
-
-                <ButtonControl
-                    size="sm"
-                    variant="secondary"
-                    icon="sparkles"
-                    label="AI 对照修正"
-                    disabled={isSaving}
-                    onClick={() => {
-                        openAiVisionArchiveModal({
-                            mode: 'refine',
-                            defaultScope: isChar ? 'character' : 'outfit',
-                            allowScopeSwitch: false,
-                            sourceAvatarId: draft.avatarId || undefined,
-                            existingArchive: isChar
-                                ? { character: draft as CharacterPresetData }
-                                : { outfit: draft as OutfitPresetData },
-                            onNavigateToSettings: () =>
-                                modalCtrlRef.current?.requestClose() ?? true,
-                            onRefinedDraft: ({ character, outfit }) => {
-                                if (isChar && character) {
-                                    setDraft((prev) => ({
-                                        ...(prev as CharacterPresetData),
-                                        name: prev.name.trim() ? prev.name : character.name,
-                                        aliases: character.aliases,
-                                        description: character.description,
-                                        trigger: character.trigger,
-                                        parts: { ...character.parts },
-                                    }));
-                                    return;
-                                }
-                                if (!isChar && outfit) {
-                                    setDraft((prev) => ({
-                                        ...(prev as OutfitPresetData),
-                                        name: prev.name.trim() ? prev.name : outfit.name,
-                                        aliases: outfit.aliases,
-                                        description: outfit.description,
-                                        trigger: outfit.trigger,
-                                        parts: { ...outfit.parts },
-                                    }));
-                                }
-                            },
-                        });
-                    }}
-                />
             </div>
 
             <MaterialProfileEditor
@@ -573,6 +530,25 @@ function SessionMaterialEditorView(props: {
                     onUploadAvatar: handleUploadDraftAvatar,
                     onRemoveAvatar: handleRemoveDraftAvatar,
                     onEnsureAvatarLoaded,
+                    onVisionGenerate: () => {
+                        openAiVisionArchiveModal({
+                            defaultScope: isChar ? 'character' : 'outfit',
+                            sourceAvatarId: draft.avatarId || undefined,
+                            existingArchive: isChar
+                                ? { character: draft as CharacterPresetData }
+                                : { outfit: draft as OutfitPresetData },
+                            onUploadAvatar: handleUploadDraftAvatar,
+                            onOpenArchiveConfirm: (payload) => openArchiveConfirmModal(payload),
+                            onNavigateToSettings: () =>
+                                modalCtrlRef.current?.requestClose() ?? true,
+                            onArchiveConfirmed: (savedCount) => {
+                                if (savedCount > 0) {
+                                    savedSuccessRef.current = true;
+                                    modalCtrlRef.current?.forceClose();
+                                }
+                            },
+                        });
+                    },
                 }}
                 onChangeField={(field, val) => {
                     if (field === 'name' && val.trim()) {

@@ -62,6 +62,7 @@ export interface MaterialProfileAvatarConfig {
     readonly onUploadAvatar: (file: File) => Promise<string>;
     readonly onRemoveAvatar: () => void;
     readonly onEnsureAvatarLoaded?: (avatarId: string) => void;
+    readonly onVisionGenerate?: () => void;
 }
 
 export interface MaterialProfileEditorProps {
@@ -201,6 +202,17 @@ export function MaterialProfileEditor(props: MaterialProfileEditorProps): VNode 
                                 onRemoveAvatar={avatar.onRemoveAvatar}
                                 onEnsureAvatarLoaded={avatar.onEnsureAvatarLoaded}
                             />
+                            {avatar.onVisionGenerate && (
+                                <ButtonControl
+                                    size="sm"
+                                    variant="secondary"
+                                    icon="sparkles"
+                                    label={PROFILE_EDITOR_UI.basicCard.avatarVisionBtn}
+                                    tooltip={PROFILE_EDITOR_UI.basicCard.avatarVisionTooltip}
+                                    className="da-material-avatar-vision-btn"
+                                    onClick={avatar.onVisionGenerate}
+                                />
+                            )}
                         </div>
                     )}
 
