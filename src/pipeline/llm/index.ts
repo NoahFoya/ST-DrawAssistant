@@ -20,6 +20,7 @@ export {
     type AiAssistantWorkbenchApi,
     type AiChannelStatusSnapshot,
     type AiTaskDefinition,
+    type AiTaskMarkerDescriptor,
     type AiTaskMarkerSpec,
     type AiTaskReadiness,
 } from './ai-assistant-api';

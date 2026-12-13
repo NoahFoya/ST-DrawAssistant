@@ -141,8 +141,9 @@
     flex: 0 0 auto;
     height: 30px;
     font-size: 12.5px;
-    text-align: left;
-    text-align-last: left;
+    padding: 0 28px;
+    text-align: center;
+    text-align-last: center;
 }
 
 .da-archive-strategy-select:focus:not(:focus-visible) {
@@ -237,7 +238,12 @@
     min-width: 60px;
     font-family: var(--da-font-mono, monospace);
     font-size: 12px;
+    text-align: center;
     color: var(--da-text-primary);
+}
+
+.da-tag-affix-item .da-input.da-tag-affix-input::placeholder {
+    text-align: center;
 }
 
 /* 档案提取测试组件 */

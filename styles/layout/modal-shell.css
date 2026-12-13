@@ -335,6 +335,17 @@ html.da-has-active-modal body {
     background: rgba(var(--da-accent-rgb), 0.12);
 }
 
+.da-floating-menu-item.is-disabled,
+.da-floating-menu-item:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.da-floating-menu-item.is-disabled:hover,
+.da-floating-menu-item:disabled:hover {
+    background: transparent;
+}
+
 .da-floating-menu-item.is-danger {
     color: var(--da-color-error, #f87171);
 }

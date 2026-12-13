@@ -52,6 +52,10 @@ export interface PresetToolbarProps {
     ) => void | boolean | Promise<void | boolean>;
     /** 批量/多文件导入自定义解析回调 */
     onImportFiles?: (files: File[]) => void;
+    /** 是否显示独立的「新建空白预设」按钮（与「另存为副本」区分，默认 false 保持兼容） */
+    showNewButton?: boolean;
+    /** 独立「新建空白预设」按钮悬停提示 */
+    newButtonTooltip?: string;
     /** 附加 CSS 类名 */
     className?: string;
 }
@@ -127,10 +131,21 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
                     disabled={!hasActive && props.presets.length > 0 && !isDirty}
                     onClick={() => void emitAction('save')}
                 />
+                {props.showNewButton && (
+                    <ButtonControl
+                        variant="icon"
+                        tooltip={props.newButtonTooltip || toolbarCopy.actions.new}
+                        className="da-preset-btn--new"
+                        icon="plus"
+                        onClick={() => void emitAction('new')}
+                    />
+                )}
                 <ButtonControl
                     variant="icon"
-                    tooltip={toolbarCopy.actions.saveAs}
-                    icon="plus"
+                    tooltip={props.showNewButton ? toolbarCopy.actions.copySaveAs : toolbarCopy.actions.saveAs}
+                    className="da-preset-btn--save-as"
+                    icon={props.showNewButton ? 'copy' : 'plus'}
+                    disabled={props.showNewButton ? !hasActive : false}
                     onClick={() => void emitAction('saveAs')}
                 />
                 <ButtonControl

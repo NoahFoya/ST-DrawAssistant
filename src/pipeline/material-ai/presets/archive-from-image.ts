@@ -17,6 +17,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
     entries: [
         {
             id: 'afi_sys_role',
+            kind: 'prompt',
             name: '系统角色定位',
             role: 'system',
             enabled: true,
@@ -27,6 +28,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
         },
         {
             id: 'afi_fmt_strict_json',
+            kind: 'prompt',
             name: '严格 JSON 输出',
             role: 'system',
             enabled: true,
@@ -37,6 +39,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
         },
         {
             id: 'afi_fmt_concise_tags',
+            kind: 'prompt',
             name: '精简核心标签（可选）',
             role: 'system',
             enabled: false,
@@ -45,6 +48,7 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
         },
         {
             id: 'afi_style_weighted',
+            kind: 'prompt',
             name: '局部权重强调（可选）',
             role: 'system',
             enabled: false,
@@ -52,35 +56,34 @@ export const BUILTIN_ARCHIVE_FROM_IMAGE_PRESET: AiPromptPreset = {
         },
         {
             id: 'afi_schema',
-            name: '动态占位 · 输出字段结构说明',
+            kind: 'marker',
+            marker: 'schema_spec',
             role: 'system',
             enabled: true,
-            marker: 'schema_spec',
-            content: '',
         },
         {
             id: 'afi_existing',
-            name: '动态占位 · 当前已有档案草稿（存在时自动注入）',
+            kind: 'marker',
+            marker: 'existing_archive',
             role: 'user',
             enabled: true,
-            marker: 'existing_archive',
-            content: '<existing_archive>\n{{marker_content}}\n</existing_archive>',
+            wrapper: '<existing_archive>\n{{marker_content}}\n</existing_archive>',
         },
         {
             id: 'afi_task_instruction',
-            name: '动态占位 · 识别范围与用户补充要求',
+            kind: 'marker',
+            marker: 'task_instruction',
             role: 'user',
             enabled: true,
-            marker: 'task_instruction',
-            content: '',
         },
         {
             id: 'afi_ref_image',
-            name: '动态占位 · 参考图片输入',
+            kind: 'marker',
+            marker: 'reference_image',
             role: 'user',
             enabled: true,
-            marker: 'reference_image',
-            content: '请根据这张参考图（若已附带已有档案草稿，请保持原有名称不变并在其基础上对照完善）输出结构化档案 JSON。',
+            wrapper:
+                '请根据这张参考图（若已附带已有档案草稿，请保持原有名称不变并在其基础上对照完善）输出结构化档案 JSON。',
         },
     ],
 };

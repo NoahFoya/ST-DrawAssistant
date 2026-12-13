@@ -187,6 +187,8 @@ export interface TextInputControlProps {
     ariaInvalid?: boolean;
     tooltip?: string;
     className?: string;
+    /** 文本水平对齐方式（短标识可用 center，长文本默认 left） */
+    align?: 'left' | 'center';
     /** 附加在内部原生 <input> 元素上的类名 */
     inputClassName?: string;
     /** 原生 <input> 节点引用 */
@@ -269,7 +271,12 @@ export function TextInputControl(props: TextInputControlProps) {
             <input
                 ref={props.inputRef}
                 type={inputType as 'text'}
-                className={['da-input', props.invalid ? 'is-invalid' : '', props.inputClassName || '']
+                className={[
+                    'da-input',
+                    props.align === 'center' ? 'da-input--center' : '',
+                    props.invalid ? 'is-invalid' : '',
+                    props.inputClassName || '',
+                ]
                     .filter(Boolean)
                     .join(' ')}
                 value={displayVal}

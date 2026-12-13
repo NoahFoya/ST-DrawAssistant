@@ -29,10 +29,20 @@ import {
     type AiChannelStatusSnapshot,
     type AiTaskReadiness,
 } from './ai-assistant-service';
-import type { AiTaskDefinition, AiTaskMarkerSpec } from './ai-task-registry';
+import type {
+    AiTaskDefinition,
+    AiTaskMarkerDescriptor,
+    AiTaskMarkerSpec,
+} from './ai-task-registry';
 
 export { TaskChannelNotReadyError, TaskDisabledError, TaskPresetNotBoundError };
-export type { AiChannelStatusSnapshot, AiTaskDefinition, AiTaskMarkerSpec, AiTaskReadiness };
+export type {
+    AiChannelStatusSnapshot,
+    AiTaskDefinition,
+    AiTaskMarkerDescriptor,
+    AiTaskMarkerSpec,
+    AiTaskReadiness,
+};
 export type AiAssistantSubTabTarget = 'models' | 'prompts' | 'bindings';
 
 export interface AiAssistantExecuteTaskOptions {
@@ -93,6 +103,7 @@ export interface AiAssistantPluginApi {
 export interface AiAssistantWorkbenchApi {
     listTasks(): AiTaskDefinition[];
     listAllMarkers(): AiTaskMarkerSpec[];
+    listAllMarkerDescriptors(): AiTaskMarkerDescriptor[];
     getSettingsSnapshot(): AiAssistantSettings;
     getChannelStatus(capability: LlmCapability): AiChannelStatusSnapshot;
     getChannelConfig(capability: LlmCapability): LlmChannelConfig;
@@ -188,6 +199,7 @@ export function createAiAssistantWorkbenchApi(
     return {
         listTasks: () => service.listRegisteredTasks(),
         listAllMarkers: () => service.listAllSupportedMarkers(),
+        listAllMarkerDescriptors: () => service.listAllMarkerDescriptors(),
         getSettingsSnapshot: () => service.getAiSettings(),
         getChannelStatus: (capability) => service.getChannelStatus(capability),
         getChannelConfig: (capability) => service.getChannelConfig(capability),

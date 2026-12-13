@@ -303,6 +303,7 @@ export function SamplerCard(props: SamplerCardProps): VNode {
                     <div className="da-sampler-card__seed-input-wrapper">
                         <TextInputControl
                             value={String(localData.seed)}
+                            align="center"
                             placeholder={samplerCopy.fields.seed.placeholder}
                             onChange={(val) => {
                                 const parsed = parseInt(val.trim(), 10);

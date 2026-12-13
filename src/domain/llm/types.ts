@@ -39,17 +39,31 @@ export type AiMessageRole = 'system' | 'user' | 'assistant';
 /** 模块化提示词预设的动态上下文占位标记类型（核心内置与外部任务扩展标记统一按字符串表示） */
 export type AiPromptMarkerType = string;
 
-/** 模块化提示词单条消息条目 */
-export interface AiPromptEntry {
+/** 普通静态提示词条目（可重复添加、自定义命名与复制） */
+export interface AiPromptTextEntry {
     readonly id: string;
+    readonly kind: 'prompt';
     /** 提示词条目名称 */
     readonly name: string;
     readonly role: AiMessageRole;
     readonly enabled: boolean;
-    /** 指定为动态标记时，由编译器按运行时上下文自动填充 */
-    readonly marker?: AiPromptMarkerType;
     readonly content: string;
 }
+
+/** 动态上下文占位槽条目（单套预设内按 `marker` 严格唯一，名称与用途源自任务注册中心） */
+export interface AiPromptMarkerEntry {
+    readonly id: string;
+    readonly kind: 'marker';
+    /** 动态上下文占位标记键（如 `schema_spec` / `task_instruction` / `reference_image`） */
+    readonly marker: AiPromptMarkerType;
+    readonly role: AiMessageRole;
+    readonly enabled: boolean;
+    /** 可选外层包装模板（支持 `{{marker_content}}`）或图片附带说明文字 */
+    readonly wrapper?: string;
+}
+
+/** 模块化提示词单条条目（静态提示词块与动态占位槽判别联合） */
+export type AiPromptEntry = AiPromptTextEntry | AiPromptMarkerEntry;
 
 /** 提示词预设直接持有的模型请求参数 */
 export interface AiPromptRequestParams {

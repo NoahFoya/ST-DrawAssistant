@@ -12,14 +12,26 @@ import type {
     AiAssistantSettings,
     AiMessageRole,
     AiPromptEntry,
+    AiPromptMarkerEntry,
     AiPromptMarkerType,
     AiPromptPreset,
     AiPromptRequestParams,
+    AiPromptTextEntry,
     LlmCapability,
     LlmChannelConfig,
     LlmProtocol,
     LlmReasoningEffort,
 } from './types';
+
+/** 判断条目是否为动态上下文占位槽 */
+export function isAiPromptMarkerEntry(entry: AiPromptEntry): entry is AiPromptMarkerEntry {
+    return entry.kind === 'marker';
+}
+
+/** 判断条目是否为普通静态提示词块 */
+export function isAiPromptTextEntry(entry: AiPromptEntry): entry is AiPromptTextEntry {
+    return entry.kind === 'prompt';
+}
 
 export const AI_MESSAGE_ROLES: readonly AiMessageRole[] = Object.freeze([
     'system',
@@ -100,6 +112,120 @@ export function generatePromptPresetId(prefix = 'ai_preset'): string {
     return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
+/**
+ * 按唯一性约束向预设条目列表末尾追加一个上下文占位槽。
+ * 若预设中已存在相同 `marker` 的占位槽，则拒绝重复插入并返回 `duplicate: true`。
+ */
+export function insertUniquePromptMarker(
+    entries: readonly AiPromptEntry[],
+    input: {
+        readonly id?: string;
+        readonly marker: AiPromptMarkerType;
+        readonly role?: AiMessageRole;
+        readonly enabled?: boolean;
+        readonly wrapper?: string;
+    }
+): {
+    readonly entries: AiPromptEntry[];
+    readonly inserted: AiPromptMarkerEntry | null;
+    readonly duplicate: boolean;
+} {
+    const cleanMarker = (input.marker || '').trim();
+    if (!cleanMarker || cleanMarker === 'none' || FORBIDDEN_KEYS.has(cleanMarker)) {
+        return {
+            entries: entries.map((item) => ({ ...item })),
+            inserted: null,
+            duplicate: false,
+        };
+    }
+
+    const exists = entries.some(
+        (item) => item.kind === 'marker' && item.marker === cleanMarker
+    );
+    if (exists) {
+        return {
+            entries: entries.map((item) => ({ ...item })),
+            inserted: null,
+            duplicate: true,
+        };
+    }
+
+    const rawId = (input.id || '').trim();
+    const id =
+        rawId && !FORBIDDEN_KEYS.has(rawId) ? rawId : generatePromptEntryId('marker');
+    const wrapper =
+        typeof input.wrapper === 'string' && input.wrapper.length > 0
+            ? input.wrapper
+            : undefined;
+    const inserted: AiPromptMarkerEntry = {
+        id,
+        kind: 'marker',
+        marker: cleanMarker,
+        role: input.role ?? 'user',
+        enabled: input.enabled ?? true,
+        ...(wrapper !== undefined ? { wrapper } : {}),
+    };
+
+    return {
+        entries: [...entries.map((item) => ({ ...item })), inserted],
+        inserted,
+        duplicate: false,
+    };
+}
+
+/** 不可变复制一条静态提示词块（拒绝复制占位槽以保持预设内占位符唯一性） */
+export function duplicatePromptTextEntry(
+    entries: readonly AiPromptEntry[],
+    entryId: string
+): {
+    readonly entries: AiPromptEntry[];
+    readonly copied: AiPromptTextEntry | null;
+} {
+    const idx = entries.findIndex((item) => item.id === entryId);
+    if (idx === -1) {
+        return { entries: entries.map((item) => ({ ...item })), copied: null };
+    }
+    const target = entries[idx];
+    if (target.kind !== 'prompt') {
+        return { entries: entries.map((item) => ({ ...item })), copied: null };
+    }
+
+    const copied: AiPromptTextEntry = {
+        ...target,
+        id: generatePromptEntryId('entry'),
+        name: `${target.name} (副本)`,
+    };
+    const next = entries.map((item) => ({ ...item }));
+    next.splice(idx + 1, 0, copied);
+    return { entries: next, copied };
+}
+
+/** 构建与具体任务解耦的空白预设（仅含基础系统提示条目，不预设强制占位槽） */
+export function createBlankPromptPreset(options: {
+    readonly id?: string;
+    readonly name: string;
+    readonly starterEntryName?: string;
+}): AiPromptPreset {
+    const trimmedName = options.name.trim() || '未命名预设';
+    const rawId = (options.id || '').trim();
+    const id = rawId && !FORBIDDEN_KEYS.has(rawId) ? rawId : generatePromptPresetId();
+    return {
+        id,
+        name: trimmedName,
+        params: { ...DEFAULT_AI_PROMPT_PARAMS },
+        entries: [
+            {
+                id: generatePromptEntryId('entry'),
+                kind: 'prompt',
+                name: options.starterEntryName?.trim() || '系统角色定位',
+                role: 'system',
+                enabled: true,
+                content: '',
+            },
+        ],
+    };
+}
+
 /** 规范化并补全提示词预设持有的请求参数 */
 export function sanitizePromptRequestParams(raw: unknown): AiPromptRequestParams {
     const obj =
@@ -143,7 +269,7 @@ function isValidAiPromptMarker(
     return allowedMarkers ? allowedMarkers.has(trimmed) : true;
 }
 
-/** 规范化并清洗单条提示词条目 */
+/** 规范化并清洗单条提示词条目（严格区分 prompt 与 marker 两类强类型结构） */
 function normalizePromptEntry(
     raw: unknown,
     fallbackIndex = 0,
@@ -158,21 +284,30 @@ function normalizePromptEntry(
         rawId && !FORBIDDEN_KEYS.has(rawId)
             ? rawId
             : `entry_${fallbackIndex + 1}_${Math.random().toString(36).slice(2, 6)}`;
-    const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : id;
     const role: AiMessageRole = isValidAiMessageRole(obj.role) ? obj.role : 'system';
     const enabled = typeof obj.enabled === 'boolean' ? obj.enabled : true;
-    const content = typeof obj.content === 'string' ? obj.content : '';
-    const rawMarker = typeof obj.marker === 'string' ? obj.marker.trim() : '';
-    const marker = isValidAiPromptMarker(rawMarker, options?.allowedMarkers)
-        ? rawMarker
-        : undefined;
 
-    return marker
-        ? { id, name, role, enabled, marker, content }
-        : { id, name, role, enabled, content };
+    if (obj.kind === 'marker') {
+        const rawMarker = typeof obj.marker === 'string' ? obj.marker.trim() : '';
+        if (!isValidAiPromptMarker(rawMarker, options?.allowedMarkers)) {
+            return null;
+        }
+        const rawWrapper = typeof obj.wrapper === 'string' ? obj.wrapper : '';
+        return rawWrapper
+            ? { id, kind: 'marker', marker: rawMarker, role, enabled, wrapper: rawWrapper }
+            : { id, kind: 'marker', marker: rawMarker, role, enabled };
+    }
+
+    if (obj.kind === 'prompt') {
+        const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : id;
+        const content = typeof obj.content === 'string' ? obj.content : '';
+        return { id, kind: 'prompt', name, role, enabled, content };
+    }
+
+    return null;
 }
 
-/** 规范化并清洗完整 AI 助手提示词预设对象（自然过滤遗留的 taskId / builtin 等废弃字段） */
+/** 规范化并清洗完整 AI 助手提示词预设对象（按 `marker` 在预设内去重以保证唯一性） */
 export function normalizeAiPromptPreset(
     raw: unknown,
     options?: AiPresetNormalizeOptions
@@ -190,11 +325,18 @@ export function normalizeAiPromptPreset(
     const name =
         typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '未命名预设';
     const seenEntryIds = new Set<string>();
+    const seenMarkers = new Set<string>();
     const entries: AiPromptEntry[] = [];
 
     for (let i = 0; i < obj.entries.length; i += 1) {
         const normalized = normalizePromptEntry(obj.entries[i], i, options);
         if (!normalized) continue;
+        if (normalized.kind === 'marker') {
+            if (seenMarkers.has(normalized.marker)) {
+                continue;
+            }
+            seenMarkers.add(normalized.marker);
+        }
         let finalId = normalized.id;
         if (seenEntryIds.has(finalId)) {
             finalId = `${finalId}_${i + 1}`;

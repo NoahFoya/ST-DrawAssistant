@@ -369,7 +369,7 @@
     font-weight: 600;
     line-height: 26px;
     color: var(--da-text-primary);
-    text-align: left;
+    text-align: center;
     box-shadow: none;
     box-sizing: border-box;
 }

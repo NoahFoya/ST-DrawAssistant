@@ -12,9 +12,9 @@
 
 import {
     compilePromptPreset,
-    DEFAULT_AI_PROMPT_PARAMS,
-    generatePromptEntryId,
+    createBlankPromptPreset,
     generatePromptPresetId,
+    normalizeAiPromptPreset,
     parseAiPromptPresetJson,
     sanitizePromptRequestParams,
     serializeAiPromptPresets,
@@ -41,6 +41,7 @@ import {
     AiTaskRegistry,
     globalAiTaskRegistry,
     type AiTaskDefinition,
+    type AiTaskMarkerDescriptor,
     type AiTaskMarkerSpec,
 } from './ai-task-registry';
 
@@ -179,6 +180,11 @@ export class AiAssistantService {
         return this.taskRegistry.listAllSupportedMarkers();
     }
 
+    /** 汇总全部可用占位符及其所属任务来源与默认配置 */
+    public listAllMarkerDescriptors(): AiTaskMarkerDescriptor[] {
+        return this.taskRegistry.listAllMarkerDescriptors();
+    }
+
     /** 订阅外部业务任务注册表变化 */
     public subscribeTasksChanged(listener: () => void): () => void {
         return this.taskRegistry.subscribe(listener);
@@ -210,7 +216,7 @@ export class AiAssistantService {
             changed = true;
 
             const tpl = structuredClone(def.defaultPreset);
-            const normalizedTpl: AiPromptPreset = {
+            const normalizedTpl: AiPromptPreset = normalizeAiPromptPreset(tpl) ?? {
                 id: tpl.id,
                 name: tpl.name,
                 ...(tpl.description ? { description: tpl.description } : {}),
@@ -528,15 +534,19 @@ export class AiAssistantService {
         return preset ? structuredClone(preset) : undefined;
     }
 
-    /** 保存或更新统一预设池中的提示词预设（不影响任务绑定关系） */
+    /** 保存或更新统一预设池中的提示词预设（自动规整并严格按 marker 去重保证唯一性） */
     public savePreset(preset: AiPromptPreset): AiPromptPreset {
         const current = this.getAiSettings();
-        const copy: AiPromptPreset = {
-            id: preset.id,
+        const normalized = normalizeAiPromptPreset(preset) ?? {
+            id: preset.id || generatePromptPresetId(),
             name: preset.name.trim() || '未命名预设',
             ...(preset.description ? { description: preset.description } : {}),
             params: sanitizePromptRequestParams(preset.params),
-            entries: preset.entries.map((entry) => ({ ...entry })),
+            entries: [],
+        };
+        const copy: AiPromptPreset = {
+            ...normalized,
+            name: preset.name.trim() || normalized.name || '未命名预设',
         };
         this.store.set('aiAssistant', {
             ...current,
@@ -548,34 +558,19 @@ export class AiAssistantService {
         return structuredClone(copy);
     }
 
-    /** 基于已有预设或空白模板新建提示词预设 */
+    /** 基于已有预设拷贝，或创建与具体任务解耦的空白预设（不强制自带占位模块） */
     public createPreset(name: string, copyFrom?: AiPromptPreset): AiPromptPreset {
         const trimmedName = name.trim();
         if (!trimmedName) {
             throw new Error('预设名称不能为空');
         }
         const created: AiPromptPreset = copyFrom
-            ? {
+            ? (normalizeAiPromptPreset({
+                  ...copyFrom,
                   id: generatePromptPresetId(),
                   name: trimmedName,
-                  ...(copyFrom.description ? { description: copyFrom.description } : {}),
-                  params: sanitizePromptRequestParams(copyFrom.params),
-                  entries: copyFrom.entries.map((entry) => ({ ...entry })),
-              }
-            : {
-                  id: generatePromptPresetId(),
-                  name: trimmedName,
-                  params: { ...DEFAULT_AI_PROMPT_PARAMS },
-                  entries: [
-                      {
-                          id: generatePromptEntryId('entry'),
-                          name: '系统角色定位',
-                          role: 'system',
-                          enabled: true,
-                          content: '',
-                      },
-                  ],
-              };
+              }) ?? createBlankPromptPreset({ name: trimmedName }))
+            : createBlankPromptPreset({ name: trimmedName });
         return this.savePreset(created);
     }
 
@@ -705,7 +700,13 @@ export class AiAssistantService {
                   schemaSpec: runtimeContext.schemaSpec ?? def?.getSchemaSpec?.(),
               }
             : this.taskRegistry.buildSampleContext(sampleTaskId);
-        return compilePromptPreset(preset, baseContext);
+        return compilePromptPreset(preset, {
+            ...baseContext,
+            markerLabels: {
+                ...this.taskRegistry.buildMarkerLabelMap(),
+                ...(baseContext.markerLabels ?? {}),
+            },
+        });
     }
 
     /** 判断指定任务是否处于启用状态（未显式设为 false 时默认启用） */
@@ -818,6 +819,10 @@ export class AiAssistantService {
         const compiled = compilePromptPreset(preset, {
             ...runtimeContext,
             schemaSpec: runtimeContext.schemaSpec ?? def?.getSchemaSpec?.(),
+            markerLabels: {
+                ...this.taskRegistry.buildMarkerLabelMap(),
+                ...(runtimeContext.markerLabels ?? {}),
+            },
         });
         if (compiled.messages.length === 0) {
             throw new Error(

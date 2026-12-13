@@ -85,11 +85,16 @@
     cursor: not-allowed;
 }
 
-/* 3. 紧凑尺寸变体 */
+/* 3. 紧凑尺寸与居中对齐变体 */
 .da-input--sm {
     height: 26px;
     padding: 0 8px;
     font-size: var(--da-font-size-xs, 0.74rem);
+}
+
+.da-input--center,
+.da-input--center::placeholder {
+    text-align: center;
 }
 
 /* 4. 横向对称数字步进器 (NumberInput: [ - ] [ 居中数值 ] [ + ] [ 单位 ])
@@ -296,6 +301,11 @@ input.da-number-input__field {
 }
 
 .da-input-wrapper.has-clear-visible .da-input {
+    padding-right: 28px;
+}
+
+.da-input-wrapper.has-clear-visible:has(.da-input--center) .da-input {
+    padding-left: 28px;
     padding-right: 28px;
 }
 

@@ -24,6 +24,7 @@ export interface FloatingMenuItemOption {
     readonly description?: string;
     readonly danger?: boolean;
     readonly highlighted?: boolean;
+    readonly disabled?: boolean;
     readonly onSelect: () => void;
 }
 
@@ -168,6 +169,10 @@ export function openFloatingSurface(options: OpenFloatingSurfaceOptions): Dispos
         if (entry.highlighted) {
             btn.classList.add('is-highlighted');
         }
+        if (entry.disabled) {
+            btn.disabled = true;
+            btn.classList.add('is-disabled');
+        }
 
         if (entry.iconHtml || entry.icon) {
             const iconSpan = document.createElement('span');
@@ -205,6 +210,9 @@ export function openFloatingSurface(options: OpenFloatingSurfaceOptions): Dispos
         btn.appendChild(mainCol);
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (entry.disabled) {
+                return;
+            }
             const onSelect = entry.onSelect;
             close();
             onSelect();

@@ -30,6 +30,8 @@ export interface PromptRuntimeContext {
     readonly referenceImage?: ReferenceImageInput;
     /** 调用方按注册占位标记名提供的运行时文本内容（如 `existing_archive` / `recent_floors`） */
     readonly markers?: Readonly<Record<string, string>>;
+    /** 可选的占位展示名称映射（用于编译预览条目标题，不持久化于预设条目中） */
+    readonly markerLabels?: Readonly<Record<string, string>>;
     /** 自定义变量或 `task.*` 变量补充映射（如 `task.note`、`user`、`char`） */
     readonly extraVars?: Readonly<Record<string, string>>;
 }
@@ -133,75 +135,62 @@ function compileSingleEntry(
     context: PromptRuntimeContext,
     taskVars: Record<string, string>
 ): { message: LlmMessage; preview: CompiledMessagePreview; charCount: number; hasImage: boolean } | null {
-    const commentStripped = stripTemplateComments(entry.content || '');
-    const processedText = substituteTaskMacros(commentStripped, taskVars);
+    if (entry.kind === 'marker') {
+        const markerTitle = context.markerLabels?.[entry.marker]?.trim() || `@${entry.marker}`;
+        const processedWrapper = substituteTaskMacros(
+            stripTemplateComments(entry.wrapper || ''),
+            taskVars
+        );
 
-    if (entry.marker === 'reference_image') {
-        const cleanCaption = processedText.replace(/\{\{marker_content\}\}/g, '').trim();
-        const img = context.referenceImage;
-        if (!img && !cleanCaption) {
-            return null;
-        }
-        if (!img) {
-            const tokens = estimatePromptTokens(cleanCaption, 0);
+        if (entry.marker === 'reference_image') {
+            const cleanCaption = processedWrapper.replace(/\{\{marker_content\}\}/g, '').trim();
+            const img = context.referenceImage;
+            if (!img) {
+                // 未提供参考图时整条省略（包括附带说明），防止共享预设绑定纯文本任务时误发附图语
+                return null;
+            }
+
+            const parts: LlmContentPart[] = [];
+            if (cleanCaption) {
+                parts.push({ type: 'text', text: cleanCaption });
+            }
+            parts.push({
+                type: 'image',
+                mimeType: img.mimeType,
+                base64: img.base64,
+                dataUrl: img.dataUrl,
+            });
+            const previewText = cleanCaption
+                ? `${cleanCaption}\n[参考图: ${img.mimeType}]`
+                : `[参考图: ${img.mimeType}]`;
+            const tokens = estimatePromptTokens(cleanCaption, 1);
+
             return {
-                message: { role: entry.role, content: cleanCaption },
+                message: { role: entry.role, content: parts },
                 preview: {
                     entryId: entry.id,
-                    entryName: entry.name,
+                    entryName: markerTitle,
                     role: entry.role,
                     marker: entry.marker,
-                    textPreview: cleanCaption,
-                    hasImage: false,
+                    textPreview: previewText,
+                    hasImage: true,
                     estimatedTokens: tokens,
                 },
                 charCount: cleanCaption.length,
-                hasImage: false,
+                hasImage: true,
             };
         }
 
-        const parts: LlmContentPart[] = [];
-        if (cleanCaption) {
-            parts.push({ type: 'text', text: cleanCaption });
-        }
-        parts.push({
-            type: 'image',
-            mimeType: img.mimeType,
-            base64: img.base64,
-            dataUrl: img.dataUrl,
-        });
-        const previewText = cleanCaption
-            ? `${cleanCaption}\n[参考图: ${img.mimeType}]`
-            : `[参考图: ${img.mimeType}]`;
-        const tokens = estimatePromptTokens(cleanCaption, 1);
-
-        return {
-            message: { role: entry.role, content: parts },
-            preview: {
-                entryId: entry.id,
-                entryName: entry.name,
-                role: entry.role,
-                marker: entry.marker,
-                textPreview: previewText,
-                hasImage: true,
-                estimatedTokens: tokens,
-            },
-            charCount: cleanCaption.length,
-            hasImage: true,
-        };
-    }
-
-    if (entry.marker) {
         const markerVal = resolveTextMarkerValue(entry.marker, context);
         if (!markerVal) {
             // 动态占位上下文为空时整条省略，避免留下孤立包装标签
             return null;
         }
         let finalContent: string;
-        if (processedText.includes('{{marker_content}}')) {
-            finalContent = processedText.replace(/\{\{marker_content\}\}/g, markerVal).trim();
-        } else if (processedText) {
-            finalContent = `${processedText}\n${markerVal}`.trim();
+        if (processedWrapper.includes('{{marker_content}}')) {
+            finalContent = processedWrapper.replace(/\{\{marker_content\}\}/g, markerVal).trim();
+        } else if (processedWrapper) {
+            finalContent = `${processedWrapper}\n${markerVal}`.trim();
         } else {
             finalContent = markerVal;
         }
@@ -213,7 +202,7 @@ function compileSingleEntry(
             message: { role: entry.role, content: finalContent },
             preview: {
                 entryId: entry.id,
-                entryName: entry.name,
+                entryName: markerTitle,
                 role: entry.role,
                 marker: entry.marker,
                 textPreview: finalContent,
@@ -225,6 +214,8 @@ function compileSingleEntry(
         };
     }
 
+    const commentStripped = stripTemplateComments(entry.content || '');
+    const processedText = substituteTaskMacros(commentStripped, taskVars);
     const plainText = processedText.replace(/\{\{marker_content\}\}/g, '').trim();
     if (!plainText) {
         return null;

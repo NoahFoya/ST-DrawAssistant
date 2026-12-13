@@ -88,6 +88,7 @@ export interface FieldSchema<TModel extends object = Record<string, unknown>> {
     rows?: number;
     clearable?: boolean;
     debounceMs?: number;
+    align?: 'left' | 'center';
     switchLabel?: string;
 
     /** 存储值与视图控件值之间的双向转换器 */
@@ -289,6 +290,7 @@ export function SchemaFieldRenderer<TModel extends object = Record<string, unkno
                     placeholder={schema.placeholder}
                     clearable={schema.clearable}
                     debounceMs={schema.debounceMs}
+                    align={schema.align}
                     disabled={isDisabled}
                     dirty={isDirty}
                     invalid={isInvalid}

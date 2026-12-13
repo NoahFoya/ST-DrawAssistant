@@ -23,8 +23,8 @@
     flex: 0 1 240px;
     min-width: 0;
     height: 32px;
-    /* 右侧内边距预留 28px 防止长文字与内联箭头重叠 */
-    padding: 0 28px 0 10px;
+    /* 对称预留 28px 留白，保障居中文字视觉正中且不与内联箭头重叠 */
+    padding: 0 28px;
     box-sizing: border-box;
     border-radius: var(--da-radius-input, 8px);
     border: 1px solid var(--da-border-color);
@@ -37,8 +37,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    text-align: left;
-    text-align-last: left;
+    text-align: center;
+    text-align-last: center;
     background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='rgba(156, 163, 175, 0.85)' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
     background-repeat: no-repeat;
     background-position: right 8px center;
@@ -130,6 +130,7 @@
     min-width: 0;
     max-width: 100%;
     flex: 1 1 auto;
+    padding-left: 28px;
     padding-right: 28px;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -187,12 +188,13 @@
 }
 
 .da-searchable-select__trigger {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
     width: 100%;
     height: 32px;
-    padding: 0 8px 0 10px;
+    padding: 0 28px;
     box-sizing: border-box;
     border-radius: var(--da-radius-input, 8px);
     border: 1px solid var(--da-border-color);
@@ -228,13 +230,17 @@
     box-shadow: 0 0 0 1px var(--da-color-error);
 }
 
+.da-searchable-select__trigger:has(.da-searchable-select__clear) {
+    padding: 0 46px;
+}
+
 .da-searchable-select__value {
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    text-align: left;
+    text-align: center;
 }
 
 .da-searchable-select__value.is-placeholder {
@@ -242,6 +248,10 @@
 }
 
 .da-searchable-select__clear {
+    position: absolute;
+    right: 26px;
+    top: 50%;
+    transform: translateY(-50%);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -263,16 +273,26 @@
 }
 
 .da-searchable-select__chevron {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--da-text-secondary);
+    pointer-events: none;
     flex-shrink: 0;
     transition: transform 0.15s ease;
 }
 
 .da-searchable-select.is-open .da-searchable-select__chevron {
-    transform: rotate(180deg);
+    transform: translateY(-50%) rotate(180deg);
+}
+
+.da-searchable-select__search-bar .da-searchable-select__clear {
+    position: static;
+    transform: none;
 }
 
 /* 悬浮搜索下拉菜单（挂载至 body 防止滚动容器裁切） */
@@ -398,6 +418,18 @@
 .da-fqp-row__control .da-searchable-select__trigger {
     height: 28px;
     font-size: 12px;
-    padding: 0 6px 0 8px;
+    padding: 0 24px;
+}
+
+.da-fqp-row__control .da-searchable-select__trigger:has(.da-searchable-select__clear) {
+    padding: 0 42px;
+}
+
+.da-fqp-row__control .da-searchable-select__chevron {
+    right: 6px;
+}
+
+.da-fqp-row__control .da-searchable-select__clear {
+    right: 22px;
 }
 

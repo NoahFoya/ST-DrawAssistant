@@ -44,6 +44,63 @@
     gap: 8px;
 }
 
+.da-ai-preset-status-area {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.da-ai-binding-status-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 7px 12px;
+    border-radius: var(--da-radius-md, 8px);
+    background: var(--da-surface-card, var(--da-bg-card));
+    border: 1px solid var(--da-border-subtle, var(--da-border-color));
+    font-size: var(--da-font-size-xs, 12px);
+}
+
+.da-ai-binding-status-label {
+    color: var(--da-text-secondary);
+    font-weight: 500;
+}
+
+.da-ai-binding-status-badges {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.da-ai-binding-status-unbound {
+    color: var(--da-text-muted);
+}
+
+.da-ai-compat-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px 12px;
+    border-radius: var(--da-radius-md, 8px);
+    background: rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.1);
+    border: 1px solid rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.35);
+    color: var(--da-color-warn);
+    font-size: var(--da-font-size-xs, 12px);
+}
+
+.da-ai-compat-notice__text {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 200px;
+    line-height: 1.4;
+}
+
 .da-ai-params-rows {
     display: flex;
     flex-direction: column;
@@ -192,12 +249,32 @@
     align-items: center;
     padding: 2px 7px;
     border-radius: var(--da-radius-sm, 6px);
+    font-family: var(--da-font-mono, monospace);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--da-accent-color);
+    border: 1px dashed rgba(var(--da-accent-rgb), 0.35);
+    background: rgba(var(--da-accent-rgb), 0.08);
+}
+
+.da-ai-scope-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
     font-size: 11px;
     font-weight: 500;
     line-height: 1.35;
     color: var(--da-text-secondary);
-    border: 1px dashed var(--da-border-color);
+    border: 1px solid var(--da-border-subtle);
     background: var(--da-bg-tertiary);
+}
+
+.da-ai-scope-pill.is-unused {
+    color: var(--da-color-warn);
+    border-color: rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.32);
+    background: rgba(var(--da-color-warn-rgb, 245, 158, 11), 0.08);
 }
 
 .da-ai-entry-right {
@@ -228,8 +305,58 @@
 
 .da-ai-entry-meta-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.6fr) minmax(130px, 1fr);
+    gap: 10px;
+}
+
+.da-ai-marker-info-box {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 10px;
+    border-radius: var(--da-radius-sm, 6px);
+    border: 1px dashed rgba(var(--da-accent-rgb), 0.3);
+    background: var(--da-bg-input);
+}
+
+.da-ai-marker-info-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.da-ai-marker-info-title {
+    font-size: var(--da-font-size-xs, 12px);
+    font-weight: 600;
+    color: var(--da-text-primary);
+}
+
+.da-ai-marker-meta-row {
+    display: grid;
+    grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
+    align-items: end;
+    gap: 10px;
+}
+
+.da-ai-marker-role-hint {
+    font-size: var(--da-font-size-xs, 12px);
+    color: var(--da-text-secondary);
+    line-height: 1.45;
+    padding-bottom: 5px;
+}
+
+.da-ai-wrapper-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
+}
+
+.da-ai-field-subhint {
+    font-size: 11.5px;
+    color: var(--da-text-muted);
+    line-height: 1.4;
 }
 
 .da-ai-entry-field {
@@ -339,6 +466,25 @@
     overflow-y: auto;
 }
 
+.da-ai-draft-preview-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.da-ai-preview-omitted-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: var(--da-radius-sm, 6px);
+    background: rgba(var(--da-accent-rgb), 0.08);
+    border: 1px solid rgba(var(--da-accent-rgb), 0.22);
+    color: var(--da-text-secondary);
+    font-size: var(--da-font-size-xs, 12px);
+    line-height: 1.4;
+}
+
 @media (max-width: 640px) {
     .da-ai-entries-body {
         padding: 10px 12px 12px;
@@ -355,7 +501,8 @@
         justify-content: flex-end;
     }
 
-    .da-ai-entry-meta-grid {
+    .da-ai-entry-meta-grid,
+    .da-ai-marker-meta-row {
         grid-template-columns: minmax(0, 1fr);
     }
 }

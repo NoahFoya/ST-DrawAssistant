@@ -2,23 +2,25 @@
  * 「AI 助手 -> 提示词预设」编排工作台面板 (`PromptsPanel`)。
  *
  * @remarks
- * 采用与全局其他设置页一致的双标准卡片层级：
- * 1. 顶部 `PresetToolbar`（`.da-prompts-preset-bar`）：管理自由预设池的新建、保存、重命名、导入、导出与删空；
- * 2. 卡片 1「模型请求参数」（`.da-ai-params-card`）：集中调节采样温度、最大输出 Token 与推理强度；
- * 3. 卡片 2「提示词编排」（`.da-ai-workbench-card`）：内置轻量化工具栏（新增提示词 / 插入上下文占位 / 展开收起全部）与拖拽重排卡片条目列表。
+ * 采用与具体任务解耦的自由预设编排设计：
+ * 1. 顶部 `PresetToolbar`（`.da-prompts-preset-bar`）：明确区分「新建空白预设」与「另存为副本」，并支持导入导出与删空；
+ * 2. 兼容性状态条（`.da-ai-preset-status-area`）：展示当前预设正被哪些功能绑定及推荐占位缺口提醒（非强制锁死）；
+ * 3. 卡片 1「模型请求参数」（`.da-ai-params-card`）：默认折叠并呈现头部摘要，展开可调温度、最大输出与推理强度；
+ * 4. 卡片 2「提示词编排」（`.da-ai-workbench-card`）：严格区隔「静态提示词条目」与「唯一动态上下文占位槽」，提供试编译预览。
  */
 
 import type { VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { uiCatalog } from '../../../config/ui-catalog';
-import type {
-    AiMessageRole,
-    AiPromptEntry,
-    AiPromptMarkerType,
-    AiPromptPreset,
-    LlmReasoningEffort,
+import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
+import {
+    isAiPromptMarkerEntry,
+    type AiMessageRole,
+    type AiPromptEntry,
+    type AiPromptPreset,
+    type AiTaskId,
+    type LlmReasoningEffort,
 } from '../../../domain';
-import type { AiTaskMarkerSpec } from '../../../pipeline/llm';
+import type { AiTaskDefinition, AiTaskMarkerDescriptor } from '../../../pipeline/llm';
 import { downloadJsonFile } from '../../../util/browser-io';
 import { Icon } from '../../components/icon';
 import { PresetToolbar, type PresetActionType } from '../../composite/preset-toolbar';
@@ -29,17 +31,21 @@ import {
     ButtonControl,
     CardView,
     FormFieldView,
+    ModalShell,
     NumberInputControl,
     SelectControl,
     SwitchControl,
     TextInputControl,
     TextareaControl,
+    mountModalPortal,
+    type ModalPortalHandle,
 } from '../../framework';
 import { openFloatingSurface, type FloatingMenuEntry } from '../../layout/floating-sheet';
-import type { AiAssistantState } from '../../state/ai-assistant-state';
+import type { AiAssistantState, PresetMarkerGapItem } from '../../state/ai-assistant-state';
 import type { Disposable, SelectOption } from '../../types';
 
 const PROMPTS_UI = uiCatalog.aiAssistant.promptsPanel;
+const TOOLBAR_UI = uiCatalog.providers.shared.presetToolbar;
 
 const ROLE_LABELS: Readonly<Record<AiMessageRole, string>> = {
     system: PROMPTS_UI.entryFields.role.options.system,
@@ -47,8 +53,125 @@ const ROLE_LABELS: Readonly<Record<AiMessageRole, string>> = {
     assistant: PROMPTS_UI.entryFields.role.options.assistant,
 };
 
-function formatMarkerShortLabel(rawLabel: string): string {
-    return rawLabel.replace(/\s*\(@[^)]+\)\s*$/, '').trim() || rawLabel;
+const EFFORT_SHORT_LABELS: Readonly<Record<LlmReasoningEffort, string>> = {
+    default: '默认',
+    none: '关',
+    low: '低',
+    medium: '中',
+    high: '高',
+    max: '最高',
+};
+
+function formatEntryDisplayName(
+    entry: AiPromptEntry,
+    descriptorMap: ReadonlyMap<string, AiTaskMarkerDescriptor>
+): string {
+    if (isAiPromptMarkerEntry(entry)) {
+        return descriptorMap.get(entry.marker)?.label ?? `@${entry.marker}`;
+    }
+    return entry.name;
+}
+
+function DraftCompilePreviewModalContent(props: {
+    readonly state: AiAssistantState;
+    readonly preset: AiPromptPreset;
+    readonly tasks: readonly AiTaskDefinition[];
+    readonly initialTaskId: AiTaskId;
+    readonly descriptorMap: ReadonlyMap<string, AiTaskMarkerDescriptor>;
+    readonly onClose: () => void;
+}): VNode {
+    const { state, preset, tasks, initialTaskId, descriptorMap, onClose } = props;
+    const [selectedTaskId, setSelectedTaskId] = useState<AiTaskId>(
+        initialTaskId || tasks[0]?.taskId || ''
+    );
+    const previewUi = PROMPTS_UI.draftPreviewModal;
+    const activeTask = tasks.find((t) => t.taskId === selectedTaskId) ?? tasks[0];
+    const compiled = activeTask ? state.previewDraftForTask(activeTask.taskId) : null;
+
+    const taskOptions: SelectOption[] = tasks.map((def) => ({
+        value: def.taskId,
+        label: def.label,
+    }));
+
+    const omittedNames =
+        compiled && compiled.omittedEmptyEntryIds.length > 0
+            ? compiled.omittedEmptyEntryIds
+                  .map((id) => {
+                      const found = preset.entries.find((e) => e.id === id);
+                      return found ? formatEntryDisplayName(found, descriptorMap) : id;
+                  })
+                  .join('、')
+            : '';
+
+    return (
+        <ModalShell
+            id="ai-draft-preview-modal"
+            size="md"
+            title={`${previewUi.title} · ${preset.name}`}
+            subtitle={previewUi.subtitle}
+            panelClassName="da-ai-draft-preview-panel"
+            onClose={onClose}
+            footerRight={
+                <ButtonControl
+                    size="sm"
+                    variant="secondary"
+                    label={previewUi.closeBtn}
+                    onClick={onClose}
+                />
+            }
+        >
+            {tasks.length === 0 ? (
+                <div className="da-empty-hint">{previewUi.noTaskHint}</div>
+            ) : (
+                <div className="da-ai-draft-preview-body">
+                    <div className="da-ai-preview-scenario-bar">
+                        <span className="da-ai-inline-label">{previewUi.taskLabel}</span>
+                        <div className="da-ai-preview-scenario-select">
+                            <SelectControl
+                                value={activeTask?.taskId ?? ''}
+                                options={taskOptions}
+                                onChange={(val) => setSelectedTaskId(val as AiTaskId)}
+                            />
+                        </div>
+                    </div>
+
+                    {omittedNames && (
+                        <div className="da-ai-preview-omitted-note">
+                            <Icon name="info" size={14} />
+                            <span>
+                                {formatUiText(previewUi.omittedNoteTemplate, {
+                                    count: compiled!.omittedEmptyEntryIds.length,
+                                    names: omittedNames,
+                                })}
+                            </span>
+                        </div>
+                    )}
+
+                    {!compiled || compiled.previews.length === 0 ? (
+                        <div className="da-empty-hint">{previewUi.emptyHint}</div>
+                    ) : (
+                        <div className="da-ai-preview-list">
+                            {compiled.previews.map((item, idx) => (
+                                <div key={`${item.entryId}_${idx}`} className="da-ai-preview-item">
+                                    <div className="da-ai-preview-item-head">
+                                        <span className="da-ai-preview-seq">#{idx + 1}</span>
+                                        <BadgeView text={item.role} variant="primary" />
+                                        <span className="da-ai-preview-title">
+                                            {item.entryName}
+                                        </span>
+                                        {item.hasImage && (
+                                            <BadgeView text="含图片" variant="success" />
+                                        )}
+                                    </div>
+                                    <pre className="da-ai-preview-text">{item.textPreview}</pre>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+        </ModalShell>
+    );
 }
 
 export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode {
@@ -57,7 +180,10 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 
     const emptyImportInputRef = useRef<HTMLInputElement | null>(null);
     const draft = state.draftPreset.value;
-    const availableMarkers = state.availableMarkers.value;
+    const descriptorList = state.availableMarkerDescriptors.value;
+    const registeredTasks = state.registeredTasks.value;
+    const boundTasks = state.boundTasksForDraft.value;
+    const markerGaps = state.recommendedMarkerGaps.value;
     const presetsList = state.getPresets();
     const dirty = state.presetDirty.value;
 
@@ -72,8 +198,10 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 
     const handleCreatePresetPrompt = async (copyCurrent: boolean) => {
         const name = await ConfirmDialog.prompt({
-            title: copyCurrent ? '另存为新提示词预设' : '新建提示词预设',
-            message: '请输入新提示词预设的名称：',
+            title: copyCurrent ? '另存为新提示词预设（副本）' : '新建空白提示词预设',
+            message: copyCurrent
+                ? '将复制当前预设的参数与条目为新预设，请输入新名称：'
+                : '将创建与具体任务解耦的空白预设（仅含 1 条基础提示词，可按需添加占位槽），请输入名称：',
             placeholder: '例如：识图精简版 / 剧情细节追踪',
             defaultValue:
                 copyCurrent && draft ? `${draft.name} (副本)` : `AI 预设 #${presetsList.length + 1}`,
@@ -155,7 +283,7 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 
     return (
         <div className="da-ai-prompts-panel">
-            {/* 1. 顶部独立预设操作栏 */}
+            {/* 1. 顶部独立预设操作栏（支持明确新建空白 / 另存为副本） */}
             <div className="da-prompts-preset-bar">
                 <PresetToolbar
                     presets={presetsList.map((p) => ({
@@ -164,6 +292,8 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                     }))}
                     activePresetId={draft?.id ?? ''}
                     dirty={dirty}
+                    showNewButton={true}
+                    newButtonTooltip={TOOLBAR_UI.actions.new}
                     onAction={(act, id) => handleToolbarAction(act, id)}
                     onImportFiles={(files) => void handleImportAiPresetFiles(files)}
                 />
@@ -211,7 +341,10 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                 <PromptsWorkbenchBody
                     state={state}
                     draft={draft}
-                    availableMarkers={availableMarkers}
+                    descriptorList={descriptorList}
+                    registeredTasks={registeredTasks}
+                    boundTasks={boundTasks}
+                    markerGaps={markerGaps}
                 />
             )}
         </div>
@@ -221,22 +354,29 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 function PromptsWorkbenchBody(props: {
     readonly state: AiAssistantState;
     readonly draft: AiPromptPreset;
-    readonly availableMarkers: readonly AiTaskMarkerSpec[];
+    readonly descriptorList: readonly AiTaskMarkerDescriptor[];
+    readonly registeredTasks: readonly AiTaskDefinition[];
+    readonly boundTasks: readonly AiTaskDefinition[];
+    readonly markerGaps: readonly PresetMarkerGapItem[];
 }): VNode {
-    const { state, draft, availableMarkers } = props;
+    const { state, draft, descriptorList, registeredTasks, boundTasks, markerGaps } = props;
     const [dragFromIdx, setDragFromIdx] = useState<number | null>(null);
     const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
-    const [paramsOpen, setParamsOpen] = useState<boolean>(true);
+    const [paramsOpen, setParamsOpen] = useState<boolean>(false);
     const markerMenuRef = useRef<Disposable | null>(null);
+    const previewPortalRef = useRef<ModalPortalHandle | null>(null);
 
     useEffect(() => {
         return () => {
             markerMenuRef.current?.dispose();
             markerMenuRef.current = null;
+            previewPortalRef.current?.dispose();
+            previewPortalRef.current = null;
         };
     }, []);
 
     const expandedIds = state.expandedEntryIds.value;
+    const draftMarkerSet = state.draftMarkerSet.value;
     const hasAnyExpanded = draft.entries.some((entry) => expandedIds.has(entry.id));
 
     const roleOptions: SelectOption[] = [
@@ -245,18 +385,12 @@ function PromptsWorkbenchBody(props: {
         { value: 'assistant', label: PROMPTS_UI.entryFields.role.options.assistant },
     ];
 
-    const markerLabelMap = new Map<string, string>();
-    for (const spec of availableMarkers) {
-        markerLabelMap.set(spec.type, formatMarkerShortLabel(spec.label));
+    const descriptorMap = new Map<string, AiTaskMarkerDescriptor>();
+    for (const spec of descriptorList) {
+        descriptorMap.set(spec.type, spec);
     }
 
-    const markerOptions: SelectOption[] = [
-        { value: 'none', label: PROMPTS_UI.entryFields.marker.options.none },
-        ...availableMarkers.map((spec) => ({
-            value: spec.type,
-            label: `${formatMarkerShortLabel(spec.label)} (@${spec.type})`,
-        })),
-    ];
+    const boundTaskIdSet = new Set(boundTasks.map((t) => t.taskId));
 
     const effortOptions: SelectOption[] = [
         { value: 'default', label: PROMPTS_UI.paramsFields.reasoningEffort.options.default },
@@ -269,20 +403,73 @@ function PromptsWorkbenchBody(props: {
 
     const handleOpenMarkerMenu = (anchorEl: HTMLElement | null) => {
         if (!anchorEl) return;
-        const menuEntries: FloatingMenuEntry[] = availableMarkers.map((spec) => ({
-            type: 'item',
-            id: spec.type,
-            badgeText: `@${spec.type}`,
-            label: formatMarkerShortLabel(spec.label),
-            onSelect: () => state.addMarkerEntry(spec.type, spec.label),
-        }));
+
+        const universalItems: AiTaskMarkerDescriptor[] = [];
+        const exclusiveGroups = new Map<string, { label: string; items: AiTaskMarkerDescriptor[] }>();
+
+        for (const spec of descriptorList) {
+            if (spec.sourceTasks.length === 1) {
+                const owner = spec.sourceTasks[0];
+                const existing = exclusiveGroups.get(owner.taskId);
+                if (existing) {
+                    existing.items.push(spec);
+                } else {
+                    exclusiveGroups.set(owner.taskId, {
+                        label: `${owner.shortLabel} · 专属占位`,
+                        items: [spec],
+                    });
+                }
+            } else {
+                universalItems.push(spec);
+            }
+        }
+
+        const buildItemEntry = (spec: AiTaskMarkerDescriptor): FloatingMenuEntry => {
+            const added = draftMarkerSet.has(spec.type);
+            return {
+                type: 'item',
+                id: spec.type,
+                disabled: added,
+                badgeText: added
+                    ? `@${spec.type} · ${PROMPTS_UI.entryFields.markerAlreadyAdded}`
+                    : `@${spec.type}`,
+                label: spec.label,
+                description: added
+                    ? PROMPTS_UI.entryFields.markerAlreadyAddedDesc
+                    : spec.description,
+                onSelect: () => {
+                    state.addMarkerEntry(spec.type);
+                },
+            };
+        };
+
+        const menuEntries: FloatingMenuEntry[] = [];
+        if (universalItems.length > 0) {
+            menuEntries.push({
+                type: 'header',
+                label: PROMPTS_UI.entryFields.markerScopeUniversal,
+            });
+            for (const item of universalItems) {
+                menuEntries.push(buildItemEntry(item));
+            }
+        }
+        for (const group of exclusiveGroups.values()) {
+            menuEntries.push({
+                type: 'header',
+                label: group.label,
+            });
+            for (const item of group.items) {
+                menuEntries.push(buildItemEntry(item));
+            }
+        }
+
         markerMenuRef.current = openFloatingSurface({
             stackId: 'ai-prompt-marker-picker',
             title: PROMPTS_UI.actions.markerMenuTitle,
             anchorRect: anchorEl.getBoundingClientRect(),
             preferredPlacement: 'bottom',
             align: 'start',
-            desktopWidth: 280,
+            desktopWidth: 320,
             entries: menuEntries,
             onClose: () => {
                 markerMenuRef.current = null;
@@ -290,13 +477,95 @@ function PromptsWorkbenchBody(props: {
         });
     };
 
+    const handleOpenDraftPreview = () => {
+        previewPortalRef.current?.dispose();
+        const latestDraft = state.draftPreset.peek() ?? draft;
+        const defaultTaskId = boundTasks[0]?.taskId ?? registeredTasks[0]?.taskId ?? '';
+        const portal = mountModalPortal(
+            (handle) => (
+                <DraftCompilePreviewModalContent
+                    state={state}
+                    preset={latestDraft}
+                    tasks={registeredTasks}
+                    initialTaskId={defaultTaskId}
+                    descriptorMap={descriptorMap}
+                    onClose={() => handle.dispose()}
+                />
+            ),
+            {
+                onDispose: () => {
+                    if (previewPortalRef.current === portal) {
+                        previewPortalRef.current = null;
+                    }
+                },
+            }
+        );
+        previewPortalRef.current = portal;
+    };
+
+    const effortSummary =
+        EFFORT_SHORT_LABELS[draft.params.reasoningEffort] ?? draft.params.reasoningEffort;
+    const paramsSummaryText = `Temp ${draft.params.temperature} · Max ${draft.params.maxTokens} · 思考 ${effortSummary}`;
+    const allMarkersAdded =
+        descriptorList.length > 0 &&
+        descriptorList.every((spec) => draftMarkerSet.has(spec.type));
+
     return (
         <>
-            {/* 2. 卡片 1：模型请求参数 */}
+            {/* 1.5 当前预设绑定关系与兼容性温和提醒 */}
+            <div className="da-ai-preset-status-area">
+                <div className="da-ai-binding-status-bar">
+                    {boundTasks.length > 0 ? (
+                        <>
+                            <span className="da-ai-binding-status-label">
+                                {PROMPTS_UI.bindingStatus.boundPrefix}
+                            </span>
+                            <div className="da-ai-binding-status-badges">
+                                {boundTasks.map((task) => (
+                                    <BadgeView
+                                        key={task.taskId}
+                                        variant="info"
+                                        text={task.shortLabel || task.label}
+                                    />
+                                ))}
+                            </div>
+                        </>
+                    ) : (
+                        <span className="da-ai-binding-status-unbound">
+                            {PROMPTS_UI.bindingStatus.unboundText}
+                        </span>
+                    )}
+                </div>
+
+                {markerGaps.length > 0 && (
+                    <div className="da-ai-compat-notice">
+                        <div className="da-ai-compat-notice__text">
+                            <Icon name="alertTriangle" size={14} />
+                            <span>
+                                {PROMPTS_UI.bindingStatus.missingHintPrefix}
+                                {markerGaps
+                                    .map((g) => `${g.descriptor.label} (@${g.descriptor.type})`)
+                                    .join('、')}
+                            </span>
+                        </div>
+                        <ButtonControl
+                            size="sm"
+                            variant="secondary"
+                            label={PROMPTS_UI.bindingStatus.fixMissingBtn}
+                            onClick={() => {
+                                void state.fixMissingRecommendedMarkers();
+                            }}
+                        />
+                    </div>
+                )}
+            </div>
+
+            {/* 2. 卡片 1：模型请求参数（默认折叠并显示摘要，让出首屏） */}
             <CardView
                 className="da-ai-params-card"
                 title={PROMPTS_UI.paramsCard.title}
                 subtitle={PROMPTS_UI.paramsCard.subtitle}
+                titleBadges={<BadgeView text={paramsSummaryText} variant="neutral" />}
                 actions={
                     <ButtonControl
                         size="sm"
@@ -358,7 +627,7 @@ function PromptsWorkbenchBody(props: {
                 )}
             </CardView>
 
-            {/* 3. 卡片 2：提示词编排（类酒馆卡片列表 + 卡片内置轻工具栏） */}
+            {/* 3. 卡片 2：提示词编排（静态提示词块 + 唯一动态上下文占位槽） */}
             <CardView
                 className="da-ai-workbench-card"
                 title={PROMPTS_UI.orchestratorCard.title}
@@ -380,12 +649,26 @@ function PromptsWorkbenchBody(props: {
                                 variant="secondary"
                                 icon="sparkles"
                                 label={PROMPTS_UI.actions.addMarker}
+                                tooltip={
+                                    allMarkersAdded
+                                        ? PROMPTS_UI.actions.allMarkersAdded
+                                        : PROMPTS_UI.actions.markerMenuTitle
+                                }
+                                disabled={descriptorList.length === 0}
                                 onClick={(e) =>
                                     handleOpenMarkerMenu(e.currentTarget as HTMLElement | null)
                                 }
                             />
                         </div>
                         <div className="da-ai-entries-toolbar__right">
+                            <ButtonControl
+                                size="sm"
+                                variant="ghost"
+                                icon="eye"
+                                label={PROMPTS_UI.actions.previewDraft}
+                                disabled={registeredTasks.length === 0}
+                                onClick={handleOpenDraftPreview}
+                            />
                             <ButtonControl
                                 size="sm"
                                 variant="ghost"
@@ -409,11 +692,25 @@ function PromptsWorkbenchBody(props: {
                     ) : (
                         <div className="da-ai-entries-list">
                             {draft.entries.map((entry: AiPromptEntry, idx: number) => {
+                                const isMarker = isAiPromptMarkerEntry(entry);
                                 const isExpanded = expandedIds.has(entry.id);
                                 const isDraggingTarget = dragOverIdx === idx && dragFromIdx !== idx;
-                                const markerShortLabel = entry.marker
-                                    ? (markerLabelMap.get(entry.marker) ?? `@${entry.marker}`)
-                                    : '';
+                                const descriptor = isMarker
+                                    ? descriptorMap.get(entry.marker)
+                                    : undefined;
+                                const displayName = isMarker
+                                    ? descriptor?.label ?? `@${entry.marker}`
+                                    : entry.name;
+                                const sourceTasks = descriptor?.sourceTasks ?? [];
+                                const isUnusedByBound =
+                                    isMarker &&
+                                    boundTasks.length > 0 &&
+                                    sourceTasks.length > 0 &&
+                                    !sourceTasks.some((t) => boundTaskIdSet.has(t.taskId));
+                                const scopeText =
+                                    sourceTasks.length === 1
+                                        ? sourceTasks[0].shortLabel
+                                        : PROMPTS_UI.entryFields.markerScopeUniversal;
 
                                 return (
                                     <div
@@ -421,7 +718,7 @@ function PromptsWorkbenchBody(props: {
                                         className={[
                                             'da-ai-entry-item',
                                             entry.enabled ? 'is-enabled' : 'is-disabled',
-                                            entry.marker ? 'is-marker' : '',
+                                            isMarker ? 'is-marker' : 'is-prompt',
                                             isDraggingTarget ? 'is-drag-over' : '',
                                         ]
                                             .filter(Boolean)
@@ -469,11 +766,24 @@ function PromptsWorkbenchBody(props: {
                                                 className="da-ai-entry-title-area"
                                                 onClick={() => state.toggleEntryExpanded(entry.id)}
                                             >
-                                                <span className="da-ai-entry-name">{entry.name}</span>
-                                                {entry.marker && (
-                                                    <span className="da-ai-marker-pill">
-                                                        {markerShortLabel}
-                                                    </span>
+                                                <span className="da-ai-entry-name">
+                                                    {displayName}
+                                                </span>
+                                                {isMarker && (
+                                                    <>
+                                                        <span className="da-ai-marker-pill">
+                                                            @{entry.marker}
+                                                        </span>
+                                                        <span
+                                                            className={`da-ai-scope-pill${
+                                                                isUnusedByBound ? ' is-unused' : ''
+                                                            }`}
+                                                        >
+                                                            {isUnusedByBound
+                                                                ? `${scopeText} · ${PROMPTS_UI.entryFields.markerUnusedByBound}`
+                                                                : scopeText}
+                                                        </span>
+                                                    </>
                                                 )}
                                             </div>
 
@@ -493,15 +803,25 @@ function PromptsWorkbenchBody(props: {
                                                         icon="chevronDown"
                                                         onClick={() => state.moveEntry(idx, idx + 1)}
                                                     />
+                                                    {!isMarker && (
+                                                        <ButtonControl
+                                                            variant="icon"
+                                                            tooltip={
+                                                                PROMPTS_UI.actions.duplicateEntry
+                                                            }
+                                                            icon="copy"
+                                                            onClick={() => {
+                                                                void state.duplicateEntry(entry.id);
+                                                            }}
+                                                        />
+                                                    )}
                                                     <ButtonControl
                                                         variant="icon"
-                                                        tooltip={PROMPTS_UI.actions.duplicateEntry}
-                                                        icon="copy"
-                                                        onClick={() => state.duplicateEntry(entry.id)}
-                                                    />
-                                                    <ButtonControl
-                                                        variant="icon"
-                                                        tooltip={PROMPTS_UI.actions.deleteEntry}
+                                                        tooltip={
+                                                            isMarker
+                                                                ? PROMPTS_UI.actions.removeMarker
+                                                                : PROMPTS_UI.actions.deleteEntry
+                                                        }
                                                         icon="trash"
                                                         onClick={() => state.removeEntry(entry.id)}
                                                     />
@@ -515,121 +835,177 @@ function PromptsWorkbenchBody(props: {
                                             </div>
                                         </div>
 
-                                        {isExpanded && (
-                                            <div className="da-ai-entry-drawer">
-                                                <div className="da-ai-entry-meta-grid">
-                                                    <div className="da-ai-entry-field">
-                                                        <label className="da-ai-inline-label">
-                                                            {PROMPTS_UI.entryFields.name.label}
-                                                        </label>
-                                                        <TextInputControl
-                                                            value={entry.name}
-                                                            placeholder={
-                                                                PROMPTS_UI.entryFields.name
-                                                                    .placeholder
-                                                            }
-                                                            debounceMs={120}
-                                                            onChange={(val) =>
-                                                                state.updateEntry(entry.id, {
-                                                                    name: val,
-                                                                })
-                                                            }
-                                                        />
+                                        {isExpanded &&
+                                            (isMarker ? (
+                                                <div className="da-ai-entry-drawer">
+                                                    <div className="da-ai-marker-info-box">
+                                                        <div className="da-ai-marker-info-head">
+                                                            <span className="da-ai-marker-info-title">
+                                                                {PROMPTS_UI.entryFields.markerBadgePrefix}
+                                                                ：{displayName}
+                                                            </span>
+                                                            <span className="da-ai-marker-pill">
+                                                                @{entry.marker}
+                                                            </span>
+                                                            <span className="da-ai-scope-pill">
+                                                                {scopeText}
+                                                            </span>
+                                                        </div>
+                                                        <div className="da-ai-marker-hint-text">
+                                                            {descriptor?.description ||
+                                                                (entry.marker === 'reference_image'
+                                                                    ? PROMPTS_UI.entryFields.content
+                                                                          .imageMarkerHint
+                                                                    : PROMPTS_UI.entryFields.content
+                                                                          .textMarkerHint)}
+                                                        </div>
                                                     </div>
 
-                                                    <div className="da-ai-entry-field">
-                                                        <label className="da-ai-inline-label">
-                                                            {PROMPTS_UI.entryFields.role.label}
-                                                        </label>
-                                                        <SelectControl
-                                                            value={entry.role}
-                                                            options={roleOptions}
-                                                            onChange={(val) =>
-                                                                state.updateEntry(entry.id, {
-                                                                    role: val as AiMessageRole,
-                                                                })
-                                                            }
-                                                        />
-                                                    </div>
-
-                                                    <div className="da-ai-entry-field">
-                                                        <label className="da-ai-inline-label">
-                                                            {PROMPTS_UI.entryFields.marker.label}
-                                                        </label>
-                                                        <SelectControl
-                                                            value={entry.marker ?? 'none'}
-                                                            options={markerOptions}
-                                                            onChange={(val) =>
-                                                                state.updateEntry(entry.id, {
-                                                                    marker:
-                                                                        val === 'none'
-                                                                            ? null
-                                                                            : (val as AiPromptMarkerType),
-                                                                })
-                                                            }
-                                                        />
-                                                    </div>
-                                                </div>
-
-                                                {entry.marker && (
-                                                    <div className="da-ai-marker-hint-bar">
-                                                        <span className="da-ai-marker-hint-text">
+                                                    <div className="da-ai-marker-meta-row">
+                                                        <div className="da-ai-entry-field">
+                                                            <label className="da-ai-inline-label">
+                                                                {PROMPTS_UI.entryFields.role.label}
+                                                            </label>
+                                                            <SelectControl
+                                                                value={entry.role}
+                                                                options={roleOptions}
+                                                                onChange={(val) =>
+                                                                    state.updateMarkerEntry(
+                                                                        entry.id,
+                                                                        {
+                                                                            role: val as AiMessageRole,
+                                                                        }
+                                                                    )
+                                                                }
+                                                            />
+                                                        </div>
+                                                        <div className="da-ai-marker-role-hint">
                                                             {entry.marker === 'reference_image'
                                                                 ? PROMPTS_UI.entryFields.content
                                                                       .imageMarkerHint
                                                                 : PROMPTS_UI.entryFields.content
                                                                       .textMarkerHint}
-                                                        </span>
-                                                        {entry.marker !== 'reference_image' &&
-                                                            !entry.content.includes(
-                                                                '{{marker_content}}'
-                                                            ) && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="da-ai-snippet-chip"
-                                                                    onClick={() =>
-                                                                        state.insertMarkerTokenInEntry(
-                                                                            entry.id
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    {
-                                                                        PROMPTS_UI.actions
-                                                                            .insertMarkerToken
-                                                                    }
-                                                                </button>
-                                                            )}
+                                                        </div>
                                                     </div>
-                                                )}
 
-                                                <div className="da-ai-entry-field">
-                                                    <label className="da-ai-inline-label">
-                                                        {entry.marker &&
-                                                        entry.marker !== 'reference_image'
-                                                            ? PROMPTS_UI.entryFields.content
-                                                                  .wrapperLabel
-                                                            : PROMPTS_UI.entryFields.content.label}
-                                                    </label>
-                                                    <TextareaControl
-                                                        value={entry.content}
-                                                        placeholder={
-                                                            entry.marker &&
-                                                            entry.marker !== 'reference_image'
+                                                    <div className="da-ai-entry-field">
+                                                        <div className="da-ai-wrapper-label-row">
+                                                            <label className="da-ai-inline-label">
+                                                                {entry.marker === 'reference_image'
+                                                                    ? PROMPTS_UI.entryFields.content
+                                                                          .imageWrapperLabel
+                                                                    : PROMPTS_UI.entryFields.content
+                                                                          .wrapperLabel}
+                                                            </label>
+                                                            {entry.marker !== 'reference_image' &&
+                                                                !(entry.wrapper || '').includes(
+                                                                    '{{marker_content}}'
+                                                                ) && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="da-ai-snippet-chip"
+                                                                        onClick={() =>
+                                                                            state.insertMarkerTokenInEntry(
+                                                                                entry.id
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        {
+                                                                            PROMPTS_UI.actions
+                                                                                .insertMarkerToken
+                                                                        }
+                                                                    </button>
+                                                                )}
+                                                        </div>
+                                                        <div className="da-ai-field-subhint">
+                                                            {entry.marker === 'reference_image'
                                                                 ? PROMPTS_UI.entryFields.content
-                                                                      .markerPlaceholder
+                                                                      .imageWrapperSubhint
                                                                 : PROMPTS_UI.entryFields.content
-                                                                      .placeholder
-                                                        }
-                                                        rows={entry.marker ? 3 : 4}
-                                                        onChange={(val) =>
-                                                            state.updateEntry(entry.id, {
-                                                                content: val,
-                                                            })
-                                                        }
-                                                    />
+                                                                      .wrapperSubhint}
+                                                        </div>
+                                                        <TextareaControl
+                                                            value={entry.wrapper || ''}
+                                                            placeholder={
+                                                                entry.marker === 'reference_image'
+                                                                    ? PROMPTS_UI.entryFields.content
+                                                                          .imagePlaceholder
+                                                                    : PROMPTS_UI.entryFields.content
+                                                                          .markerPlaceholder
+                                                            }
+                                                            rows={3}
+                                                            onChange={(val) =>
+                                                                state.updateMarkerEntry(entry.id, {
+                                                                    wrapper: val,
+                                                                })
+                                                            }
+                                                        />
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        )}
+                                            ) : (
+                                                <div className="da-ai-entry-drawer">
+                                                    <div className="da-ai-entry-meta-grid">
+                                                        <div className="da-ai-entry-field">
+                                                            <label className="da-ai-inline-label">
+                                                                {PROMPTS_UI.entryFields.name.label}
+                                                            </label>
+                                                            <TextInputControl
+                                                                value={entry.name}
+                                                                placeholder={
+                                                                    PROMPTS_UI.entryFields.name
+                                                                        .placeholder
+                                                                }
+                                                                debounceMs={120}
+                                                                onChange={(val) =>
+                                                                    state.updatePromptEntry(
+                                                                        entry.id,
+                                                                        {
+                                                                            name: val,
+                                                                        }
+                                                                    )
+                                                                }
+                                                            />
+                                                        </div>
+
+                                                        <div className="da-ai-entry-field">
+                                                            <label className="da-ai-inline-label">
+                                                                {PROMPTS_UI.entryFields.role.label}
+                                                            </label>
+                                                            <SelectControl
+                                                                value={entry.role}
+                                                                options={roleOptions}
+                                                                onChange={(val) =>
+                                                                    state.updatePromptEntry(
+                                                                        entry.id,
+                                                                        {
+                                                                            role: val as AiMessageRole,
+                                                                        }
+                                                                    )
+                                                                }
+                                                            />
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="da-ai-entry-field">
+                                                        <label className="da-ai-inline-label">
+                                                            {PROMPTS_UI.entryFields.content.label}
+                                                        </label>
+                                                        <TextareaControl
+                                                            value={entry.content}
+                                                            placeholder={
+                                                                PROMPTS_UI.entryFields.content
+                                                                    .placeholder
+                                                            }
+                                                            rows={4}
+                                                            onChange={(val) =>
+                                                                state.updatePromptEntry(entry.id, {
+                                                                    content: val,
+                                                                })
+                                                            }
+                                                        />
+                                                    </div>
+                                                </div>
+                                            ))}
                                     </div>
                                 );
                             })}
