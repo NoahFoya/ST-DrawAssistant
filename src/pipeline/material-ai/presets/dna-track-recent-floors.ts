@@ -33,7 +33,8 @@ export const BUILTIN_DNA_TRACK_RECENT_FLOORS_PRESET: AiPromptPreset = {
                 '1. 仅输出白名单内的操作类型与合法部位键；绝不允许修改角色或服装的 name、trigger 或 avatarId。',
                 '2. 优先使用 add_tags / remove_tags 精准增删变化标签，不要无故整段清空无关原有标签。',
                 '3. 若剧情明确换穿了另一套已有服装请使用 unbind_outfit 解绑旧服装并用 bind_outfit 绑定新服装；若穿着了全新款式服装且任务允许新建服装，可使用 create_outfit 并绑定。',
-                '4. 每条操作都必须提供简短清晰的中文 reason 字段说明依据。',
+                '4. 执行 create_character 或 create_outfit 时，必须填写清晰具体、细节丰富的纯自然语言中文 description，充分还原外貌特征、各部位细节或服饰版型材质配色，不混入下划线标签码；对已有档案，仅当发生永久外貌变动（如永久剪发、不可逆伤疤、永久纹身）或原 description 为空缺失时，才用 update_meta 更新 description，临时穿脱、湿透、凌乱等短期变化只修改 parts 对应状态层。',
+                '5. 每条操作都必须提供简短清晰的中文 reason 字段说明依据。',
             ].join('\n'),
         },
         {

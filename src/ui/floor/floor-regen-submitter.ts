@@ -23,8 +23,6 @@ import { imageActionPanel } from '../media/image-action-panel';
 
 export interface FloorRegenSpecOptions {
     record?: StoredImageRecord;
-    fallbackRawPrompt?: string;
-    fallbackRawNegativePrompt?: string;
     replayMode: ReplayMode;
     seedMode: SeedMode;
     editedPrompt: string;
@@ -104,8 +102,6 @@ export class FloorRegenSubmitter {
                     },
                     {
                         record,
-                        fallbackRawPrompt: rawPrompt,
-                        fallbackRawNegativePrompt: record?.metadata?.rawNegativePrompt,
                         replayMode: decision.replayMode,
                         seedMode: decision.seedMode,
                         editedPrompt: decision.prompt,
@@ -127,8 +123,6 @@ export class FloorRegenSubmitter {
                     },
                     {
                         record,
-                        fallbackRawPrompt: rawPrompt,
-                        fallbackRawNegativePrompt: record?.metadata?.rawNegativePrompt,
                         replayMode: decision.replayMode,
                         seedMode: decision.seedMode,
                         editedPrompt: inpaintData.prompt,

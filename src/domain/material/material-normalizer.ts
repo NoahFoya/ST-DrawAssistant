@@ -116,7 +116,7 @@ export const CHARACTER_PART_DEFS: readonly MaterialPartDef<CharacterPartKey>[] =
         label: '外貌/体型',
         hint: '整体体型、身高比例、肤色与种族（如 fair_skin, slender, elf）',
         placeholder: '例如: fair_skin, slender, petite',
-        extractAliases: ['APPEARANCE', 'PHYSIQUE', 'GENERAL', 'OVERALL', '外貌/体型', '外貌与身材', '外貌与体型', '外貌', '身材'],
+        extractAliases: ['APPEARANCE', '外貌/体型', '外貌与身材', '外貌与体型', '外貌', '身材'],
     },
     {
         key: 'hair',
@@ -232,7 +232,7 @@ export const OUTFIT_PART_DEFS: readonly MaterialPartDef<OutfitPartKey>[] = [
         label: '整体风格',
         hint: '高权重套装主题标签与主配色（如 school_uniform, serafuku；无固定套装风格可留空）',
         placeholder: '例如: school_uniform, serafuku',
-        extractAliases: ['STYLE', 'THEME', 'OVERALL', '整体风格', '风格', '套装主题'],
+        extractAliases: ['STYLE', '整体风格', '风格', '套装主题'],
     },
     {
         key: 'headwear',

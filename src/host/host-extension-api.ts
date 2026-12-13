@@ -21,12 +21,10 @@ export const DEFAULT_HOST_EXTENSION_TARGETS: ReadonlyArray<HostExtensionTarget> 
 
 /**
  * SillyTavern `/api/extensions/update` 实际响应结构：
- * `{ shortCommitHash, extensionPath, isUpToDate, remoteUrl }`；
- * 同时兼容部分测试或衍生端返回 `currentCommitHash`。
+ * `{ shortCommitHash, extensionPath, isUpToDate, remoteUrl }`。
  */
 export interface HostExtensionUpdateResponse {
     readonly shortCommitHash?: string;
-    readonly currentCommitHash?: string;
     readonly isUpToDate?: boolean;
     readonly remoteUrl?: string;
     readonly extensionPath?: string;

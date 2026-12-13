@@ -1074,10 +1074,8 @@ export class ComfyUIProvider extends BaseGenerationProvider {
 
         if (isInpaintMode && uploadedInitImageName) {
             variables['input_image'] = uploadedInitImageName;
-            variables['inpaint_image'] = uploadedInitImageName;
             if (uploadedMaskImageName) {
                 variables['inpaint_mask'] = uploadedMaskImageName;
-                variables['mask_image'] = uploadedMaskImageName;
             }
             variables['mask_blur'] = (params.maskBlur ?? 4) as number;
         }

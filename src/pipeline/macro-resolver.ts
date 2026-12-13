@@ -7,11 +7,9 @@
  *    - 前段匹配素材库格式预设中的宏规则（如 `closeup` / `upper` / `cowboy` / `full` / `bust` / `crotch` 等）；
  *    - 后段匹配该类型的固定状态后缀（角色: `covered` / `exposed` / `nude`；服装: `intact` / `disheveled`）；
  *    - 展开时按标准部位顺序依次加载各选中部位的 `通用tags + [状态]tags` 并去重。
- * 2. 缺省状态降级 (`$名称-宏$`):
- *    - 仅作解析器回退策略，不鼓励 AI 省略状态；省略状态时仅展开选中部位的 `通用tags`。
- * 3. 无后缀调用 (`$名称$`):
- *    - 若档案配有专属触发词 (`data.trigger`)，仅展开触发词；不支持直接调用部位或叠加多段后缀。
- * 4. 防循环嵌套、上下文复用与匹配优先级：
+ * 2. 无后缀调用 (`$名称$`):
+ *    - 若档案配有专属触发词 (`data.trigger`)，仅展开触发词；不支持直接调用部位、缺少 `-状态` 的 `$名称-宏$` 或叠加多段后缀。
+ * 3. 防循环嵌套、上下文复用与匹配优先级：
  *    - 自动剥离部位文本内混入的 `$...$` 标记；单次请求或校验流程可复用 {@link MacroResolutionContext} 避免重复构建条目与规则表；
  *    - {@link scanPromptMacros} 统一提供带精确字符下标偏移的 `MacroScanResult`，同时支撑提示词展开与编辑框诊断高亮。
  */
@@ -68,8 +66,8 @@ interface SuffixResolutionAnalysis {
     readonly unknownSuffixes: string[];
     /** 按标准部位顺序提取出的非空部位标签段落 */
     readonly partSegments: string[];
-    /** 命中降级无状态调用（仅输出通用 tags） */
-    readonly isStateFallback?: boolean;
+    /** 命中宏名但缺少必需的 `-状态` 后缀 */
+    readonly missingState?: boolean;
 }
 
 /** 宏解析结果结构 */
@@ -240,7 +238,7 @@ function buildMacroRuleMap(
 }
 
 /**
- * 解析角色或服装的 `$名称-宏-状态$` 后缀（兼容省略状态的 `$名称-宏$` 回退策略）。
+ * 解析角色或服装的 `$名称-宏-状态$` 后缀（严格要求完整两段后缀，缺少 `-状态` 时直接判为无效）。
  */
 function analyzeMaterialSuffixes(
     kind: 'character' | 'outfit',
@@ -268,28 +266,11 @@ function analyzeMaterialSuffixes(
     const macroParts = ruleMap.get(macroKey);
 
     if (rawSegments.length === 1) {
-        if (!macroParts) {
-            return {
-                matchedTokens: [],
-                unknownSuffixes: [macroSeg],
-                partSegments: [],
-            };
-        }
-        // 降级回退：仅命中宏名但缺少状态后缀时，仅加载各选中部位的通用 tags
-        const selectedParts = new Set(macroParts);
-        const partSegments: string[] = [];
-        for (const def of partDefs) {
-            if (!selectedParts.has(def.key)) continue;
-            const resolved = resolvePartTagsForState(parts[def.key] || '', undefined);
-            if (resolved) {
-                partSegments.push(resolved);
-            }
-        }
         return {
-            matchedTokens: [macroKey],
-            unknownSuffixes: [],
-            partSegments,
-            isStateFallback: true,
+            matchedTokens: macroParts ? [macroKey] : [],
+            unknownSuffixes: macroParts ? [] : [macroSeg],
+            partSegments: [],
+            missingState: Boolean(macroParts),
         };
     }
 
@@ -484,7 +465,10 @@ function pickBestSuffixCandidate(
             }
             const remainder = token.slice(alias.length + 1);
             const analysis = analyzeMaterialSuffixes(entry.kind, remainder, entry.parts, ruleMap);
-            const valid = analysis.unknownSuffixes.length === 0 && analysis.matchedTokens.length > 0;
+            const valid =
+                analysis.unknownSuffixes.length === 0 &&
+                analysis.matchedTokens.length > 0 &&
+                !analysis.missingState;
             candidates.push({
                 entry,
                 alias,
@@ -627,28 +611,32 @@ function evaluateMacroToken(
         return evaluated;
     }
 
-    // 2. 前缀后缀匹配（$名称-宏-状态$，兼容缺省状态的 $名称-宏$ 回退）
+    // 2. 前缀后缀匹配（严格要求 $名称-宏-状态$）
     const bestCandidate = pickBestSuffixCandidate(innerToken, context);
     if (bestCandidate) {
         const { entry: bestEntry, analysis } = bestCandidate;
-        const expandedTags = dedupeCommaTags([
-            bestEntry.triggerTags,
-            ...analysis.partSegments,
-        ]);
         const valid =
-            analysis.unknownSuffixes.length === 0 && analysis.matchedTokens.length > 0;
+            analysis.unknownSuffixes.length === 0 &&
+            analysis.matchedTokens.length > 0 &&
+            !analysis.missingState;
+        const expandedTags = valid
+            ? dedupeCommaTags([bestEntry.triggerTags, ...analysis.partSegments])
+            : '';
 
         let status: 'active' | 'invalid';
         let reason: string;
         if (analysis.matchedTokens.length === 0 && analysis.unknownSuffixes.length === 0) {
             status = 'invalid';
             reason = `「${bestEntry.name}」末尾的宏后缀为空，请使用 $名称-宏-状态$ 格式或移除末尾 "-"（生图时将自动清空）`;
+        } else if (analysis.missingState) {
+            status = 'invalid';
+            const allowedStates = (
+                bestEntry.kind === 'character' ? CHARACTER_PART_STATES : OUTFIT_PART_STATES
+            ).join('/');
+            reason = `「${bestEntry.name}」的宏 [${analysis.matchedTokens[0]}] 缺少状态后缀，请使用 $${bestEntry.name}-${analysis.matchedTokens[0]}-状态$ 格式（可选状态: ${allowedStates}；生图时将自动清空）`;
         } else if (!valid) {
             status = 'invalid';
             reason = `「${bestEntry.name}」包含无效后缀: ${analysis.unknownSuffixes.join(', ')}（请使用 $名称-宏-状态$，不支持直接部位调用或叠加；生图时将自动清空）`;
-        } else if (analysis.isStateFallback) {
-            status = 'active';
-            reason = `已匹配「${bestEntry.name}」宏 [${analysis.matchedTokens[0]}]（未指定状态后缀，降级仅输出通用标签）`;
         } else {
             status = 'active';
             reason = `已匹配「${bestEntry.name}」[$${bestEntry.name}-${analysis.matchedTokens.join('-')}$]`;

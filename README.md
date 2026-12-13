@@ -65,8 +65,8 @@ ST-DrawAssistant 是一款运行于 SillyTavern Web 端的纯客户端 AI 绘画
 | **SD-WebUI / Forge** | 本地地址，拉取底模、VAE、LoRA、采样器与调度器 | 支持 | 支持 | 接入 `txt2img` 与 `img2img`；支持高分辨率修复 (Hires.fix)、CLIP 跳过层数与 `<lora:...>` 自动注入 |
 | **NovelAI** | 内置官方地址、NovelAI 反代（纯官方协议）与第三方中转三档独立配置；使用静态模型列表与自定义模型覆写，不拉取远端模型表 | 支持 | 不支持 | 自动区分 V3（扁平参数、SMEA、Decrisper、Variety+）、V4 / V4.5（`v4_prompt`、`[Base]`/`[Char]` 多角色分块、Variety+）与 V5（High / Medium Effort、Straight Alpha 透明背景与统一调度器）；完整原样保留 `(tag)`、`weight::tag::` 等官方提示词权重与画师串；按 64 像素取整分辨率，并开放官方画质标签 (`qualityToggle`) 与官方负向预设 (`Heavy` / `Light` / `Human` / `Furry` / `关闭`，默认开启) |
 | **OpenAI 兼容** | 官方、SiliconFlow 与自定义档位；尝试拉取模型列表或手动填写模型标识 | 不支持 | 不支持 | 按模型标识自适应参数（GPT Image 画质/透明背景/输出格式/`auto` 尺寸及 `transparent`+`jpeg` 互斥校验、非硅基兼容端省略 `size` 的自适应尺寸与 SiliconFlow 参数映射）；支持自定义请求参数 JSON |
-| **Google Gemini** | 官方地址与自定义中转档位；分页拉取支持 `generateContent` 的图像模型列表（不含 `imagen-*`）或手填 | 不支持 | 不支持 | 按模型能力自适应显示画幅比例（含 `auto` 由模型决定）与分辨率档位（`512` / `1K` / `2K` / `4K`）；重绘传入底图时校验格式并附带为参考图（记录 `img2img`）；支持自定义请求参数 JSON |
-| **xAI Grok** | 官方地址与自定义中转档位；拉取 Grok 图像模型列表或手填 | 不支持 | 不支持 | 按模型能力控制 `grok-imagine-image` 与 `grok-imagine-image-2.0` 等模型的原生画幅比例（含 `auto` 自动省略字段）、分辨率与 `quality` 档位；重绘携带底图时路由至编辑接口；支持自定义请求参数 JSON |
+| **Google Gemini** | 官方地址与自定义中转档位；分页拉取支持 `generateContent` 的图像模型列表（不含 `imagen-*`）或手填 | 不支持 | 不支持 | 按模型能力自适应显示画幅比例（含 `auto` 由模型决定）与分辨率档位（`512` / `1K` / `2K` / `4K`）；当前界面暂未开放局部重绘与参考图上传入口（仅适配器底层支持接收 `sourceImage` 附带为参考图，记录 `img2img`）；支持自定义请求参数 JSON |
+| **xAI Grok** | 官方地址与自定义中转档位；拉取 Grok 图像模型列表或手填 | 不支持 | 不支持 | 按模型能力控制 `grok-imagine-image` 与 `grok-imagine-image-2.0` 等模型的原生画幅比例（含 `auto` 自动省略字段）、分辨率与 `quality` 档位；当前界面暂未开放局部重绘与参考图上传入口（仅适配器底层支持接收 `sourceImage` 路由至编辑接口）；支持自定义请求参数 JSON |
 
 > **补充说明**：
 > - ComfyUI 与 SD-WebUI 取消任务或触发超时时仅中止客户端请求与轮询等待，不向服务端发送全局打断指令；

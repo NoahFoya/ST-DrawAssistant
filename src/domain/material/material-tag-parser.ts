@@ -320,15 +320,19 @@ export function parseLayeredPartTags(rawValue: string): LayeredPartTags {
 
 /**
  * 按指定状态展开单部位标签：
- * - 指定状态时：优先加载通用 Tags，随后附加目标状态 Tags 并去重；
- * - 未指定状态（降级回退）时：仅输出通用 Tags。
+ * - 指定 `'common'` 时：仅输出通用 Tags；
+ * - 指定具体穿脱状态时：优先加载通用 Tags，随后附加目标状态 Tags 并去重；
+ * - 未提供有效状态时返回空字符串，不做缺省降级。
  */
-export function resolvePartTagsForState(rawValue: string, state?: string): string {
+export function resolvePartTagsForState(rawValue: string, state: string): string {
+    const normalizedState = (state || '').trim().toLowerCase();
+    if (!normalizedState) {
+        return '';
+    }
     const parsed = parseLayeredPartTags(rawValue);
-    if (!state) {
+    if (normalizedState === 'common') {
         return parsed.commonTags;
     }
-    const normalizedState = state.trim().toLowerCase();
     const stateVal = parsed.stateTags[normalizedState] || '';
     return dedupeCommaTags([parsed.commonTags, stateVal]);
 }

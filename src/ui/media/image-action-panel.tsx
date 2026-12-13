@@ -448,11 +448,7 @@ export class ImageActionPanel implements Disposable {
 
         const isGallery = context.source === 'gallery' || context.messageId === undefined;
         const inspection = context.record?.metadata
-            ? inspectRecordForRegeneration(
-                  context.record,
-                  context.prompt,
-                  context.negativePrompt || ''
-              )
+            ? inspectRecordForRegeneration(context.record)
             : null;
 
         const desiredDefaultMode: ReplayMode =
@@ -467,8 +463,11 @@ export class ImageActionPanel implements Disposable {
                     ? 'original'
                     : 'current';
             this.seedModeSignal.value = 'random';
-            this.posPromptSignal.value = inspection ? inspection.rawPrompt : context.prompt || '';
-            this.negPromptSignal.value = inspection
+            // 编辑区优先展示原图记录的 rawPrompt；若记录缺失 rawPrompt（如旧楼层图），保留调用方预填仅供「按当前配置」使用
+            this.posPromptSignal.value = inspection?.hasRawPrompt
+                ? inspection.rawPrompt
+                : context.prompt || '';
+            this.negPromptSignal.value = inspection?.hasRawPrompt
                 ? inspection.rawNegativePrompt
                 : context.negativePrompt || '';
             this.posUndoSnapshotSignal.value = null;

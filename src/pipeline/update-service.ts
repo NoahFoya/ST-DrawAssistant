@@ -693,9 +693,7 @@ export class UpdateService {
                         if (options?.signal?.aborted) {
                             throw new DOMException('Aborted', 'AbortError');
                         }
-                        const sha = normalizeShortSha(
-                            data?.shortCommitHash ?? data?.currentCommitHash
-                        );
+                        const sha = normalizeShortSha(data?.shortCommitHash);
                         return {
                             ok: true,
                             value: {

@@ -90,8 +90,6 @@ export interface RecordReplayInspection {
 /** 构造统一重绘提交参数入参 */
 export interface BuildRegenSubmitSpecInput {
     readonly record?: StoredImageRecord;
-    readonly fallbackRawPrompt?: string;
-    readonly fallbackRawNegativePrompt?: string;
     readonly replayMode: ReplayMode;
     readonly seedMode: SeedMode;
     readonly editedPrompt: string;
@@ -334,8 +332,6 @@ function evaluateOriginalReplay(
  */
 export function inspectRecordForRegeneration(
     record: StoredImageRecord | undefined,
-    fallbackRawPrompt = '',
-    fallbackRawNegativePrompt = '',
     store: Pick<SettingsStore, 'getSettings' | 'getPreset'> &
         Partial<Pick<SettingsStore, 'get'>> = settingsStore
 ): RecordReplayInspection {
@@ -360,12 +356,8 @@ export function inspectRecordForRegeneration(
         typeof rawSeed === 'number' && Number.isFinite(rawSeed) && rawSeed >= 0;
     const recordedSeed = hasFixedSeed ? Math.floor(rawSeed) : undefined;
 
-    const rawPrompt = (meta?.rawPrompt || fallbackRawPrompt || '').trim();
-    const rawNegativePrompt = (
-        meta?.rawNegativePrompt ||
-        fallbackRawNegativePrompt ||
-        ''
-    ).trim();
+    const rawPrompt = (meta?.rawPrompt || '').trim();
+    const rawNegativePrompt = (meta?.rawNegativePrompt || '').trim();
     const hasRawPrompt = Boolean(rawPrompt);
 
     const wholeEval = evaluateOriginalReplay(record, rawPrompt, false, store);
@@ -656,7 +648,7 @@ export function buildRegenerationSubmitSpec(
     }
 
     if (input.replayMode === 'original') {
-        const baselineRaw = (meta?.rawPrompt || input.fallbackRawPrompt || '').trim();
+        const baselineRaw = (meta?.rawPrompt || '').trim();
         const evaluation = evaluateOriginalReplay(
             input.record,
             baselineRaw,
