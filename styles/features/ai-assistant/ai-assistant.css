@@ -372,18 +372,6 @@
     flex-shrink: 0;
 }
 
-.da-ai-marker-hint-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: var(--da-radius-sm, 6px);
-    border: 1px dashed var(--da-border-color);
-    background: var(--da-bg-input);
-}
-
 .da-ai-marker-hint-text {
     font-size: var(--da-font-size-xs, 12px);
     color: var(--da-text-secondary);

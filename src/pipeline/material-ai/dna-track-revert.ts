@@ -137,7 +137,7 @@ function executeSingleOpRevert(
             opRecord.targetType,
             {
                 id: target.id,
-                name: opRecord.field === 'name' ? prevVal : target.name,
+                name: target.name,
                 description:
                     opRecord.field === 'description' ? prevVal : target.description,
                 data: {

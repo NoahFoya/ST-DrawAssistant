@@ -441,7 +441,7 @@ export async function initOnce(): Promise<void> {
             });
 
             // 6. 首屏初始化同步（外部服务连通检测与资产同步延后至设置弹窗开启或用户按需触发）
-            hostRegexService.syncToHost({ forceRebuild: true });
+            hostRegexService.syncToHost();
             if (document.querySelector('#chat .mes[mesid]') !== null) {
                 scheduleInitialChatScanOnce();
             }

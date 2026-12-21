@@ -1067,7 +1067,12 @@ export class NovelAIProvider extends BaseGenerationProvider {
                     if (errorMsg) {
                         throw new Error(`NovelAI 接口异常: ${errorMsg}`);
                     }
-                    throw new Error('NovelAI 响应未包含有效图像数据');
+                    const topKeys =
+                        json && typeof json === 'object' && !Array.isArray(json)
+                            ? Object.keys(json).slice(0, 12).join(', ')
+                            : typeof json;
+                    const keySummary = topKeys ? `，顶层键: [${topKeys}]` : '，响应为空对象';
+                    throw new Error(`NovelAI 响应未包含有效图像数据 (HTTP ${response.status}${keySummary})`);
                 }
             }
         } else if (allowDirectMedia && bodyType === 'image') {

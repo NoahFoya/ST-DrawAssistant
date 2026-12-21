@@ -522,12 +522,10 @@ export class HostRegexService {
      * 合并前后无实质差异时不改写 `extensionSettings.regex` 且不触发宿主保存。
      *
      * @param options.reloadChatOnDisplayChange 当显示控制正则发生实质变化时是否调用宿主 `reloadCurrentChat()`
-     * @param options.forceRebuild 强制全量扫描与差值比对；合并前后无变化时仍保持幂等跳过写入
      * @returns `{ changed, displayChanged }` 是否发生正则列表实质变更及显示规则变更
      */
     public syncToHost(options?: {
         readonly reloadChatOnDisplayChange?: boolean;
-        readonly forceRebuild?: boolean;
     }): { changed: boolean; displayChanged: boolean } {
         const hostContext = getHostContext();
         const extSettings = hostContext?.extensionSettings;
