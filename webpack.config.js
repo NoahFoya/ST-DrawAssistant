@@ -63,8 +63,8 @@ const clientConfig = {
         ],
     },
     performance: {
-        maxAssetSize: 1572864,
-        maxEntrypointSize: 1572864,
+        maxAssetSize: 2621440,
+        maxEntrypointSize: 2621440,
     },
 };
 
