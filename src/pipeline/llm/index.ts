@@ -12,6 +12,7 @@ export {
     TaskPresetNotBoundError,
     aiAssistantApi,
     aiAssistantWorkbenchApi,
+    bindAiAssistantResetSync,
     createAiAssistantApi,
     createAiAssistantWorkbenchApi,
     type AiAssistantExecuteTaskOptions,

@@ -262,6 +262,9 @@ export function validateDnaPatchPayload(
 
     const doc = rawInput as Record<string, unknown>;
     const summary = cleanString(doc.summary) || '已完成近期剧情分析';
+    if (doc.ops !== undefined && !Array.isArray(doc.ops)) {
+        throw new Error('模型追踪响应的 ops 字段必须是数组');
+    }
     const rawOps = Array.isArray(doc.ops) ? doc.ops : [];
 
     const ops: ValidatedDnaTrackingOp[] = [];
@@ -309,6 +312,10 @@ export function validateDnaPatchPayload(
             const layer = cleanString(obj.layer) || 'common';
             if (!isValidLayerForTarget(targetTypeRaw, layer)) {
                 pushReject(i, opName, `目标 ${targetTypeRaw} 不支持层级: ${layer}`);
+                continue;
+            }
+            if (opName === 'set_layer_tags' && !Array.isArray(obj.tags) && typeof obj.tags !== 'string') {
+                pushReject(i, opName, 'set_layer_tags 必须显式提供数组或字符串类型的 tags 字段');
                 continue;
             }
             const tags = parseTagInputList(obj.tags);

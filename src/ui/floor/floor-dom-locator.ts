@@ -3,6 +3,10 @@
  */
 
 import { matchesFloorSlotScope } from '../../pipeline/floor-coordinator';
+import { logger } from '../../util/logger';
+
+const OBSERVER_RECOVERY_WINDOW_MS = 1000;
+const OBSERVER_RECOVERY_MAX_RETRIES = 5;
 
 export interface ObservedFloorState {
     chatId: string;
@@ -336,6 +340,7 @@ export class FloorObserverController {
         onRecover: (observed: ObservedFloorState) => void;
     } | null = null;
     private readonly selfMutatingDepths = new Map<number, number>();
+    private readonly recoveryAttempts = new Map<number, { windowStart: number; count: number; paused: boolean }>();
     public readonly stabilityWaitMessages = new Set<number>();
 
     /** 在自身 DOM 修改期间屏蔽同楼层的 MutationObserver 回调，防止自我触发循环 */
@@ -379,6 +384,7 @@ export class FloorObserverController {
 
     public unregisterFloor(messageId: number): void {
         this.observedFloors.delete(messageId);
+        this.recoveryAttempts.delete(messageId);
         if (this.observedFloors.size === 0) {
             this.disconnectChatObserver();
         }
@@ -402,6 +408,7 @@ export class FloorObserverController {
         this.disconnect();
         this.stabilityWaitMessages.clear();
         this.selfMutatingDepths.clear();
+        this.recoveryAttempts.clear();
     }
 
     public collectExpectedNodes(
@@ -510,6 +517,23 @@ export class FloorObserverController {
                 continue;
             }
             if (handlers.onCheckNeedsRecovery(observedState)) {
+                const now = Date.now();
+                let record = this.recoveryAttempts.get(mesId);
+                if (record?.paused) {
+                    continue;
+                }
+                if (!record || now - record.windowStart > OBSERVER_RECOVERY_WINDOW_MS) {
+                    record = { windowStart: now, count: 0, paused: false };
+                    this.recoveryAttempts.set(mesId, record);
+                }
+                record.count += 1;
+                if (record.count > OBSERVER_RECOVERY_MAX_RETRIES) {
+                    record.paused = true;
+                    logger.warn(
+                        `[FloorObserver] 楼层 #${mesId} 在 ${OBSERVER_RECOVERY_WINDOW_MS}ms 内连续恢复超过 ${OBSERVER_RECOVERY_MAX_RETRIES} 次，已暂停自动恢复以防止循环刷新`
+                    );
+                    continue;
+                }
                 handlers.onRecover(observedState);
             }
         }

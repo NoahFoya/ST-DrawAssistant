@@ -478,11 +478,6 @@ export class FloorSlotRenderer {
             onOpenImageActionPanel: (mid, idx, imgId, url) =>
                 this.hooks.openImageActionPanel(mid, idx, imgId, url),
         });
-        this.activeSlotStates.set(containerKey, slotState);
-        if (cleanupGestures) {
-            this.activeSlotCleanups.set(containerKey, cleanupGestures);
-        }
-
         let mounted = false;
         this.hooks.runSuppressed(messageId, () => {
             const mountTarget =
@@ -501,7 +496,15 @@ export class FloorSlotRenderer {
             mounted = true;
         });
         if (!mounted) {
+            cleanupGestures?.();
             return;
+        }
+        this.activeSlotCleanups.get(containerKey)?.();
+        this.activeSlotStates.set(containerKey, slotState);
+        if (cleanupGestures) {
+            this.activeSlotCleanups.set(containerKey, cleanupGestures);
+        } else {
+            this.activeSlotCleanups.delete(containerKey);
         }
 
         if (saveToServer && !serverImageUrl && imageId) {

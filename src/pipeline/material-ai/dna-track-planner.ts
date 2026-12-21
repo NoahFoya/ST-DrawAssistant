@@ -428,6 +428,19 @@ function runOpsAgainstState(
                         after: { bound: true, outfitId: created.id },
                         status: 'active',
                     });
+                    previews.push({
+                        op: {
+                            op: 'bind_outfit',
+                            characterId: targetChar.id,
+                            outfitId: created.id,
+                            reason: op.reason,
+                        },
+                        targetName: targetChar.data.name,
+                        targetId: targetChar.id,
+                        fieldLabel: `绑定服装 · ${created.data.name}`,
+                        beforeSummary: formatDiffPreviewValue({ bound: false, outfitId: created.id }),
+                        afterSummary: formatDiffPreviewValue({ bound: true, outfitId: created.id }),
+                    });
                 }
             }
             continue;
@@ -436,8 +449,8 @@ function runOpsAgainstState(
         if (op.op === 'bind_outfit' || op.op === 'unbind_outfit') {
             const targetChar = resolveTargetInMaps(op.characterId, charById, charNameToId);
             const targetOutfit = resolveTargetInMaps(op.outfitId, outfitById, outfitNameToId);
-            const resolvedOutfitId = targetOutfit?.id || op.outfitId.trim();
-            if (!targetChar || !resolvedOutfitId) continue;
+            if (!targetChar || !targetOutfit) continue;
+            const resolvedOutfitId = targetOutfit.id;
 
             const currentlyBound = targetChar.data.boundOutfitIds.includes(resolvedOutfitId);
             const wantBound = op.op === 'bind_outfit';

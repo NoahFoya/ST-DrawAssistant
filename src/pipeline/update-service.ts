@@ -139,8 +139,9 @@ export class UpdateService {
         };
     }
 
-    /** 清空内存缓存与在途检查任务 */
+    /** 清空内存缓存与在途检查任务（保留正在执行的更新/重装锁） */
     public clearCache(): void {
+        const keepUpdating = this._state.isUpdating;
         this._checkGeneration += 1;
         this._inFlightGeneration = 0;
         this._cachedHostTarget = null;
@@ -148,7 +149,10 @@ export class UpdateService {
         this._inFlightCheckController = null;
         this._activeCheckWaiters = 0;
         this._inFlightCheckPromise = null;
-        this._state = this.createInitialState();
+        this._state = {
+            ...this.createInitialState(),
+            isUpdating: keepUpdating,
+        };
     }
 
     /** 获取当前更新服务只读状态快照 */

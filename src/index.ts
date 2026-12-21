@@ -11,7 +11,7 @@ import { HostEventBridge, isHostContextAvailable } from './host';
 import { AssetSyncCoordinator } from './pipeline/asset-sync-coordinator';
 import { floorCoordinator } from './pipeline/floor-coordinator';
 import { generationOrchestrator } from './pipeline/generation-orchestrator';
-import { aiAssistantApi } from './pipeline/llm';
+import { aiAssistantApi, bindAiAssistantResetSync } from './pipeline/llm';
 import {
     ensureMaterialAiTasksRegistered,
     floorTrackerController,
@@ -33,11 +33,13 @@ import {
 import { urlPool } from './store/url-pool';
 import { DrawerEntry, FloatingActionButton } from './ui/entry';
 import { Toast, toastService, tooltipService } from './ui/feedback';
+import { ConfirmDialog } from './ui/feedback/confirm-dialog';
 import { messageDecorator } from './ui/floor/message-decorator';
 import { overlayStack } from './ui/framework/overlay-stack';
 import { viewportService } from './ui/layout';
 import type { ExtractedArchiveItem } from './pipeline/archive-extractor';
 import { imageInfoModal, lightboxModal } from './ui/media';
+import { imageActionPanel } from './ui/media/image-action-panel';
 import { openAiChangeReviewModal } from './ui/modal/ai-change-review-modal';
 import { openArchiveConfirmModal } from './ui/modal/archive-confirm-modal';
 import { SettingsModal } from './ui/modal/settings-modal';
@@ -56,6 +58,7 @@ let unbindSettingsSync: (() => void) | null = null;
 let unbindSessionMaterialSync: (() => void) | null = null;
 let unbindArchiveConfirmOpen: (() => void) | null = null;
 let unbindAiChangeReviewOpen: (() => void) | null = null;
+let unbindAiResetSync: (() => void) | null = null;
 const hostEventBridge = new HostEventBridge();
 
 function runAiTrackerSafely(action: string, callback: () => void): void {
@@ -228,6 +231,8 @@ export async function initOnce(): Promise<void> {
                 return;
             }
             ensureMaterialAiTasksRegistered();
+            unbindAiResetSync?.();
+            unbindAiResetSync = bindAiAssistantResetSync();
 
             if (floorCoordinator.getLifecycleGeneration() !== expectedLifecycleGen) {
                 return;
@@ -487,6 +492,10 @@ export function disposeExtension(): void {
         unbindAiChangeReviewOpen();
         unbindAiChangeReviewOpen = null;
     }
+    if (unbindAiResetSync) {
+        unbindAiResetSync();
+        unbindAiResetSync = null;
+    }
 
     sessionLifecycle.dispose();
     updateService.clearCache();
@@ -504,8 +513,10 @@ export function disposeExtension(): void {
     settingsModalInstance = null;
 
     messageDecorator.dispose();
+    imageActionPanel.dispose();
     lightboxModal.dispose();
     imageInfoModal.dispose();
+    ConfirmDialog.dispose();
     overlayStack.disposeAll();
     tooltipService.dispose();
     viewportService.dispose();

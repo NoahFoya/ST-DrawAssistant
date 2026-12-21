@@ -468,7 +468,24 @@ export class SessionLifecycleManager implements Disposable {
             ...(resolvedCommandHash ? { commandHash: resolvedCommandHash } : {}),
         };
 
-        // 1. 回写图片数据至消息对象及其分支快照
+        // 1. 先备份原消息与分支快照中的条目，再回写新条目
+        const hasSwipeInfoForRollback = Array.isArray(latestMessage.swipe_info);
+        const activeSwipeIdForRollback = latestMessage.swipe_id ?? 0;
+        const wroteToMessageExtra =
+            !hasSwipeInfoForRollback ||
+            latestMessage.swipe_id === undefined ||
+            activeSwipeIdForRollback === swipeId;
+        const prevMessageEntry = wroteToMessageExtra
+            ? latestMessage.extra?.drawings?.[target.instructionIndex]
+            : undefined;
+        const prevMessageHasExtra = wroteToMessageExtra ? Boolean(latestMessage.extra) : false;
+        const prevMessageHasDrawings = wroteToMessageExtra ? Boolean(latestMessage.extra?.drawings) : false;
+        const wroteToSwipeInfo = hasSwipeInfoForRollback && Boolean(latestMessage.swipe_info[swipeId]);
+        const targetSwipeSnapshot = wroteToSwipeInfo ? latestMessage.swipe_info[swipeId] : undefined;
+        const prevSwipeEntry = targetSwipeSnapshot?.extra?.drawings?.[target.instructionIndex];
+        const prevSwipeHasExtra = targetSwipeSnapshot ? Boolean(targetSwipeSnapshot.extra) : false;
+        const prevSwipeHasDrawings = targetSwipeSnapshot ? Boolean(targetSwipeSnapshot.extra?.drawings) : false;
+
         this.writeSlotToMessage(latestMessage, swipeId, target.instructionIndex, entry);
 
         // 2. 调用宿主保存方法持久化（不触发 MESSAGE_UPDATED 事件，避免自身消息编辑监听器造成死循环或重复渲染）
@@ -482,6 +499,43 @@ export class SessionLifecycleManager implements Disposable {
                 return true;
             } catch (err) {
                 logger.error(`保存宿主会话记录失败 (#${latestMessageId})`, err);
+                const rollbackSlot = (
+                    holder: { extra?: ChatMessage['extra'] },
+                    prevEntry: DrawingSlotEntry | undefined,
+                    hadExtra: boolean,
+                    hadDrawings: boolean
+                ) => {
+                    const drawings = holder.extra?.drawings;
+                    const current = drawings?.[target.instructionIndex];
+                    if (
+                        !drawings ||
+                        current?.imageId !== entry.imageId ||
+                        current?.commandHash !== entry.commandHash ||
+                        current?.imageUrl !== entry.imageUrl
+                    ) {
+                        logger.warn(
+                            `楼层回滚跳过：保存失败期间插槽已被其他操作修改 (#${latestMessageId}, 分支 ${swipeId}, 序号 ${target.instructionIndex})`
+                        );
+                        return;
+                    }
+                    if (prevEntry) {
+                        drawings[target.instructionIndex] = prevEntry;
+                    } else {
+                        delete drawings[target.instructionIndex];
+                        if (!hadDrawings && Object.keys(drawings).length === 0 && holder.extra) {
+                            delete holder.extra.drawings;
+                            if (!hadExtra && Object.keys(holder.extra).length === 0) {
+                                delete holder.extra;
+                            }
+                        }
+                    }
+                };
+                if (wroteToMessageExtra) {
+                    rollbackSlot(latestMessage, prevMessageEntry, prevMessageHasExtra, prevMessageHasDrawings);
+                }
+                if (targetSwipeSnapshot) {
+                    rollbackSlot(targetSwipeSnapshot, prevSwipeEntry, prevSwipeHasExtra, prevSwipeHasDrawings);
+                }
                 return false;
             }
         }

@@ -657,10 +657,12 @@ function evaluateMacroToken(
         return evaluated;
     }
 
-    // 3. 未命中任何档案：无空白词元或带已知宏规则后缀的含空白词元判为无效宏，其余含空白文本视为非宏放行
+    // 3. 未命中任何档案：紧凑金额/区间及含空白的非宏文本放行，其余判为无效宏
+    const looksLikeCompactCurrency = /^\d[\d.,/+-]*$/.test(innerToken);
     if (
-        /\s/.test(innerToken) &&
-        !hasKnownRuleSuffix(innerToken, context.charRuleNames, context.outfitRuleNames)
+        looksLikeCompactCurrency ||
+        (/\s/.test(innerToken) &&
+            !hasKnownRuleSuffix(innerToken, context.charRuleNames, context.outfitRuleNames))
     ) {
         evaluated = { kind: 'ignore' };
     } else {

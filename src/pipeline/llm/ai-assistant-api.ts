@@ -236,14 +236,18 @@ export const aiAssistantApi: AiAssistantPluginApi = createAiAssistantApi(aiAssis
 export const aiAssistantWorkbenchApi: AiAssistantWorkbenchApi =
     createAiAssistantWorkbenchApi(aiAssistantService);
 
-// 当全局配置触发出厂重置并清除了 AI 助手状态时，同步清理通道及兼容缓存并重种初始预设
-eventBus.on('settings:updated', (payload) => {
-    if (
-        payload?.isReset &&
-        (!payload.keys || payload.keys.includes('aiAssistant'))
-    ) {
-        aiAssistantService.clearChannelModelCache();
-        clearOpenAIModelCompatCache();
-        aiAssistantApi.seedRegisteredTaskDefaults();
-    }
-});
+/**
+ * 绑定全局配置出厂重置同步监听（清理模型与兼容缓存并重种初始预设），返回幂等解绑函数。
+ */
+export function bindAiAssistantResetSync(): () => void {
+    return eventBus.on('settings:updated', (payload) => {
+        if (
+            payload?.isReset &&
+            (!payload.keys || payload.keys.includes('aiAssistant'))
+        ) {
+            aiAssistantService.clearChannelModelCache();
+            clearOpenAIModelCompatCache();
+            aiAssistantApi.seedRegisteredTaskDefaults();
+        }
+    });
+}

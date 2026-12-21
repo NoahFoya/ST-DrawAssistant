@@ -389,6 +389,13 @@ async function persistAndNotifyFloor(
                 }
                 return null;
             }
+            if (!wroteSlot) {
+                deps.eventBus.emit('toast:show', {
+                    type: 'warn',
+                    message: '图片已存入本地图库，但宿主会话保存失败',
+                    duration: 4000,
+                });
+            }
         }
     }
 
