@@ -285,9 +285,7 @@ export class ImageStorage implements ImageStorageService {
             } finally {
                 urlPool.revokeAll();
             }
-            for (const imageId of imageIds) {
-                eventBus.emit('image:deleted', { imageId });
-            }
+            eventBus.emit('images:cleared', { count: imageIds.length, imageIds });
             return imageIds.length;
         })();
 

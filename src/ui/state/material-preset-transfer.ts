@@ -254,7 +254,14 @@ export async function importSingleMaterialJson(
     if (commitResult.importedAvatarId) {
         deps.ensureAvatarLoaded(commitResult.importedAvatarId);
     }
-    Toast.show(`已成功导入预设: ${commitResult.name}`, { level: 'success' });
+    if (commitResult.avatarFailed) {
+        Toast.show(
+            `已导入预设: ${commitResult.name}（但内嵌参考图未能保存，可能因存储空间已满）`,
+            { level: 'warning' }
+        );
+    } else {
+        Toast.show(`已成功导入预设: ${commitResult.name}`, { level: 'success' });
+    }
 }
 
 export async function importMaterialPresetFiles(
@@ -331,7 +338,11 @@ export async function importMaterialPresetFiles(
             });
             if (committed.aborted) return;
             lastAvatarId = committed.importedAvatarId;
-            return { id: committed.id, name: committed.name };
+            return {
+                id: committed.id,
+                name: committed.name,
+                ...(committed.avatarFailed ? { avatarFailed: true } : {}),
+            };
         },
     });
 

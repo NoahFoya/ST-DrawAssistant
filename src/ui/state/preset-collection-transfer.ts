@@ -204,7 +204,7 @@ async function commitBucketCandidates(params: {
     touchedCategories: Set<PresetCategory>;
     importedOutfitIdMap: Map<string, string>;
     isDisposed: () => boolean;
-}): Promise<{ importedCount: number; failedCount: number; firstError?: string }> {
+}): Promise<{ importedCount: number; failedCount: number; avatarFailedCount: number; firstError?: string }> {
     const {
         targetCategory,
         targetProvider,
@@ -237,6 +237,7 @@ async function commitBucketCandidates(params: {
 
     let importedCount = 0;
     let failedCount = 0;
+    let avatarFailedCount = 0;
     let firstError: string | undefined;
 
     for (const candidate of candidates) {
@@ -272,7 +273,10 @@ async function commitBucketCandidates(params: {
                 isDisposed,
             });
             if (committed.aborted) {
-                return { importedCount, failedCount, firstError };
+                return { importedCount, failedCount, avatarFailedCount, firstError };
+            }
+            if (committed.avatarFailed) {
+                avatarFailedCount += 1;
             }
             if (targetCategory === 'outfits' && candidate.sourceId) {
                 importedOutfitIdMap.set(candidate.sourceId, committed.id);
@@ -285,7 +289,7 @@ async function commitBucketCandidates(params: {
         }
     }
 
-    return { importedCount, failedCount, firstError };
+    return { importedCount, failedCount, avatarFailedCount, firstError };
 }
 
 function parseBucketForTarget(
@@ -319,6 +323,7 @@ export async function importUnifiedPresetCollectionFiles(
     callbacks.setBusy(true);
     let importedCount = 0;
     let failedCount = 0;
+    let avatarFailedCount = 0;
     let firstError: string | undefined;
     const touchedCategories = new Set<PresetCategory>();
     const existingNamesCache = new Map<string, Set<string>>();
@@ -478,6 +483,7 @@ export async function importUnifiedPresetCollectionFiles(
             });
             importedCount += stats.importedCount;
             failedCount += stats.failedCount;
+            avatarFailedCount += stats.avatarFailedCount;
             firstError ??= stats.firstError;
             if (callbacks.isDisposed()) return;
         }
@@ -486,9 +492,17 @@ export async function importUnifiedPresetCollectionFiles(
             callbacks.onPresetsMutated(touchedCategories);
         }
 
-        const summary = formatBatchImportSummary(importedCount, failedCount, firstError);
+        const baseSummary = formatBatchImportSummary(importedCount, failedCount, firstError);
+        const summary =
+            avatarFailedCount > 0
+                ? `${baseSummary}（有 ${avatarFailedCount} 张参考图未成功保存，可能因存储空间已满）`
+                : baseSummary;
         const toastLevel =
-            importedCount === 0 ? 'error' : failedCount > 0 ? 'warning' : 'success';
+            importedCount === 0
+                ? 'error'
+                : failedCount > 0 || avatarFailedCount > 0
+                  ? 'warning'
+                  : 'success';
         Toast.show(summary, { level: toastLevel });
     } finally {
         callbacks.setBusy(false);

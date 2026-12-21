@@ -65,7 +65,10 @@ export interface BatchPresetImportOptions<TData> {
     readonly commitItem: (
         candidate: BatchImportCandidate<TData>,
         finalName: string
-    ) => Promise<{ id?: string; name?: string } | void> | { id?: string; name?: string } | void;
+    ) =>
+        | Promise<{ id?: string; name?: string; avatarFailed?: boolean } | void>
+        | { id?: string; name?: string; avatarFailed?: boolean }
+        | void;
     readonly logTag?: string;
 }
 
@@ -73,6 +76,7 @@ export interface BatchPresetImportResult {
     readonly aborted: boolean;
     readonly importedCount: number;
     readonly failedCount: number;
+    readonly avatarFailedCount?: number;
     readonly firstError?: string;
     readonly lastImportedId: string;
     readonly lastImportedName: string;
@@ -104,6 +108,7 @@ export interface CommitImportedPresetResult {
     readonly id: string;
     readonly name: string;
     readonly importedAvatarId: string;
+    readonly avatarFailed?: boolean;
 }
 
 export interface SingleJsonPresetImportOptions {
@@ -253,6 +258,7 @@ export class PresetTransferService {
             options;
         const meta = getPresetCategoryMeta(category);
         let importedAvatarId = '';
+        let avatarFailed = false;
         let committedData: Record<string, unknown> = sanitizeImportedObject({ ...rawData });
 
         if (meta.requiresUniqueName) {
@@ -266,6 +272,7 @@ export class PresetTransferService {
                 };
             }
             importedAvatarId = avatarRes.avatarId;
+            avatarFailed = Boolean(avatarRes.avatarFailed);
 
             if (category === 'characters') {
                 const baseChar = normalizeCharacterData({
@@ -329,6 +336,7 @@ export class PresetTransferService {
             id: newId,
             name: finalName,
             importedAvatarId,
+            ...(avatarFailed ? { avatarFailed: true } : {}),
         };
     }
 
@@ -506,6 +514,7 @@ export class PresetTransferService {
         let lastImportedId = '';
         let lastImportedName = '';
         let importedCount = 0;
+        let avatarFailedCount = 0;
 
         for (const candidate of validCandidates) {
             if (isDisposed()) {
@@ -567,23 +576,36 @@ export class PresetTransferService {
             }
             lastImportedId = committed.id ?? lastImportedId;
             lastImportedName = committed.name ?? finalName;
+            if (committed.avatarFailed) {
+                avatarFailedCount += 1;
+            }
             importedCount += 1;
         }
 
-        const summaryMessage =
+        const baseSummary =
             importedCount === 1 && failedCount === 0
                 ? `已成功导入预设: ${lastImportedName}`
                 : formatBatchImportSummary(importedCount, failedCount, firstError);
+        const summaryMessage =
+            avatarFailedCount > 0
+                ? `${baseSummary}（有 ${avatarFailedCount} 张参考图未成功保存，可能因存储空间已满）`
+                : baseSummary;
 
         return {
             aborted: false,
             importedCount,
             failedCount,
+            ...(avatarFailedCount > 0 ? { avatarFailedCount } : {}),
             firstError,
             lastImportedId,
             lastImportedName,
             summaryMessage,
-            toastLevel: importedCount === 0 ? 'error' : failedCount > 0 ? 'warning' : 'success',
+            toastLevel:
+                importedCount === 0
+                    ? 'error'
+                    : failedCount > 0 || avatarFailedCount > 0
+                      ? 'warning'
+                      : 'success',
         };
     }
 }

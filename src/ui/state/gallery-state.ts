@@ -147,6 +147,7 @@ export class GalleryState implements Disposable {
     private taskTickTimer: ReturnType<typeof setInterval> | null = null;
     private renderSeq = 0;
     private refreshSeq = 0;
+    private summarySeq = 0;
     private regenOpenSeq = 0;
     private lightboxOpenSeq = 0;
     private isActive = false;
@@ -283,19 +284,24 @@ export class GalleryState implements Disposable {
             if (this.favoriteFilter.value !== 'all' && this.isActive) {
                 void this.resolveCurrentPageUrls();
             }
+            const summarySeq = ++this.summarySeq;
             void StorageMaintenanceService.computeStorageSummary(this.allRecords.value).then((summary) => {
-                if (this.isDisposed) return;
+                if (this.isDisposed || summarySeq !== this.summarySeq) return;
                 this.storageSummary.value = summary;
             });
         });
 
-        // 监听全局图片删除、任务状态变更与生成完成事件（后台持久化后同步刷新图库状态）
+        // 监听全局图片删除、批量清空、任务状态变更与生成完成事件（后台持久化后同步刷新图库状态）
         const unsubDeleted = eventBus.on('image:deleted', ({ imageId }) => {
             if (this.isDisposed) return;
             const hadRecord = this.removeRecordFromMemory(imageId);
             if (hadRecord && this.isActive) {
                 void this.resolveCurrentPageUrls();
             }
+        });
+        const unsubCleared = eventBus.on('images:cleared', () => {
+            if (this.isDisposed) return;
+            this.clearRecordsFromMemory();
         });
         const unsubTaskStatus = eventBus.on('task:status', (payload) => {
             if (this.isDisposed || !payload?.task || payload.task.destination !== 'gallery') {
@@ -319,7 +325,7 @@ export class GalleryState implements Disposable {
             }
         });
 
-        this.disposers.push(unsubFav, unsubDeleted, unsubTaskStatus, unsubReady);
+        this.disposers.push(unsubFav, unsubDeleted, unsubCleared, unsubTaskStatus, unsubReady);
     }
 
     /**
@@ -663,14 +669,45 @@ export class GalleryState implements Disposable {
         }
 
         if (hadRecord) {
+            const summarySeq = ++this.summarySeq;
             void StorageMaintenanceService.computeStorageSummary(this.allRecords.value).then(
                 (summary) => {
-                    if (this.isDisposed) return;
+                    if (this.isDisposed || summarySeq !== this.summarySeq) return;
                     this.storageSummary.value = summary;
                 }
             );
         }
         return hadRecord;
+    }
+
+    private clearRecordsFromMemory(): void {
+        this.renderSeq += 1;
+        this.allRecords.value = [];
+        this.currentPage.value = 1;
+        this.selectedIds.value = new Set();
+        this.loadFailedIds.value = new Set();
+        this.autoRecoveryAttemptedIds.clear();
+        this.temporaryPreviewUrls.dispose();
+        const prevPageUrls = this.pageUrlMap.value;
+        for (const oldUrl of prevPageUrls.values()) {
+            if (!this.pageUrlPool.hasUrl(oldUrl)) {
+                revokeBlobObjectUrl(oldUrl);
+            }
+        }
+        for (const heldUrl of this.lightboxHeldUrls) {
+            if (!this.pageUrlPool.hasUrl(heldUrl)) {
+                revokeBlobObjectUrl(heldUrl);
+            }
+        }
+        this.lightboxHeldUrls.clear();
+        this.pageUrlPool.dispose();
+        this.pageUrlMap.value = new Map();
+
+        const summarySeq = ++this.summarySeq;
+        void StorageMaintenanceService.computeStorageSummary([]).then((summary) => {
+            if (this.isDisposed || summarySeq !== this.summarySeq) return;
+            this.storageSummary.value = summary;
+        });
     }
 
     /**
@@ -686,10 +723,13 @@ export class GalleryState implements Disposable {
             }
             const records = await imageStorage.listImages({ limit: GALLERY_QUERY_LIMIT });
             if (this.isDisposed || seq !== this.refreshSeq) return;
+            const summarySeq = ++this.summarySeq;
             const summary = await StorageMaintenanceService.computeStorageSummary(records);
             if (this.isDisposed || seq !== this.refreshSeq) return;
             this.allRecords.value = records;
-            this.storageSummary.value = summary;
+            if (summarySeq === this.summarySeq) {
+                this.storageSummary.value = summary;
+            }
             if (this.currentPage.value > this.totalPages.value) {
                 this.currentPage.value = this.totalPages.value;
             }
@@ -942,9 +982,12 @@ export class GalleryState implements Disposable {
         if (this.isDisposed) return;
         this.removeRecordFromMemory(imageId);
 
+        const summarySeq = ++this.summarySeq;
         const summary = await StorageMaintenanceService.computeStorageSummary(this.allRecords.value);
         if (this.isDisposed) return;
-        this.storageSummary.value = summary;
+        if (summarySeq === this.summarySeq) {
+            this.storageSummary.value = summary;
+        }
         await this.resolveCurrentPageUrls();
         if (this.isDisposed) return;
         Toast.success('图片已删除');

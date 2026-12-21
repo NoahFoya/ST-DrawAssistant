@@ -6,6 +6,10 @@
  * 全局配置导入导出以及局部恢复出厂设置委派给专用子模块。
  */
 
+import {
+    FLAT_PRESET_CATEGORIES,
+    PROVIDER_MAP_PRESET_CATEGORIES,
+} from '../domain/preset/preset-catalog-registry';
 import { sanitizeImportedObject } from '../domain/preset/preset-validation';
 import { normalizeAiAssistantSettings } from '../domain';
 import { getHostContext } from '../host';
@@ -67,6 +71,40 @@ export class PresetLifecycle {
             if (isPlainObject(rawSettings)) {
                 const cleanHostRecord = sanitizeImportedObject(rawSettings);
                 const knownHostPatch = pickKnownSettingsKeys(cleanHostRecord, baseDefaults);
+                for (const sectionKey of [
+                    'presets',
+                    'providers',
+                    'aiAssistant',
+                    'ui',
+                    'promptInjection',
+                    'materialConfig',
+                ] as const) {
+                    if (sectionKey in knownHostPatch && !isPlainObject(knownHostPatch[sectionKey])) {
+                        delete knownHostPatch[sectionKey];
+                    }
+                }
+                if (isPlainObject(knownHostPatch.presets)) {
+                    const presetsObj = knownHostPatch.presets as Record<string, unknown>;
+                    for (const cat of PROVIDER_MAP_PRESET_CATEGORIES) {
+                        const bucket = presetsObj[cat];
+                        if (bucket !== undefined && !isPlainObject(bucket)) {
+                            delete presetsObj[cat];
+                            continue;
+                        }
+                        if (isPlainObject(bucket)) {
+                            for (const [subKey, subVal] of Object.entries(bucket)) {
+                                if (!Array.isArray(subVal)) {
+                                    delete bucket[subKey];
+                                }
+                            }
+                        }
+                    }
+                    for (const cat of FLAT_PRESET_CATEGORIES) {
+                        if (presetsObj[cat] !== undefined && !Array.isArray(presetsObj[cat])) {
+                            delete presetsObj[cat];
+                        }
+                    }
+                }
                 const mergedRaw = deepMerge(this.repo.getRaw(), knownHostPatch);
                 this.repo.replaceRaw({
                     ...mergedRaw,

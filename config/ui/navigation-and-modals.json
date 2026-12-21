@@ -313,7 +313,7 @@
         },
         "providers": {
           "label": "生图后端服务配置",
-          "desc": "SD-WebUI / ComfyUI / NovelAI / OpenAI / Gemini / Grok 服务的连接地址与参数"
+          "desc": "SD-WebUI / ComfyUI / NovelAI / OpenAI / Gemini / Grok 服务的连接地址与参数（会一并清空已保存的 API 密钥）"
         },
         "ui": {
           "label": "界面交互与排版设置",
@@ -353,7 +353,7 @@
         },
         "aiAssistant": {
           "label": "AI 助手设置与提示词",
-          "desc": "纯文本与多模态推理模型配置、提示词预设池与任务绑定（保留本地隔离密钥）"
+          "desc": "纯文本与多模态推理模型配置、提示词预设池与任务绑定（会一并清空已保存的 API 密钥）"
         },
         "resetLocalLexicon": {
           "label": "清空本机联想词库",

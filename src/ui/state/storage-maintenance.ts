@@ -67,8 +67,12 @@ export class StorageMaintenanceService {
         let count = 0;
         for (const r of list) {
             if (r.status === 'failed') {
-                await imageStorage.deleteImage(r.imageId);
-                count++;
+                try {
+                    await imageStorage.deleteImage(r.imageId);
+                    count++;
+                } catch (err) {
+                    logger.warn(`[StorageMaintenanceService] 清理失败记录异常 (${r.imageId}):`, err);
+                }
             }
         }
         logger.info(`[StorageMaintenanceService] 已清理 ${count} 条生成失败记录`);
@@ -87,8 +91,12 @@ export class StorageMaintenanceService {
         let count = 0;
         for (const r of list) {
             if (r.status === 'ready' && !r.favorited) {
-                await imageStorage.deleteImage(r.imageId);
-                count++;
+                try {
+                    await imageStorage.deleteImage(r.imageId);
+                    count++;
+                } catch (err) {
+                    logger.warn(`[StorageMaintenanceService] 清理未收藏图片异常 (${r.imageId}):`, err);
+                }
             }
         }
         logger.info(`[StorageMaintenanceService] 已清理 ${count} 张未收藏图片`);
@@ -117,8 +125,12 @@ export class StorageMaintenanceService {
             if (r.favorited) {
                 continue;
             }
-            await imageStorage.deleteImage(r.imageId);
-            count++;
+            try {
+                await imageStorage.deleteImage(r.imageId);
+                count++;
+            } catch (err) {
+                logger.warn(`[StorageMaintenanceService] 清理本地图像记录异常 (${r.imageId}):`, err);
+            }
         }
         logger.info(`[StorageMaintenanceService] 已清理 ${count} 条本地图像记录`);
         return count;

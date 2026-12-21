@@ -232,11 +232,11 @@ export async function attachEmbeddedAvatarToData<T extends Record<string, unknow
     return data;
 }
 
-/** 从导入数据中的 `_embeddedAvatarDataUrl` 恢复预览图资产；若过程中宿主已销毁则清理并返回 aborted=true */
+/** 从导入数据中的 `_embeddedAvatarDataUrl` 恢复预览图资产；若过程中宿主已销毁则清理并返回 aborted=true，存储失败时返回 avatarFailed=true */
 export async function importEmbeddedAvatarFromData(
     rawData: Record<string, unknown>,
     isDisposed?: () => boolean
-): Promise<{ readonly avatarId: string; readonly aborted: boolean }> {
+): Promise<{ readonly avatarId: string; readonly aborted: boolean; readonly avatarFailed?: boolean }> {
     const embedded =
         typeof rawData[EMBEDDED_AVATAR_FIELD] === 'string'
             ? (rawData[EMBEDDED_AVATAR_FIELD] as string)
@@ -245,11 +245,16 @@ export async function importEmbeddedAvatarFromData(
         return { avatarId: '', aborted: false };
     }
     let avatarId = '';
+    let avatarFailed = false;
     try {
         avatarId = (await materialImageStorage.importAvatarFromDataUrl(embedded)) ?? '';
+        if (!avatarId) {
+            avatarFailed = true;
+        }
     } catch (err) {
         logger.warn('[MaterialImageStorage] 还原内嵌素材预览图失败:', err);
         avatarId = '';
+        avatarFailed = true;
     }
     if (isDisposed?.()) {
         if (avatarId) {
@@ -257,5 +262,5 @@ export async function importEmbeddedAvatarFromData(
         }
         return { avatarId: '', aborted: true };
     }
-    return { avatarId, aborted: false };
+    return { avatarId, aborted: false, ...(avatarFailed ? { avatarFailed: true } : {}) };
 }

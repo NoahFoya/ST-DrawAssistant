@@ -445,16 +445,7 @@ export async function resetPartialSettingsToDefaults(
     }
 
     if (options.aiAssistant) {
-        const resetAi = structuredClone(baseDefaults.aiAssistant);
-        const curChannels = next.aiAssistant?.channels;
-        if (isPlainObject(curChannels) && isPlainObject(resetAi.channels)) {
-            preserveBlankSecretsDeep(
-                resetAi.channels as unknown as Record<string, unknown>,
-                curChannels as unknown as Record<string, unknown>,
-                SECRET_FIELD_PATTERN
-            );
-        }
-        next.aiAssistant = resetAi;
+        next.aiAssistant = structuredClone(baseDefaults.aiAssistant);
         changedKeys.add('aiAssistant');
     }
 

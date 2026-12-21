@@ -58,6 +58,8 @@ export type AppEventMap = {
     'image:favorite-changed': { imageId: string; favorited: boolean };
     /** 图像资产从存储中永久删除通知 */
     'image:deleted': { imageId: string };
+    /** 本地图库全部图像资产批量清空通知 */
+    'images:cleared': { count: number; imageIds: string[] };
     /** 插件设置项更新 */
     'settings:updated': {
         key?: string;

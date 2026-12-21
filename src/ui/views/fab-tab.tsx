@@ -23,6 +23,7 @@ import { settingsStore } from '../../store/settings-store';
 import { eventBus } from '../../util/event-bus';
 import { verifyUploadedImageFile } from '../../util/browser-io';
 import { blobToBase64 } from '../../util/image-codec';
+import { compressMaterialAvatar } from '../../util/image-compress';
 import { Toast } from '../feedback/toast';
 import { getTabDisplayTitle } from '../../config/tab-descriptors';
 import { uiCatalog } from '../../config/ui-catalog';
@@ -91,6 +92,9 @@ function updateFabSettings(
     });
 }
 
+const MAX_FAB_SVG_BYTES = 64 * 1024;
+const FAB_AVATAR_MAX_EDGE = 256;
+
 async function handleFabIconFileChange(inputEl: HTMLInputElement): Promise<void> {
     const file = inputEl.files?.[0];
     if (!file) return;
@@ -104,8 +108,20 @@ async function handleFabIconFileChange(inputEl: HTMLInputElement): Promise<void>
         return;
     }
 
+    const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+    if (isSvg && file.size > MAX_FAB_SVG_BYTES) {
+        Toast.show('SVG 图标文件不能超过 64 KiB，请精简或改用位图上传', {
+            level: 'error',
+        });
+        inputEl.value = '';
+        return;
+    }
+
     try {
-        const dataUrl = await blobToBase64(file, true);
+        const processedBlob = isSvg
+            ? file
+            : await compressMaterialAvatar(file, FAB_AVATAR_MAX_EDGE);
+        const dataUrl = await blobToBase64(processedBlob, true);
         if (dataUrl) {
             updateFabSettings({ icon: dataUrl });
             Toast.show('已成功更新悬浮球自定义头像', { level: 'success' });

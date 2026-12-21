@@ -134,6 +134,12 @@ export function bindFloorDecoratorEvents(ports: FloorEventBindingsPorts): () => 
         ports.handleImageDeleted(imageId);
     });
 
+    const unbindImagesCleared = eventBus.on('images:cleared', ({ imageIds }) => {
+        for (const imageId of imageIds) {
+            ports.handleImageDeleted(imageId);
+        }
+    });
+
     let lastHideOnDone = settingsStore.get('ui')?.floorButton?.hideOnDone ?? false;
     const isDecoratorRelevantKey = (key: string): boolean =>
         key === 'enabled' || key === 'autoGenerate' || key === 'ui' || key.startsWith('ui.');
@@ -193,6 +199,7 @@ export function bindFloorDecoratorEvents(ports: FloorEventBindingsPorts): () => 
         unbindTaskStatus();
         unbindFavChanged();
         unbindImageDeleted();
+        unbindImagesCleared();
         unbindSettingsUpdated();
     };
 }
