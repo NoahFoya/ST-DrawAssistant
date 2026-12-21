@@ -210,12 +210,12 @@ export function validatePresetAssets(
 
         // 2. 外置 VAE 校验：排除系统自动或无 VAE 的特殊标识
         const vaeName = drawingPreset.vaeName?.trim();
-        const defaultVae = providerType === 'comfyui' ? '' : 'automatic';
+        const vaeLower = vaeName?.toLowerCase() || '';
+        const isAutoVae = providerType !== 'comfyui' && vaeLower === 'automatic';
         if (
             vaeName &&
-            vaeName !== defaultVae &&
-            vaeName !== 'None' &&
-            vaeName !== 'none'
+            !isAutoVae &&
+            vaeLower !== 'none'
         ) {
             const knownVaes = assetCache?.vaes;
             if (knownVaes && knownVaes.length > 0 && !matchAssetText(vaeName, knownVaes)) {

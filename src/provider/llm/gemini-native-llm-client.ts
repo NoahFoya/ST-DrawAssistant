@@ -347,6 +347,20 @@ export class GeminiNativeLlmClient implements LlmClient {
                 .map((p) => p.text || '')
                 .join('');
 
+            if (!text.trim()) {
+                const hasThought = parts.some((p) => p && p.thought);
+                if (candidate.finishReason === 'MAX_TOKENS') {
+                    throw new Error(
+                        `${CHANNEL_LABEL} 输出达到 maxTokens 上限（MAX_TOKENS），正文为空；请调高预设 maxTokens 或降低思考预算`
+                    );
+                }
+                if (hasThought) {
+                    throw new Error(
+                        `${CHANNEL_LABEL} 仅返回思考分片、未输出正文；请调高 maxTokens 或调整思考档位`
+                    );
+                }
+            }
+
             return {
                 text,
                 finishReason: candidate.finishReason,

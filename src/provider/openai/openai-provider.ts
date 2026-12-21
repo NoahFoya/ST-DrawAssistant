@@ -166,7 +166,9 @@ export class OpenAIProvider extends BaseGenerationProvider {
             fallbackPostUrl: `${v1Base}/images/generations`,
             transport,
             signal,
-            headers: config?.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : undefined,
+            headers: config?.apiKey?.trim()
+                ? { Authorization: `Bearer ${config.apiKey.trim()}` }
+                : undefined,
             okMessage: (ms) => `OpenAI 兼容服务响应正常 (${ms}ms)`,
             fallbackWarningMessage: (ms) =>
                 `OpenAI 兼容生图接口可达 (${ms}ms)（服务端未开放 /models，请手动填写模型 ID）`,

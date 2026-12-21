@@ -99,8 +99,23 @@ async function encodeImageWithCanvasDetailed(
             const url = URL.createObjectURL(blob);
             try {
                 await new Promise<void>((resolve, reject) => {
-                    img.onload = () => resolve();
-                    img.onerror = reject;
+                    const timeoutTimer = setTimeout(() => {
+                        img.onload = null;
+                        img.onerror = null;
+                        reject(new Error('Image decode timed out'));
+                    }, 10000);
+                    img.onload = () => {
+                        clearTimeout(timeoutTimer);
+                        img.onload = null;
+                        img.onerror = null;
+                        resolve();
+                    };
+                    img.onerror = (err) => {
+                        clearTimeout(timeoutTimer);
+                        img.onload = null;
+                        img.onerror = null;
+                        reject(err);
+                    };
                     img.src = url;
                 });
                 const sourceW = img.naturalWidth || 512;
@@ -256,8 +271,8 @@ export async function prepareImageForVisionApi(
         fillOpaqueBackground: targetMime === 'image/jpeg',
     });
 
-    let resolvedMime = encoded.blob.type;
-    if (!resolvedMime && typeof encoded.blob.arrayBuffer === 'function') {
+    let resolvedMime = '';
+    if (typeof encoded.blob.arrayBuffer === 'function') {
         try {
             const head = new Uint8Array(await encoded.blob.slice(0, 12).arrayBuffer());
             resolvedMime = detectImageMimeFromHeader(head) || '';
@@ -265,7 +280,10 @@ export async function prepareImageForVisionApi(
             // 忽略文件头魔数读取异常
         }
     }
-    const mimeType = resolvedMime || targetMime;
+    if (!resolvedMime) {
+        throw new Error('无法识别图片格式，请上传有效的 PNG、JPEG、WebP 或 GIF 图片');
+    }
+    const mimeType = resolvedMime;
     const base64 = await blobToBase64(encoded.blob, false);
     const dataUrl = `data:${mimeType};base64,${base64}`;
 

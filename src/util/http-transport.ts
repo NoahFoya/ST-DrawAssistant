@@ -725,11 +725,19 @@ export class HttpClient {
                         );
                     }
 
+                    const contentType =
+                        typeof response.headers?.get === 'function'
+                            ? response.headers.get('content-type') || ''
+                            : '';
+                    const isJsonError = /\bjson\b/i.test(contentType) || rawText.trimStart().startsWith('{');
+                    const looksLikeHostCsrf =
+                        !isJsonError &&
+                        (/csrf/i.test(rawText) || /^forbidden$/i.test((rawText || response.statusText).trim()));
                     if (
                         isRelayMode &&
                         response.status === 403 &&
                         !wafOrHtmlCheck?.isHtml &&
-                        /csrf|forbidden/i.test(rawText || response.statusText)
+                        looksLikeHostCsrf
                     ) {
                         throw new HttpError(
                             403,

@@ -181,14 +181,43 @@ function selectZipImageEntry(bytes: Uint8Array): ZipEntryRecord {
     return candidates.find((entry) => IMAGE_ENTRY_EXT_REGEX.test(entry.fileName)) ?? candidates[0];
 }
 
+const MAX_INFLATED_ZIP_BYTES = 64 * 1024 * 1024;
+
 async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
     if (typeof DecompressionStream === 'undefined') {
         throw new Error('当前浏览器运行环境不支持原生 DecompressionStream("deflate-raw") 解压 Deflate ZIP');
     }
     const copied = new Uint8Array(compressed);
     const stream = new Blob([copied]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    const decompressedBuffer = await new Response(stream).arrayBuffer();
-    return new Uint8Array(decompressedBuffer);
+    const reader = stream.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) {
+                break;
+            }
+            if (!value || value.byteLength === 0) {
+                continue;
+            }
+            totalBytes += value.byteLength;
+            if (totalBytes > MAX_INFLATED_ZIP_BYTES) {
+                await reader.cancel().catch(() => {});
+                throw new Error('NovelAI 响应 ZIP 解压内容超过 64 MiB 上限，已中止解包');
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    const output = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+        output.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return output;
 }
 
 /**

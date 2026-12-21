@@ -245,10 +245,10 @@ export class GeminiProvider extends BaseGenerationProvider {
 
         const startTime = Date.now();
         const config = this._getConfig();
-        if (urlCheck.url === GEMINI_API_BASE && !config?.apiKey?.trim()) {
+        const apiBase = this.getApiBaseUrl();
+        if (apiBase === GEMINI_API_BASE && !config?.apiKey?.trim()) {
             throw new Error('未配置 Gemini API Key，请在设置中填写');
         }
-        const apiBase = this.getApiBaseUrl();
         const transport = this.getTransport();
         const params = request.parameters ?? {};
         const maxTimeoutMs = this.getTimeoutMs();

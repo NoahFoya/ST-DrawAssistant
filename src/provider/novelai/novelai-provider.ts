@@ -483,7 +483,8 @@ export class NovelAIProvider extends BaseGenerationProvider {
         }
 
         const config = this._getConfig();
-        if (!config?.apiKey) {
+        const apiKey = config?.apiKey?.trim() || '';
+        if (!apiKey) {
             return {
                 supported: true,
                 ok: false,
@@ -511,7 +512,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
                 {
                     method: 'GET',
                     headers: {
-                        Authorization: `Bearer ${config.apiKey}`,
+                        Authorization: `Bearer ${apiKey}`,
                         Accept: 'application/json',
                     },
                     timeoutMs: 4000,
@@ -622,11 +623,12 @@ export class NovelAIProvider extends BaseGenerationProvider {
      */
     public async checkHealth(signal?: AbortSignal): Promise<ProviderHealthResult> {
         const config = this._getConfig();
+        const apiKey = config?.apiKey?.trim() || '';
         const transport = this.getTransport();
         const profile = this._getServiceProfile();
 
         if (profile.useFixedOfficialHost) {
-            if (!config?.apiKey) {
+            if (!apiKey) {
                 return { status: 'error', message: '未配置 NovelAI API Key' };
             }
             const officialEndpoint = resolveNovelAIEndpoint(NOVELAI_IMAGE_HOST);
@@ -634,7 +636,7 @@ export class NovelAIProvider extends BaseGenerationProvider {
                 transport,
                 signal,
                 timeoutMs: 5000,
-                headers: { Authorization: `Bearer ${config.apiKey}` },
+                headers: { Authorization: `Bearer ${apiKey}` },
             });
             if (signal?.aborted) {
                 return { status: 'error', message: '连接测试已取消' };
@@ -700,13 +702,13 @@ export class NovelAIProvider extends BaseGenerationProvider {
         if (!urlCheck.ok) {
             return { status: 'error', message: urlCheck.message };
         }
-        if (!config?.apiKey) {
+        if (!apiKey) {
             return { status: 'error', message: '未配置 API Key' };
         }
 
         const endpointResult = await this._checkRemoteEndpointHealth(
             urlCheck.url,
-            config.apiKey,
+            apiKey,
             transport,
             signal,
             profile
@@ -837,10 +839,11 @@ export class NovelAIProvider extends BaseGenerationProvider {
 
         const startTime = Date.now();
         const config = this._getConfig();
+        const apiKey = config?.apiKey?.trim() || '';
         const profile = this._getServiceProfile();
 
         // 1. 校验凭据与服务地址
-        if (!config?.apiKey) {
+        if (!apiKey) {
             throw new Error('未配置 NovelAI API Key，请在设置中填写');
         }
         let resolvedBaseUrl = NOVELAI_IMAGE_HOST;
@@ -965,13 +968,13 @@ export class NovelAIProvider extends BaseGenerationProvider {
             variety,
             v5Effort: rawV5Effort,
             straightAlpha,
-            thirdPartyToken: includeBodyToken ? config.apiKey : undefined,
+            thirdPartyToken: includeBodyToken ? apiKey : undefined,
         });
 
         // 6. 发起 HTTP 生图请求（含严格 Schema 拒 token 降级与 429 有限退避重试）
         const response = await this._postGenerateWithRetry(
             generateUrl,
-            config.apiKey,
+            apiKey,
             built.requestBody,
             startTime,
             maxTimeoutMs,
