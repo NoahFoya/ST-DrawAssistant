@@ -6,6 +6,7 @@
  */
 
 import type { VNode } from 'preact';
+import { useCallback } from 'preact/hooks';
 import type { PromptInjectionEntry } from '@types';
 import {
     CardView,
@@ -82,6 +83,10 @@ function ChannelWorkspace(props: {
 function PromptsTab(props: { state: PromptsState }): VNode {
     const { state } = props;
     const currentTab = state.subTab.value;
+    const getPreviewSnapshot = useCallback(
+        () => state.buildPreviewSettingsSnapshot(),
+        [state]
+    );
 
     return (
         <div className="da-prompts-view-container">
@@ -103,7 +108,7 @@ function PromptsTab(props: { state: PromptsState }): VNode {
                 <PromptsPreviewPanel
                     injectionConfig={state.promptInjectionSignal.value}
                     previewVersion={state.previewVersionSignal.value}
-                    getSettingsSnapshot={() => state.buildPreviewSettingsSnapshot()}
+                    getSettingsSnapshot={getPreviewSnapshot}
                     onToggleChannel={(channelId, enabled) => {
                         state.toggleChannelEnabled(channelId, enabled);
                     }}

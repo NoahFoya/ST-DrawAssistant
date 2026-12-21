@@ -52,7 +52,7 @@ export function OutfitPanel(props: OutfitPanelProps): VNode {
             onUploadAvatar,
             onOpenArchiveConfirm: (payload) => openArchiveConfirmModal(payload),
             onArchiveConfirmed: (savedCount, meta) => {
-                if (savedCount > 0 && meta?.savedToGlobal !== false) {
+                if (savedCount > 0 && meta?.savedToGlobal !== false && !outfitController.isDirty.peek()) {
                     outfitController.reloadFromStore();
                 }
             },

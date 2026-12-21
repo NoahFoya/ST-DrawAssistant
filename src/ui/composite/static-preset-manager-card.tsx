@@ -254,7 +254,7 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
                                                     );
                                                 }}
                                             >
-                                                载入本类
+                                                {STATIC_CARD_UI.loadCategoryBtn}
                                             </button>
                                         )}
                                         {loadedKeys.length > 0 && (
@@ -270,7 +270,7 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
                                                     );
                                                 }}
                                             >
-                                                卸载本类
+                                                {STATIC_CARD_UI.unloadCategoryBtn}
                                             </button>
                                         )}
                                     </div>
@@ -322,7 +322,9 @@ export function StaticPresetManagerCard(props: StaticPresetManagerCardProps): VN
                                                                   )
                                                         }
                                                     >
-                                                        {item.loaded ? '卸载' : '载入'}
+                                                        {item.loaded
+                                                            ? STATIC_CARD_UI.unloadItemBtn
+                                                            : STATIC_CARD_UI.loadItemBtn}
                                                     </button>
                                                 </div>
                                             </div>

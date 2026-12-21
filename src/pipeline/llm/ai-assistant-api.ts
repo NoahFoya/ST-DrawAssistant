@@ -7,9 +7,10 @@
  * - AI 助手核心模块本身不感知、不直接导入任何调用方域逻辑。
  */
 
+import type { PresetItem } from '@types';
 import type {
     AiAssistantSettings,
-    AiPromptPreset,
+    AiPromptPresetData,
     AiTaskId,
     CompilePromptResult,
     LlmCapability,
@@ -49,7 +50,7 @@ export interface AiAssistantExecuteTaskOptions {
     readonly signal?: AbortSignal;
     readonly jsonMode?: boolean;
     readonly scopeKey?: string;
-    readonly presetOverride?: AiPromptPreset;
+    readonly presetOverride?: PresetItem<AiPromptPresetData>;
     readonly capability?: LlmCapability;
 }
 
@@ -58,9 +59,9 @@ export interface AiAssistantExecuteTaskOptions {
  * 不暴露内部配置仓储修改、原始模型通道直呼或全局服务实例。
  */
 export interface AiAssistantPluginApi {
-    /** 注册外部任务（含任务名称、所需模型类型、初始模板、支持占位标记与示例上下文） */
+    /** 注册外部任务（含任务名称、所需模型类型、支持占位标记与示例上下文） */
     registerTask(definition: AiTaskDefinition): void;
-    /** 批量注册外部任务并一次性补充默认预设与变更广播 */
+    /** 批量注册外部任务并一次性通知变更广播 */
     registerTasks?(definitions: readonly AiTaskDefinition[]): void;
     /** 注销已注册任务 */
     unregisterTask(taskId: AiTaskId): boolean;
@@ -68,8 +69,6 @@ export interface AiAssistantPluginApi {
     getTask(taskId: AiTaskId): AiTaskDefinition | undefined;
     /** 列出所有已注册任务 */
     listTasks(): AiTaskDefinition[];
-    /** 幂等为已注册任务补入默认初始提示词预设与绑定 */
-    seedRegisteredTaskDefaults(): void;
     /** 判断指定任务启用开关是否开启 */
     isTaskEnabled(taskId: AiTaskId): boolean;
     /** 判断指定任务是否完全就绪（开启、模型就绪且绑定有效预设） */
@@ -89,7 +88,7 @@ export interface AiAssistantPluginApi {
     ): Promise<LlmChatResponse>;
     /** 引导打开「AI 助手」设置弹窗与指定子页签 */
     openSettings(subTab?: AiAssistantSubTabTarget): void;
-    /** 订阅 AI 助手配置变化 */
+    /** 订阅 AI 助手配置变化（含 `presets.ai_prompts`） */
     subscribeSettingsChanged(listener: () => void): () => void;
     /** 订阅已注册外部任务变化 */
     subscribeTasksChanged(listener: () => void): () => void;
@@ -121,23 +120,24 @@ export interface AiAssistantWorkbenchApi {
             readonly persistCache?: boolean;
         }
     ): Promise<string[]>;
-    listPresets(): AiPromptPreset[];
-    getPreset(presetId: string): AiPromptPreset | undefined;
-    savePreset(preset: AiPromptPreset): AiPromptPreset;
-    createPreset(name: string, copyFrom?: AiPromptPreset): AiPromptPreset;
-    renamePreset(presetId: string, nextName: string): AiPromptPreset;
+    listPresets(): PresetItem<AiPromptPresetData>[];
+    getPreset(presetId: string): PresetItem<AiPromptPresetData> | undefined;
+    savePreset(preset: PresetItem<AiPromptPresetData>): PresetItem<AiPromptPresetData>;
+    createPreset(
+        name: string,
+        copyFrom?: PresetItem<AiPromptPresetData>
+    ): PresetItem<AiPromptPresetData>;
+    renamePreset(presetId: string, nextName: string): PresetItem<AiPromptPresetData>;
     deletePreset(presetId: string): boolean;
-    importPromptPresetsJson(rawText: string): AiPromptPreset[];
-    exportPromptPresets(presets: readonly AiPromptPreset[]): string;
     getTaskPresetId(taskId: AiTaskId): string;
-    getBoundPresetForTask(taskId: AiTaskId): AiPromptPreset | undefined;
+    getBoundPresetForTask(taskId: AiTaskId): PresetItem<AiPromptPresetData> | undefined;
     setTaskPresetId(taskId: AiTaskId, presetId: string): void;
     isTaskEnabled(taskId: AiTaskId): boolean;
     setTaskEnabled(taskId: AiTaskId, enabled: boolean): void;
     isTaskReady(taskId: AiTaskId): boolean;
     getTaskReadiness(taskId: AiTaskId): AiTaskReadiness;
     previewCompiledPreset(
-        preset: AiPromptPreset,
+        preset: PresetItem<AiPromptPresetData> | Pick<AiPromptPresetData, 'entries'>,
         sampleTaskId?: AiTaskId,
         runtimeContext?: PromptRuntimeContext
     ): CompilePromptResult;
@@ -153,7 +153,9 @@ function subscribeAiSettingsChanged(listener: () => void): () => void {
         const touchesAi =
             (!hasKey && !hasKeysArray) ||
             data?.key === 'aiAssistant' ||
-            (hasKeysArray && data.keys!.includes('aiAssistant'));
+            data?.key === 'presets.ai_prompts' ||
+            (hasKeysArray &&
+                (data.keys!.includes('aiAssistant') || data.keys!.includes('presets')));
         if (touchesAi) {
             listener();
         }
@@ -170,7 +172,6 @@ export function createAiAssistantApi(
         unregisterTask: (taskId) => service.unregisterTask(taskId),
         getTask: (taskId) => service.getTaskDefinition(taskId),
         listTasks: () => service.listRegisteredTasks(),
-        seedRegisteredTaskDefaults: () => service.seedRegisteredTaskDefaults(),
         isTaskEnabled: (taskId) => service.isTaskEnabled(taskId),
         isTaskReady: (taskId) => service.isTaskReady(taskId),
         getTaskReadiness: (taskId) => service.getTaskReadiness(taskId),
@@ -212,8 +213,6 @@ export function createAiAssistantWorkbenchApi(
         createPreset: (name, copyFrom) => service.createPreset(name, copyFrom),
         renamePreset: (presetId, nextName) => service.renamePreset(presetId, nextName),
         deletePreset: (presetId) => service.deletePreset(presetId),
-        importPromptPresetsJson: (rawText) => service.importPromptPresetsJson(rawText),
-        exportPromptPresets: (presets) => service.exportPromptPresets(presets),
         getTaskPresetId: (taskId) => service.getTaskPresetId(taskId),
         getBoundPresetForTask: (taskId) => service.getBoundPresetForTask(taskId),
         setTaskPresetId: (taskId, presetId) => service.setTaskPresetId(taskId, presetId),
@@ -237,7 +236,7 @@ export const aiAssistantWorkbenchApi: AiAssistantWorkbenchApi =
     createAiAssistantWorkbenchApi(aiAssistantService);
 
 /**
- * 绑定全局配置出厂重置同步监听（清理模型与兼容缓存并重种初始预设），返回幂等解绑函数。
+ * 绑定全局配置出厂重置同步监听（清理模型与兼容缓存），返回幂等解绑函数。
  */
 export function bindAiAssistantResetSync(): () => void {
     return eventBus.on('settings:updated', (payload) => {
@@ -247,7 +246,6 @@ export function bindAiAssistantResetSync(): () => void {
         ) {
             aiAssistantService.clearChannelModelCache();
             clearOpenAIModelCompatCache();
-            aiAssistantApi.seedRegisteredTaskDefaults();
         }
     });
 }

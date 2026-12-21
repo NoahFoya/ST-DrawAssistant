@@ -379,7 +379,11 @@ export class SettingsRepository {
         };
         this.replaceRaw(next);
 
-        eventBus.emit('settings:updated', { key: `providers.${type}`, value: updated });
+        eventBus.emit('settings:updated', {
+            key: `providers.${type}`,
+            value: updated,
+            keys: ['providers', `providers.${type}`],
+        });
         this.saveToHost({ providers: [type] });
     }
 

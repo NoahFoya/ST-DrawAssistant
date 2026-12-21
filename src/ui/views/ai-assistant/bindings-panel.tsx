@@ -51,10 +51,9 @@ export function BindingsPanel(props: { readonly state: AiAssistantState }): VNod
     const activePreviewTaskId = enabledTasks.some((def) => def.taskId === state.previewTaskId.value)
         ? state.previewTaskId.value
         : (enabledTasks[0]?.taskId ?? '');
-    const preview =
-        activePreviewTaskId && activePreviewTaskId === state.previewTaskId.value
-            ? state.previewCompiled.value
-            : null;
+    const preview = activePreviewTaskId
+        ? state.getPreviewCompiledForTask(activePreviewTaskId)
+        : null;
     const activeBoundId = activePreviewTaskId ? state.getTaskBoundPresetId(activePreviewTaskId) : '';
     const activeHasValidBinding = Boolean(
         activeBoundId && presets.some((preset) => preset.id === activeBoundId)
@@ -176,7 +175,10 @@ export function BindingsPanel(props: { readonly state: AiAssistantState }): VNod
                                                 {item.entryName}
                                             </span>
                                             {item.hasImage && (
-                                                <BadgeView text="含图片" variant="success" />
+                                                <BadgeView
+                                                    text={BINDINGS_UI.previewCard.hasImageBadge}
+                                                    variant="success"
+                                                />
                                             )}
                                         </div>
                                         <pre className="da-ai-preview-text">{item.textPreview}</pre>

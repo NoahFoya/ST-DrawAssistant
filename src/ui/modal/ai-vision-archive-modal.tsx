@@ -18,6 +18,7 @@ import {
     type AiTaskReadiness,
 } from '../../pipeline/llm';
 import {
+    ARCHIVE_FROM_IMAGE_TASK_ID,
     ensureMaterialAiTasksRegistered,
     runArchiveVisionTask,
     type ArchiveVisionScope,
@@ -77,11 +78,9 @@ export interface AiVisionArchiveModalOptions {
     readonly onClose?: () => void;
 }
 
-const ARCHIVE_VISION_TASK_ID = 'archive_from_image';
-
 function getVisionTaskReadiness(): AiTaskReadiness {
     ensureMaterialAiTasksRegistered();
-    return aiAssistantApi.getTaskReadiness(ARCHIVE_VISION_TASK_ID);
+    return aiAssistantApi.getTaskReadiness(ARCHIVE_FROM_IMAGE_TASK_ID);
 }
 
 function AiVisionArchiveView(props: {

@@ -12,7 +12,7 @@ import type {
     AiMessageRole,
     AiPromptEntry,
     AiPromptMarkerType,
-    AiPromptPreset,
+    AiPromptPresetData,
     LlmContentPart,
     LlmMessage,
 } from './types';
@@ -239,7 +239,7 @@ function compileSingleEntry(
 
 /** 将模块化提示词预设编译为标准多轮消息序列与 Token 估算明细 */
 export function compilePromptPreset(
-    preset: AiPromptPreset,
+    preset: Pick<AiPromptPresetData, 'entries'>,
     context: PromptRuntimeContext = {}
 ): CompilePromptResult {
     const taskVars = buildTaskVariableTable(context);

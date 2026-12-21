@@ -40,7 +40,7 @@ function executeSingleOpRevert(
 ): { status: 'reverted' | 'conflict'; detail?: string } {
     const resolved = sessionStore.getResolvedMaterials();
 
-    if (opRecord.op === 'create_character' || opRecord.op === 'create_outfit') {
+    if (opRecord.op === 'create_outfit') {
         const deleted = sessionStore.deleteSessionMaterial(
             opRecord.targetType,
             opRecord.targetId,

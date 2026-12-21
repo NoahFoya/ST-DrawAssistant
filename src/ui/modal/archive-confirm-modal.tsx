@@ -426,6 +426,8 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                 }
             }
 
+            let droppedLocalOutfitTotal = 0;
+
             for (const { item, idx } of ordered) {
                 const strategy = strategies[idx];
                 if (strategy === 'skip') continue;
@@ -488,10 +490,17 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
                         const linkedGlobalId =
                             sessionState.syncMeta?.[`${cleanItem.kind}:${saved.id}`]?.globalId ||
                             globalConflict?.id;
-                        store.sessionMaterials.exportSessionToGlobal(cleanItem.kind, saved.id, {
-                            mode: linkedGlobalId ? 'overwrite' : 'save_as_new',
-                            targetGlobalId: linkedGlobalId,
-                        });
+                        const exportRes = store.sessionMaterials.exportSessionToGlobal(
+                            cleanItem.kind,
+                            saved.id,
+                            {
+                                mode: linkedGlobalId ? 'overwrite' : 'save_as_new',
+                                targetGlobalId: linkedGlobalId,
+                            }
+                        );
+                        if (exportRes?.droppedLocalOutfitCount) {
+                            droppedLocalOutfitTotal += exportRes.droppedLocalOutfitCount;
+                        }
                     }
                     savedCount++;
                     if (saved.data?.avatarId) {
@@ -518,11 +527,18 @@ function ArchiveConfirmView(props: ArchiveConfirmViewProps): VNode {
             }
 
             if (savedCount > 0) {
-                Toast.success(
-                    hasSessionTarget
-                        ? `已成功导入 ${savedCount} 项档案至当前会话`
-                        : `已成功保存 ${savedCount} 项全局档案预设`
-                );
+                const droppedSuffix =
+                    droppedLocalOutfitTotal > 0
+                        ? `（同步全局时已忽略 ${droppedLocalOutfitTotal} 套仅会话服装绑定，如需同步请先单独导出对应服装）`
+                        : '';
+                const baseMsg = hasSessionTarget
+                    ? `已成功导入 ${savedCount} 项档案至当前会话`
+                    : `已成功保存 ${savedCount} 项全局档案预设`;
+                if (droppedSuffix) {
+                    Toast.warning(`${baseMsg}${droppedSuffix}`);
+                } else {
+                    Toast.success(baseMsg);
+                }
             }
             modalCtrlRef.current?.forceClose();
             onConfirmed?.(savedCount, {

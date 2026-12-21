@@ -202,10 +202,7 @@ export class PresetController<
             return result;
         });
 
-        const initialId =
-            this.selectionMode === 'local'
-                ? this.options.getActiveId?.() || ''
-                : this.options.getActiveId?.() || '';
+        const initialId = this.options.getActiveId?.() || '';
         this.applyActivePreset(initialId, { persist: false, silent: true });
     }
 
@@ -554,7 +551,8 @@ export class PresetController<
 
             case 'new':
             case 'saveAs': {
-                if (this.options.validateRequired) {
+                const isBlankNew = action === 'new';
+                if (!isBlankNew && this.options.validateRequired) {
                     const missing = this.options.validateRequired(this.draftConfig.value);
                     if (missing.length > 0) {
                         Toast.show(`请先填写必填项：${missing.join('、')}`, { level: 'warning' });
@@ -562,9 +560,12 @@ export class PresetController<
                     }
                 }
                 const list = this.fetchPresetsList();
-                const cur = targetId
-                    ? list.find((p) => p.id === targetId) ?? null
-                    : this.currentPreset.value;
+                const cur =
+                    !isBlankNew && targetId
+                        ? list.find((p) => p.id === targetId) ?? null
+                        : isBlankNew
+                          ? null
+                          : this.currentPreset.value;
                 const defaultName = cur
                     ? `${cur.name || '预设'} (副本)`
                     : (this.options.defaultNewName ?? categoryMeta.defaultNewName);
@@ -573,7 +574,7 @@ export class PresetController<
                     : (this.options.promptMessageForNew ?? '请输入新预设名称:');
 
                 const cleanTargetName = await promptCreatePresetName({
-                    title: '新建 / 另存为预设',
+                    title: isBlankNew ? '新建空白预设' : '另存为新预设',
                     message: promptMsg,
                     defaultValue: defaultName,
                     placeholder: '请输入预设名称',
@@ -583,7 +584,15 @@ export class PresetController<
 
                 const serializeAction = action;
                 let baseData: TStored | null;
-                if (cur || this.isDirty.value) {
+                if (isBlankNew) {
+                    baseData = this.options.defaultTemplate
+                        ? this.options.defaultTemplate()
+                        : this.serializeDraftValue(
+                              this.cloneDraftValue(this.draftConfig.value),
+                              undefined,
+                              serializeAction
+                          );
+                } else if (cur || this.isDirty.value) {
                     baseData = this.serializeDraftValue(
                         this.draftConfig.value,
                         cur?.data,
@@ -608,8 +617,8 @@ export class PresetController<
                     updatedAt: Date.now(),
                 };
                 settingsStore.savePreset(this.options.category, created, this.options.provider);
-                if (this.options.hydrateDraft && cur) {
-                    // 另存为或新建均同步切至新条目，确保草稿快照匹配刚保存内容
+                if (!isBlankNew && this.options.hydrateDraft && cur) {
+                    // 另存为时同步切至新条目，确保草稿快照匹配刚保存内容
                     this.refreshPresets();
                     this.activePresetId.value = newId;
                     this.currentPreset.value =

@@ -22,7 +22,8 @@ export type PresetCategory =
     | 'prompt_story'
     | 'prompt_character'
     | 'prompt_vocab'
-    | 'prompt_material';
+    | 'prompt_material'
+    | 'ai_prompts';
 
 /** 提示词四大独立注入通道标识 */
 export type PromptChannelId = 'story' | 'character' | 'vocab' | 'material';
@@ -472,7 +473,6 @@ export interface AiTrackingSettings {
     readonly everyNFloors: number;
     readonly debounceMs: number;
     readonly allowNewOutfits: boolean;
-    readonly onlyMatchedCharacters: boolean;
     readonly includeCardInfo: boolean;
 }
 
@@ -616,6 +616,55 @@ export interface LocalCustomWordItem {
     updatedAt: number;
 }
 
+/** 推理强度控制档位 */
+export type LlmReasoningEffort = 'default' | 'none' | 'low' | 'medium' | 'high' | 'max';
+
+/** 对话消息角色 */
+export type AiMessageRole = 'system' | 'user' | 'assistant';
+
+/** 模块化提示词预设的动态上下文占位标记类型（核心内置与外部任务扩展标记统一按字符串表示） */
+export type AiPromptMarkerType = string;
+
+/** 普通静态提示词条目（可重复添加、自定义命名与复制） */
+export interface AiPromptTextEntry {
+    readonly id: string;
+    readonly kind: 'prompt';
+    /** 提示词条目名称 */
+    readonly name: string;
+    readonly role: AiMessageRole;
+    readonly enabled: boolean;
+    readonly content: string;
+}
+
+/** 动态上下文占位槽条目（单套预设内按 `marker` 严格唯一，名称与用途源自任务注册中心） */
+export interface AiPromptMarkerEntry {
+    readonly id: string;
+    readonly kind: 'marker';
+    /** 动态上下文占位标记键（如 `schema_spec` / `task_instruction` / `reference_image`） */
+    readonly marker: AiPromptMarkerType;
+    readonly role: AiMessageRole;
+    readonly enabled: boolean;
+    /** 可选外层包装模板（支持 `{{marker_content}}`）或图片附带说明文字 */
+    readonly wrapper?: string;
+}
+
+/** 模块化提示词单条条目（静态提示词块与动态占位槽判别联合） */
+export type AiPromptEntry = AiPromptTextEntry | AiPromptMarkerEntry;
+
+/** 提示词预设直接持有的模型请求参数 */
+export interface AiPromptRequestParams {
+    readonly temperature: number;
+    readonly maxTokens: number;
+    readonly reasoningEffort: LlmReasoningEffort;
+}
+
+/** AI 助手通用模块化提示词预设数据模型（搭配 `PresetItem<AiPromptPresetData>` 统一持久化于 `presets.ai_prompts`） */
+export interface AiPromptPresetData {
+    readonly params: AiPromptRequestParams;
+    readonly entries: readonly AiPromptEntry[];
+    [key: string]: unknown;
+}
+
 /** 预设池整体持久化结构 */
 export interface PresetSettings {
     /** 生图参数预设字典，按生图服务提供方划分独立命名空间 */
@@ -642,4 +691,6 @@ export interface PresetSettings {
     prompt_vocab: PresetItem<PromptChannelPresetData>[];
     /** 提示词 - 素材注入预设列表 */
     prompt_material: PresetItem<PromptChannelPresetData>[];
+    /** AI 助手 - 通用模块化提示词预设列表 */
+    ai_prompts: PresetItem<AiPromptPresetData>[];
 }

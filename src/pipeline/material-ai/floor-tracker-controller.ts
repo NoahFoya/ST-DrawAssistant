@@ -199,7 +199,7 @@ export class FloorTrackerController {
         const fromIdx =
             typeof payload.deletedIndex === 'number'
                 ? Math.max(0, payload.deletedIndex)
-                : Math.max(0, (payload.remainingCount ?? 1) - 1);
+                : 0;
         const changeLog = this.deps.changeLog ?? aiChangeLogStore;
         changeLog.markEntriesStaleFromFloor(fromIdx);
     }
@@ -271,7 +271,7 @@ export class FloorTrackerController {
             if (controller.signal.aborted) return false;
             if (this.controllerGeneration !== capturedControllerGen) return false;
             if (this.getLifecycleGeneration() !== capturedLifecycleGen) return false;
-            if (this.getChatId() !== capturedChatId) return false;
+            if (normalizeTrackingChatKey(this.getChatId()) !== normalizeTrackingChatKey(capturedChatId)) return false;
 
             if (initialSnapshot) {
                 const latestSnap = this.getMessageSnapshot(triggerMessageId);

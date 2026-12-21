@@ -9,7 +9,8 @@
 
 import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { PresetCategory, ProviderType, WorkflowPresetData } from '@types';
-import { isProviderMapPresetCategory } from '../../domain';
+import { PROMPT_POLLING_PRESET_ID } from '../../config/constants';
+import { getPresetCategoryMeta, isProviderMapPresetCategory } from '../../domain';
 import { settingsStore } from '../../store/settings-store';
 import { materialImageStorage } from '../../store/material-image-storage';
 import { eventBus } from '../../util/event-bus';
@@ -319,6 +320,24 @@ export class PresetsManagerState implements Disposable {
         return false;
     }
 
+    /** 供总览页按钮调用：若覆盖提示词轮询模式则先弹窗确认 */
+    public async activatePresetWithConfirm(entry: UnifiedPresetEntry): Promise<boolean> {
+        if (entry.category === 'prompts' && entry.provider) {
+            const settings = settingsStore.getSettings();
+            const activeDrawing = resolveActiveDrawingItem(settings, entry.provider);
+            if (activeDrawing?.data?.promptPresetId === PROMPT_POLLING_PRESET_ID) {
+                const confirmed = await ConfirmDialog.confirm({
+                    title: '退出轮询模式确认',
+                    message: `当前 ${entry.providerLabel} 正处于「提示词轮询」模式，绑定固定预设 "${entry.name}" 将关闭轮询并切换为单一预设，确定继续吗？`,
+                    confirmText: '确认切换',
+                    cancelText: '取消',
+                });
+                if (!confirmed || this.disposed) return false;
+            }
+        }
+        return this.activatePreset(entry);
+    }
+
     public navigateToEdit(entry: UnifiedPresetEntry): void {
         if (entry.category === 'prompts') {
             this.onNavigateToTarget?.(
@@ -334,7 +353,13 @@ export class PresetsManagerState implements Disposable {
             );
             return;
         }
-        this.activatePreset(entry, { silent: true });
+        if (entry.category === 'ai_prompts') {
+            this.onNavigateToTarget?.(
+                { tabId: 'ai-assistant', subTab: `prompt:${entry.id}` },
+                entry
+            );
+            return;
+        }
         this.onNavigateToTarget?.(entry.target, entry);
     }
 
@@ -490,8 +515,18 @@ export class PresetsManagerState implements Disposable {
     }
 
     public async deleteSinglePreset(entry: UnifiedPresetEntry): Promise<boolean> {
+        const meta = getPresetCategoryMeta(entry.category);
+        if (meta.minRemainingOnDelete > 0) {
+            const existingList = settingsStore.getPresets(entry.category, entry.provider);
+            if (existingList.length <= meta.minRemainingOnDelete) {
+                Toast.show(`「${entry.categoryLabel}」至少需要保留 ${meta.minRemainingOnDelete} 项预设，无法删除最后一项`, {
+                    level: 'warning',
+                });
+                return false;
+            }
+        }
         const activeWarning = entry.isActive
-            ? '\n（注意：该预设当前处于生效状态，删除后将自动切换为同分类下一可用预设或清空引用）'
+            ? '\n（注意：该预设当前处于生效或绑定状态，删除后将自动切换为同分类下一可用预设或清空引用）'
             : '';
         const confirmed = await ConfirmDialog.confirm({
             title: '删除预设确认',
@@ -532,6 +567,28 @@ export class PresetsManagerState implements Disposable {
 
         const targets = this.allEntries.value.filter((e) => selectedSet.has(e.key));
         if (targets.length === 0) return 0;
+
+        const grouped = new Map<string, UnifiedPresetEntry[]>();
+        for (const t of targets) {
+            const gk = `${t.category}:${t.provider || ''}`;
+            const arr = grouped.get(gk) ?? [];
+            arr.push(t);
+            grouped.set(gk, arr);
+        }
+        for (const groupItems of grouped.values()) {
+            const sample = groupItems[0];
+            const meta = getPresetCategoryMeta(sample.category);
+            if (meta.minRemainingOnDelete > 0) {
+                const totalInBucket = settingsStore.getPresets(sample.category, sample.provider).length;
+                if (totalInBucket - groupItems.length < meta.minRemainingOnDelete) {
+                    Toast.show(
+                        `「${sample.categoryLabel}」至少需保留 ${meta.minRemainingOnDelete} 项预设，请至少取消勾选 1 项后再删除`,
+                        { level: 'warning' }
+                    );
+                    return 0;
+                }
+            }
+        }
 
         const activeCount = targets.filter((t) => t.isActive).length;
         const activeNote =
@@ -595,7 +652,7 @@ export class PresetsManagerState implements Disposable {
         if (categories.has('themes')) {
             themeService.applyCurrentTheme();
         }
-        this.refreshEntries();
+        // `settings:updated` 监听已自动刷新列表，此处无需重复执行 `refreshEntries()`
     }
 
     public dispose(): void {

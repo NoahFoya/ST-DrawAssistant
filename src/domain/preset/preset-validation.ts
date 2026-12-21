@@ -4,6 +4,7 @@
 
 import type { PresetCategory } from '@types';
 import { AppValidationError } from '../errors';
+import { validateAiPromptPresetPayload } from '../llm/prompt-preset';
 
 const FORBIDDEN_IMPORT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -252,5 +253,7 @@ export function validatePresetPayloadError(
             return validateMaterialFormatPayload(data);
         case 'drawing':
             return validateDrawingPayload(data);
+        case 'ai_prompts':
+            return validateAiPromptPresetPayload(data);
     }
 }

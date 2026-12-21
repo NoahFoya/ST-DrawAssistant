@@ -32,7 +32,6 @@ export const DEFAULT_AI_TRACKING_SETTINGS: AiTrackingSettings = Object.freeze({
     everyNFloors: 3,
     debounceMs: 1500,
     allowNewOutfits: true,
-    onlyMatchedCharacters: true,
     includeCardInfo: false,
 });
 
@@ -66,10 +65,6 @@ export function resolveMaterialAiTracking(
             typeof raw.allowNewOutfits === 'boolean'
                 ? raw.allowNewOutfits
                 : DEFAULT_AI_TRACKING_SETTINGS.allowNewOutfits,
-        onlyMatchedCharacters:
-            typeof raw.onlyMatchedCharacters === 'boolean'
-                ? raw.onlyMatchedCharacters
-                : DEFAULT_AI_TRACKING_SETTINGS.onlyMatchedCharacters,
         includeCardInfo:
             typeof raw.includeCardInfo === 'boolean'
                 ? raw.includeCardInfo
@@ -139,15 +134,6 @@ export interface UpdateMetaOp {
     readonly reason: string;
 }
 
-export interface CreateCharacterOp {
-    readonly op: 'create_character';
-    readonly name: string;
-    readonly aliases?: string;
-    readonly description?: string;
-    readonly parts?: Readonly<Record<string, unknown>>;
-    readonly reason: string;
-}
-
 export interface CreateOutfitOp {
     readonly op: 'create_outfit';
     readonly name: string;
@@ -178,7 +164,6 @@ export type ValidatedDnaTrackingOp =
     | RemoveTagsOp
     | SetLayerTagsOp
     | UpdateMetaOp
-    | CreateCharacterOp
     | CreateOutfitOp
     | BindOutfitOp
     | UnbindOutfitOp;
@@ -197,7 +182,6 @@ export interface DnaPatchValidationResult {
 
 export interface ValidateDnaPatchOptions {
     readonly allowNewOutfits?: boolean;
-    readonly allowNewCharacters?: boolean;
 }
 
 function cleanString(raw: unknown): string {
@@ -254,7 +238,6 @@ export function validateDnaPatchPayload(
     options: ValidateDnaPatchOptions = {}
 ): DnaPatchValidationResult {
     const allowNewOutfits = options.allowNewOutfits !== false;
-    const allowNewCharacters = options.allowNewCharacters !== false;
 
     if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) {
         throw new Error('模型追踪响应根节点必须是合法 JSON 对象');
@@ -361,31 +344,6 @@ export function validateDnaPatchPayload(
                 targetId,
                 field: field as DnaEditableMetaField,
                 value: obj.value.trim(),
-                reason,
-            });
-            continue;
-        }
-
-        if (opName === 'create_character') {
-            if (!allowNewCharacters) {
-                pushReject(i, opName, '当前配置不允许新建角色档案');
-                continue;
-            }
-            const name = cleanString(obj.name);
-            if (!isSafeKey(name)) {
-                pushReject(i, opName, 'create_character 缺少合法 name');
-                continue;
-            }
-            ops.push({
-                op: 'create_character',
-                name,
-                ...(cleanString(obj.aliases) ? { aliases: cleanString(obj.aliases) } : {}),
-                ...(cleanString(obj.description)
-                    ? { description: cleanString(obj.description) }
-                    : {}),
-                ...(filterAllowedPartsRecord('character', obj.parts)
-                    ? { parts: filterAllowedPartsRecord('character', obj.parts) }
-                    : {}),
                 reason,
             });
             continue;

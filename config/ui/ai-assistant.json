@@ -125,8 +125,35 @@
           "medium": "中 (medium)",
           "high": "高 (high)",
           "max": "最高 (max)"
+        },
+        "shortLabels": {
+          "default": "默认",
+          "none": "关",
+          "low": "低",
+          "medium": "中",
+          "high": "高",
+          "max": "最高"
         }
       }
+    },
+    "paramsSummaryTemplate": "温度 {temperature} · 上限 {maxTokens} · 推理 {effort}",
+    "exclusiveGroupSuffixTemplate": " · 互斥组：{group}",
+    "dialogs": {
+      "switchDirtyTitle": "未保存提示",
+      "switchDirtyMessage": "当前编辑的提示词预设尚有未保存修改，切换将丢失未保存编辑，确定继续吗？",
+      "switchDirtyConfirm": "放弃并切换",
+      "switchDirtyCancel": "取消",
+      "createNewTitle": "新建空白提示词预设",
+      "createNewMessage": "将创建与具体任务解耦的空白预设（仅含 1 条基础提示词，可按需添加占位槽），请输入名称：",
+      "copySaveAsTitle": "另存为新提示词预设（副本）",
+      "copySaveAsMessage": "将复制当前预设的参数与条目为新预设，请输入新名称：",
+      "createPlaceholder": "例如：识图精简版 / 剧情细节追踪",
+      "renameTitle": "重命名提示词预设",
+      "renameMessage": "请输入新的预设名称：",
+      "deleteTitle": "删除提示词预设",
+      "deleteMessageTemplate": "确定永久删除提示词预设「{name}」吗？（删除后关联此预设的任务将恢复为未绑定状态，直到您重新指定）",
+      "deleteConfirm": "确认删除",
+      "deleteCancel": "取消"
     },
     "entryFields": {
       "name": {
@@ -186,7 +213,8 @@
       "scenarioLabel": "预览功能",
       "noEnabledHint": "暂无已启用功能，开启上方开关并绑定预设后即可预览。",
       "unboundHint": "该功能尚未绑定提示词预设，请先在上方选择预设。",
-      "emptyHint": "所绑预设暂无有效消息条目，请检查启用状态与正文内容。"
+      "emptyHint": "所绑预设暂无有效消息条目，请检查启用状态与正文内容。",
+      "hasImageBadge": "含图片"
     }
   }
 }

@@ -346,17 +346,11 @@ export function importSettingsSnapshot(
                   aiAssistant: normalizeAiAssistantSettings(
                       {
                           ...mergedNext.aiAssistant,
-                          ...(importedAiRaw && 'promptPresets' in importedAiRaw
-                              ? { promptPresets: importedAiRaw.promptPresets }
-                              : {}),
                           ...(importedAiRaw && 'activePromptPresetIds' in importedAiRaw
                               ? { activePromptPresetIds: importedAiRaw.activePromptPresetIds }
                               : {}),
                           ...(importedAiRaw && 'taskEnabled' in importedAiRaw
                               ? { taskEnabled: importedAiRaw.taskEnabled }
-                              : {}),
-                          ...(importedAiRaw && 'seededTaskIds' in importedAiRaw
-                              ? { seededTaskIds: importedAiRaw.seededTaskIds }
                               : {}),
                       },
                       baseDefaults.aiAssistant
@@ -371,6 +365,7 @@ export function importSettingsSnapshot(
             patchKeys.add('promptInjection');
             patchKeys.add('materialConfig');
             patchKeys.add('providers');
+            patchKeys.add('aiAssistant');
         }
         repo.replaceRaw(next, { forceAllSlices: true });
         eventBus.emit('settings:updated', { keys: Array.from(patchKeys), patch: importedPatch });
@@ -411,7 +406,8 @@ export async function resetPartialSettingsToDefaults(
             options.promptStoryPresets ||
             options.promptCharacterPresets ||
             options.promptVocabPresets ||
-            options.promptMaterialPresets
+            options.promptMaterialPresets ||
+            options.aiPrompts
     );
 
     const officialPresets = needsOfficialPresets
@@ -445,7 +441,30 @@ export async function resetPartialSettingsToDefaults(
     }
 
     if (options.aiAssistant) {
-        next.aiAssistant = structuredClone(baseDefaults.aiAssistant);
+        next.aiAssistant = {
+            ...next.aiAssistant,
+            channels: structuredClone(baseDefaults.aiAssistant.channels),
+            taskEnabled: structuredClone(baseDefaults.aiAssistant.taskEnabled ?? {}),
+        };
+        changedKeys.add('aiAssistant');
+    }
+
+    if (options.aiPrompts && officialPresets) {
+        next.presets.ai_prompts = structuredClone(officialPresets.ai_prompts);
+        const validIds = new Set(next.presets.ai_prompts.map((p) => p.id));
+        const restoredBindings: Record<string, string> = {};
+        for (const [taskId, presetId] of Object.entries(
+            baseDefaults.aiAssistant.activePromptPresetIds || {}
+        )) {
+            if (presetId && validIds.has(presetId)) {
+                restoredBindings[taskId] = presetId;
+            }
+        }
+        next.aiAssistant = {
+            ...next.aiAssistant,
+            activePromptPresetIds: restoredBindings,
+        };
+        changedKeys.add('presets');
         changedKeys.add('aiAssistant');
     }
 
@@ -614,6 +633,7 @@ export async function resetPartialSettingsToDefaults(
         changedKeys.add('promptInjection');
         changedKeys.add('materialConfig');
         changedKeys.add('providers');
+        changedKeys.add('aiAssistant');
     }
     repo.replaceRaw(next, { forceAllSlices: true });
 

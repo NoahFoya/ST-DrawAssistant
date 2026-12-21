@@ -63,7 +63,7 @@ export interface RunDnaTrackOptions extends DnaTrackDeps {
 
 export interface RunDnaTrackResult {
     readonly status: 'applied' | 'preview' | 'skipped' | 'noop';
-    readonly skipReason?: 'empty_floors' | 'no_matched_characters';
+    readonly skipReason?: 'empty_floors' | 'no_session_characters';
     readonly summary: string;
     readonly floorRange: { readonly from: number; readonly to: number };
     readonly floorFingerprints: readonly AiChangeFloorFingerprint[];

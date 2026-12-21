@@ -24,6 +24,7 @@ import {
 import { openFloatingSurface } from '../layout/floating-sheet';
 import type { Disposable, StatefulSettingsTabDescriptor } from '../types';
 import {
+    PRESET_CATEGORY_DESCRIPTORS,
     PRESET_CATEGORY_FILTER_OPTIONS,
     PRESET_PROVIDER_FILTER_OPTIONS,
     PresetsManagerState,
@@ -259,7 +260,9 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                 <CardView
                     className="da-card--padded"
                     title={OVERVIEW_UI.title}
-                    subtitle={OVERVIEW_UI.subtitle}
+                    subtitle={formatUiText(OVERVIEW_UI.subtitle, {
+                        count: PRESET_CATEGORY_DESCRIPTORS.length,
+                    })}
                     actions={
                         <div className="da-presets-summary-badges">
                             <BadgeView
@@ -416,7 +419,7 @@ export function PresetsTab(props: { state: PresetsManagerState }): VNode {
                                     disabled={isBusy}
                                     menuOpen={openMenuKey === entry.key}
                                     onToggleCheck={() => state.toggleSelection(entry.key)}
-                                    onActivate={() => state.activatePreset(entry)}
+                                    onActivate={() => void state.activatePresetWithConfirm(entry)}
                                     onNavigateEdit={() => {
                                         closeRowMenu();
                                         state.navigateToEdit(entry);

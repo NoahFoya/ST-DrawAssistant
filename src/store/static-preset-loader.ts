@@ -21,6 +21,7 @@ import type {
     MaterialExtractionPresetData,
     MaterialFormatPresetData,
     PromptChannelPresetData,
+    AiPromptPresetData,
 } from '@types';
 import { ALL_PROVIDERS } from '../domain';
 import { FLAT_PRESET_CATEGORIES } from '../domain/preset/preset-catalog-registry';
@@ -67,6 +68,7 @@ const STATIC_PRESET_FILES = {
     materialFormats: 'material-formats.json',
     promptChannels: 'prompt-channels.json',
     vocabGuidance: 'vocab-guidance.json',
+    aiPrompts: 'ai-prompts.json',
 } as const;
 
 let cachedOfficialPresets: PresetSettings | null = null;
@@ -158,6 +160,7 @@ export async function loadOfficialStaticPresets(
             materialFormatsData,
             promptChannelsData,
             vocabGuidanceData,
+            aiPromptsData,
         ] = await Promise.all([
             readSingleStaticJson<Record<string, PresetItem<DrawingPresetData>[]>>(
                 STATIC_PRESET_FILES.drawing,
@@ -199,6 +202,10 @@ export async function loadOfficialStaticPresets(
                 STATIC_PRESET_FILES.vocabGuidance,
                 options
             ),
+            readSingleStaticJson<PresetItem<AiPromptPresetData>[]>(
+                STATIC_PRESET_FILES.aiPrompts,
+                options
+            ),
         ]);
 
         const empty = createEmptyPresetSettings();
@@ -222,6 +229,7 @@ export async function loadOfficialStaticPresets(
             prompt_material: Array.isArray(promptChannelsData?.prompt_material)
                 ? promptChannelsData.prompt_material
                 : [],
+            ai_prompts: Array.isArray(aiPromptsData) ? aiPromptsData : [],
         };
 
         if (useDefaultCache) {

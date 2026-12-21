@@ -46,7 +46,8 @@
     "prompt_story": [],
     "prompt_character": [],
     "prompt_vocab": [],
-    "prompt_material": []
+    "prompt_material": [],
+    "ai_prompts": []
   },
   "promptInjection": {
     "story": {
@@ -79,7 +80,6 @@
       "everyNFloors": 3,
       "debounceMs": 1500,
       "allowNewOutfits": true,
-      "onlyMatchedCharacters": true,
       "includeCardInfo": false
     }
   },
@@ -172,9 +172,10 @@
         "timeoutMs": 90000
       }
     },
-    "activePromptPresetIds": {},
-    "taskEnabled": {},
-    "promptPresets": {},
-    "seededTaskIds": []
+    "activePromptPresetIds": {
+      "archive_from_image": "ai_prompt_archive_from_image",
+      "dna_track_recent_floors": "ai_prompt_dna_track_recent_floors"
+    },
+    "taskEnabled": {}
   }
 }

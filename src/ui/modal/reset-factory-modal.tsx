@@ -51,6 +51,7 @@ type ResetOptionKey =
     | 'outfitPresets'
     | 'materialExtractionAndFormat'
     // AI 助手配置与预设
+    | 'aiPrompts'
     | 'aiAssistant'
     // 本地持久化数据与缓存 (谨慎操作)
     | 'resetLocalLexicon'
@@ -142,6 +143,12 @@ const RESET_GROUPS: ResetGroupDef[] = [
                 defaultChecked: true,
             },
             {
+                key: 'aiPrompts',
+                label: RESET_UI.options.aiPrompts.label,
+                desc: RESET_UI.options.aiPrompts.desc,
+                defaultChecked: true,
+            },
+            {
                 key: 'aiAssistant',
                 label: RESET_UI.options.aiAssistant.label,
                 desc: RESET_UI.options.aiAssistant.desc,
@@ -180,6 +187,7 @@ const PRESET_QUICK_KEYS: readonly ResetOptionKey[] = [
     'characterPresets',
     'outfitPresets',
     'materialExtractionAndFormat',
+    'aiPrompts',
 ];
 
 const BASIC_QUICK_KEYS: readonly ResetOptionKey[] = ['general', 'providers', 'ui'];
@@ -255,6 +263,7 @@ function ResetFactoryModalView(props: {
             outfitPresets: Boolean(checkedMap.outfitPresets),
             materialExtractionPresets: isExtractionAndFormat,
             materialFormatPresets: isExtractionAndFormat,
+            aiPrompts: Boolean(checkedMap.aiPrompts),
             aiAssistant: Boolean(checkedMap.aiAssistant),
             resetLocalLexicon: Boolean(checkedMap.resetLocalLexicon),
             resetLocalGallery: Boolean(checkedMap.resetLocalGallery),

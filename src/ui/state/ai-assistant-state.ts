@@ -4,12 +4,14 @@
  * @remarks
  * 严格遵循 `src/ui/state/**` 架构边界，且仅通过 `aiAssistantWorkbenchApi` 托管 AI 助手三大面板：
  * 1. 模型设置 (`models`)：管理纯文本推理模型 / 多模态推理模型的直连地址、鉴权、模型与超时；
- * 2. 提示词预设 (`prompts`)：管理独立统一的自由提示词预设池（自带请求参数 + 模块化条目），不感知也不变更任务绑定；
+ * 2. 提示词预设 (`prompts`)：管理统一存储于 `settings.presets.ai_prompts` 的提示词预设（自带请求参数 + 模块化条目），复用统一预设导入导出格式；
  * 3. 启用设置 (`bindings`)：管理已注册外部任务的启用开关、预设绑定，并预览当前启用任务所绑预设的实时编译结果。
  */
 
 import { computed, signal, type Signal } from '@preact/signals';
+import type { PresetItem } from '@types';
 import {
+    buildPresetBundlePayload,
     duplicatePromptTextEntry,
     generatePromptEntryId,
     insertUniquePromptMarker,
@@ -21,7 +23,7 @@ import {
     type AiPromptEntry,
     type AiPromptMarkerEntry,
     type AiPromptMarkerType,
-    type AiPromptPreset,
+    type AiPromptPresetData,
     type AiPromptRequestParams,
     type AiPromptTextEntry,
     type AiTaskId,
@@ -42,6 +44,7 @@ import { logger } from '../../util/logger';
 import { logConnectionFailure } from '../feedback/error-feedback';
 import { Toast } from '../feedback/toast';
 import type { Disposable } from '../types';
+import { importUnifiedPresetCollectionFiles } from './preset-collection-transfer';
 
 export type AiAssistantSubTab = AiAssistantSubTabTarget;
 
@@ -73,6 +76,9 @@ export class AiAssistantState implements Disposable {
     public readonly aiSettingsSignal = signal<AiAssistantSettings>(
         aiAssistantWorkbenchApi.getSettingsSnapshot()
     );
+    public readonly presetsSignal = signal<PresetItem<AiPromptPresetData>[]>(
+        aiAssistantWorkbenchApi.listPresets()
+    );
     public readonly testFeedback = signal<Record<LlmCapability, ChannelTestFeedback>>({
         text: { status: 'idle' },
         vision: { status: 'idle' },
@@ -90,7 +96,8 @@ export class AiAssistantState implements Disposable {
     public readonly previewTaskId = signal<AiTaskId>(
         this.pickDefaultPreviewTaskId(aiAssistantWorkbenchApi.listTasks())
     );
-    public readonly draftPreset: Signal<AiPromptPreset | null> = signal<AiPromptPreset | null>(null);
+    public readonly draftPreset: Signal<PresetItem<AiPromptPresetData> | null> =
+        signal<PresetItem<AiPromptPresetData> | null>(null);
     public readonly presetDirty = signal<boolean>(false);
     public readonly expandedEntryIds = signal<ReadonlySet<string>>(new Set());
 
@@ -110,7 +117,7 @@ export class AiAssistantState implements Disposable {
         const draft = this.draftPreset.value;
         const set = new Set<string>();
         if (!draft) return set;
-        for (const entry of draft.entries) {
+        for (const entry of draft.data.entries) {
             if (entry.kind === 'marker') {
                 set.add(entry.marker);
             }
@@ -143,7 +150,7 @@ export class AiAssistantState implements Disposable {
         }
 
         const entryByMarker = new Map<string, AiPromptMarkerEntry>();
-        for (const entry of draft.entries) {
+        for (const entry of draft.data.entries) {
             if (entry.kind === 'marker' && !entryByMarker.has(entry.marker)) {
                 entryByMarker.set(entry.marker, entry);
             }
@@ -182,22 +189,25 @@ export class AiAssistantState implements Disposable {
         return Array.from(gapMap.values());
     });
 
-    /** 当前已启用任务在所选预览场景下的实时编译结果（仅预览该任务已绑定且任务已启用时的实际发送消息） */
-    public readonly previewCompiled = computed<CompilePromptResult | null>(() => {
+    public getPreviewCompiledForTask(taskId: AiTaskId): CompilePromptResult | null {
         void this.aiSettingsSignal.value;
-        const tasks = this.registeredTasks.value;
-        const sampleTaskId = this.previewTaskId.value;
-        if (!sampleTaskId || !tasks.some((def) => def.taskId === sampleTaskId)) {
+        void this.presetsSignal.value;
+        if (!taskId || !this.registeredTasks.value.some((def) => def.taskId === taskId)) {
             return null;
         }
-        if (!aiAssistantWorkbenchApi.isTaskEnabled(sampleTaskId)) {
+        if (!aiAssistantWorkbenchApi.isTaskEnabled(taskId)) {
             return null;
         }
-        const boundPreset = aiAssistantWorkbenchApi.getBoundPresetForTask(sampleTaskId);
+        const boundPreset = aiAssistantWorkbenchApi.getBoundPresetForTask(taskId);
         if (!boundPreset) {
             return null;
         }
-        return aiAssistantWorkbenchApi.previewCompiledPreset(boundPreset, sampleTaskId);
+        return aiAssistantWorkbenchApi.previewCompiledPreset(boundPreset, taskId);
+    }
+
+    /** 当前已启用任务在所选预览场景下的实时编译结果 */
+    public readonly previewCompiled = computed<CompilePromptResult | null>(() => {
+        return this.getPreviewCompiledForTask(this.previewTaskId.value);
     });
 
     private disposed = false;
@@ -211,6 +221,7 @@ export class AiAssistantState implements Disposable {
         this.unlistenSettings = aiAssistantWorkbenchApi.subscribeSettingsChanged(() => {
             if (this.disposed) return;
             this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
+            this.presetsSignal.value = aiAssistantWorkbenchApi.listPresets();
             this.syncSelectionFromPool(this.selectedPresetId.peek());
         });
         this.unlistenTasks = aiAssistantWorkbenchApi.subscribeTasksChanged(() => {
@@ -235,6 +246,7 @@ export class AiAssistantState implements Disposable {
 
     private syncSelectionFromPool(preferredId?: string): void {
         const presets = aiAssistantWorkbenchApi.listPresets();
+        this.presetsSignal.value = presets;
         if (presets.length === 0) {
             this.selectedPresetId.value = '';
             this.draftPreset.value = null;
@@ -274,11 +286,14 @@ export class AiAssistantState implements Disposable {
         } else if (!curPreview && !this.hasUserSelectedPreviewTask && list.length > 0) {
             this.previewTaskId.value = this.pickDefaultPreviewTaskId(list);
         } else if (
-            curPreview &&
             !this.hasUserSelectedPreviewTask &&
+            curPreview &&
             !aiAssistantWorkbenchApi.isTaskEnabled(curPreview)
         ) {
-            this.previewTaskId.value = this.pickDefaultPreviewTaskId(list);
+            const fallback = this.pickDefaultPreviewTaskId(list);
+            if (fallback && fallback !== curPreview && aiAssistantWorkbenchApi.isTaskEnabled(fallback)) {
+                this.previewTaskId.value = fallback;
+            }
         }
         this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
         this.syncSelectionFromPool(this.selectedPresetId.peek());
@@ -312,6 +327,7 @@ export class AiAssistantState implements Disposable {
     public activate(): void {
         if (this.disposed) return;
         this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
+        this.presetsSignal.value = aiAssistantWorkbenchApi.listPresets();
         this.syncRegisteredTasks();
     }
 
@@ -325,7 +341,7 @@ export class AiAssistantState implements Disposable {
 
     public saveUnsavedChanges(): boolean {
         if (this.presetDirty.peek()) {
-            this.saveDraftPreset();
+            return this.saveDraftPreset();
         }
         return true;
     }
@@ -338,6 +354,14 @@ export class AiAssistantState implements Disposable {
     }
 
     public navigateToSubTab(sub: string): void {
+        if (sub.startsWith('prompt:')) {
+            const presetId = sub.slice('prompt:'.length).trim();
+            this.subTab.value = 'prompts';
+            if (presetId) {
+                this.selectPresetForEdit(presetId);
+            }
+            return;
+        }
         if (sub === 'models' || sub === 'prompts' || sub === 'bindings') {
             this.subTab.value = sub;
         }
@@ -551,7 +575,7 @@ export class AiAssistantState implements Disposable {
 
     // ─── 统一自由提示词预设工作台交互 ─────────────────────────
 
-    public getPresets(): AiPromptPreset[] {
+    public getPresets(): PresetItem<AiPromptPresetData>[] {
         return aiAssistantWorkbenchApi.listPresets();
     }
 
@@ -565,15 +589,22 @@ export class AiAssistantState implements Disposable {
         this.expandedEntryIds.value = new Set();
     }
 
-    public saveDraftPreset(): void {
+    public saveDraftPreset(): boolean {
         const draft = this.draftPreset.peek();
-        if (!draft) return;
-        const saved = aiAssistantWorkbenchApi.savePreset(draft);
-        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
-        this.selectedPresetId.value = saved.id;
-        this.draftPreset.value = saved;
-        this.presetDirty.value = false;
-        Toast.success(`已保存提示词预设「${saved.name}」`);
+        if (!draft) return false;
+        try {
+            const saved = aiAssistantWorkbenchApi.savePreset(draft);
+            this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
+            this.presetsSignal.value = aiAssistantWorkbenchApi.listPresets();
+            this.selectedPresetId.value = saved.id;
+            this.draftPreset.value = saved;
+            this.presetDirty.value = false;
+            Toast.success(`已保存提示词预设「${saved.name}」`);
+            return true;
+        } catch (err: unknown) {
+            Toast.error(err instanceof Error ? err.message : String(err));
+            return false;
+        }
     }
 
     public resetDraftToSaved(): void {
@@ -584,95 +615,118 @@ export class AiAssistantState implements Disposable {
         Toast.info('已撤回未保存的编辑内容');
     }
 
-    public createNewPreset(name: string, copyCurrent = false): AiPromptPreset {
+    public createNewPreset(name: string, copyCurrent = false): PresetItem<AiPromptPresetData> | null {
         const currentDraft = this.draftPreset.peek() ?? undefined;
-        const created = aiAssistantWorkbenchApi.createPreset(
-            name,
-            copyCurrent ? currentDraft : undefined
-        );
-        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
-        this.selectedPresetId.value = created.id;
-        this.draftPreset.value = created;
-        this.presetDirty.value = false;
-        this.expandedEntryIds.value = new Set(
-            copyCurrent ? [] : created.entries.map((entry) => entry.id)
-        );
-        Toast.success(`已创建提示词预设「${created.name}」`);
-        return created;
+        try {
+            const created = aiAssistantWorkbenchApi.createPreset(
+                name,
+                copyCurrent ? currentDraft : undefined
+            );
+            this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
+            this.presetsSignal.value = aiAssistantWorkbenchApi.listPresets();
+            this.selectedPresetId.value = created.id;
+            this.draftPreset.value = created;
+            this.presetDirty.value = false;
+            this.expandedEntryIds.value = new Set(
+                copyCurrent ? [] : created.data.entries.map((entry) => entry.id)
+            );
+            Toast.success(`已创建提示词预设「${created.name}」`);
+            return created;
+        } catch (err: unknown) {
+            Toast.warning(err instanceof Error ? err.message : String(err));
+            return null;
+        }
     }
 
-    public renameActivePreset(nextName: string): void {
+    public renameActivePreset(nextName: string): boolean {
         const currentDraft = this.draftPreset.peek();
-        if (!currentDraft) return;
-        const renamed = aiAssistantWorkbenchApi.savePreset({
-            ...currentDraft,
-            name: nextName.trim(),
-        });
-        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
-        this.selectedPresetId.value = renamed.id;
-        this.draftPreset.value = renamed;
-        this.presetDirty.value = false;
-        Toast.success(`已重命名为「${renamed.name}」`);
+        if (!currentDraft) return false;
+        const wasDirty = this.presetDirty.peek();
+        try {
+            const renamed = aiAssistantWorkbenchApi.renamePreset(currentDraft.id, nextName);
+            this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
+            this.presetsSignal.value = aiAssistantWorkbenchApi.listPresets();
+            this.selectedPresetId.value = renamed.id;
+            // 重命名不得静默提交未保存草稿内容，仅同步更新草稿名称并维持原有脏状态
+            if (wasDirty) {
+                this.draftPreset.value = {
+                    ...currentDraft,
+                    name: renamed.name,
+                };
+                this.presetDirty.value = true;
+            } else {
+                this.draftPreset.value = renamed;
+                this.presetDirty.value = false;
+            }
+            Toast.success(`已重命名为「${renamed.name}」`);
+            return true;
+        } catch (err: unknown) {
+            Toast.warning(err instanceof Error ? err.message : String(err));
+            return false;
+        }
     }
 
     public deleteActivePreset(): boolean {
         const currentDraft = this.draftPreset.peek();
         if (!currentDraft) return false;
-        const deleted = aiAssistantWorkbenchApi.deletePreset(currentDraft.id);
-        if (!deleted) {
+        try {
+            const deleted = aiAssistantWorkbenchApi.deletePreset(currentDraft.id);
+            if (!deleted) {
+                return false;
+            }
+            this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
+            this.presetsSignal.value = aiAssistantWorkbenchApi.listPresets();
+            this.presetDirty.value = false;
+            const remaining = aiAssistantWorkbenchApi.listPresets();
+            this.syncSelectionFromPool(remaining[0]?.id);
+            Toast.success(`已删除预设「${currentDraft.name}」`);
+            return true;
+        } catch (err: unknown) {
+            Toast.warning(err instanceof Error ? err.message : String(err));
             return false;
         }
-        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
-        this.presetDirty.value = false;
-        const remaining = aiAssistantWorkbenchApi.listPresets();
-        this.syncSelectionFromPool(remaining[0]?.id);
-        Toast.success(
-            remaining.length > 0
-                ? `已删除预设「${currentDraft.name}」`
-                : `已删除预设「${currentDraft.name}」，当前预设池为空`
-        );
-        return true;
     }
 
-    public importAiPresetTexts(rawTexts: readonly string[]): void {
-        let totalImported = 0;
-        let firstImportedId: string | undefined;
-
-        for (const text of rawTexts) {
-            const list = aiAssistantWorkbenchApi.importPromptPresetsJson(text);
-            totalImported += list.length;
-            if (!firstImportedId && list[0]) {
-                firstImportedId = list[0].id;
-            }
-        }
-
+    public async importPresetFiles(files: readonly File[]): Promise<void> {
+        const prevIds = new Set(aiAssistantWorkbenchApi.listPresets().map((p) => p.id));
         const preserveDirtyDraft = this.presetDirty.peek() && Boolean(this.draftPreset.peek());
-        this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
-        if (!preserveDirtyDraft) {
-            this.presetDirty.value = false;
-            this.syncSelectionFromPool(firstImportedId);
-            Toast.success(`已导入 ${totalImported} 套提示词预设`);
-        } else {
-            Toast.success(`已导入 ${totalImported} 套提示词预设（已保留当前未保存草稿）`);
-        }
+        await importUnifiedPresetCollectionFiles(files, {
+            isDisposed: () => this.disposed,
+            getSelectedCategoryFilter: () => 'ai_prompts',
+            getSelectedProviderFilter: () => 'all',
+            setBusy: () => {},
+            onPresetsMutated: () => {
+                if (this.disposed) return;
+                const latest = aiAssistantWorkbenchApi.listPresets();
+                this.presetsSignal.value = latest;
+                this.aiSettingsSignal.value = aiAssistantWorkbenchApi.getSettingsSnapshot();
+                if (!preserveDirtyDraft) {
+                    const added = latest.find((p) => !prevIds.has(p.id));
+                    this.presetDirty.value = false;
+                    this.syncSelectionFromPool(added?.id ?? this.selectedPresetId.peek());
+                }
+            },
+        });
     }
 
     public buildExportActivePayload(): { filename: string; content: string } | null {
         const current = this.draftPreset.peek();
         if (!current) return null;
         const safeName = current.name.replace(/[^\w\u4e00-\u9fff-]+/g, '_');
+        const bundle = buildPresetBundlePayload('ai_prompts', [current]);
         return {
-            filename: `ai-preset-${safeName || current.id}.json`,
-            content: aiAssistantWorkbenchApi.exportPromptPresets([current]),
+            filename: `ai_prompt_${safeName || current.id}.json`,
+            content: JSON.stringify(bundle, null, 2),
         };
     }
 
     public buildExportAllPayload(): { filename: string; content: string } | null {
         const list = aiAssistantWorkbenchApi.listPresets();
         if (list.length === 0) return null;
+        const bundle = buildPresetBundlePayload('ai_prompts', list);
         return {
-            filename: 'ai-presets-all.json',
-            content: aiAssistantWorkbenchApi.exportPromptPresets(list),
+            filename: `st_da_bundle_ai_prompts_${list.length}.json`,
+            content: JSON.stringify(bundle, null, 2),
         };
     }
 
@@ -722,15 +776,18 @@ export class AiAssistantState implements Disposable {
 
     // ─── 请求参数与条目草稿编辑 ───────────────────────────────
 
-    private updateDraft(mutator: (prev: AiPromptPreset) => AiPromptPreset): void {
+    private updateDraftData(mutator: (prev: AiPromptPresetData) => AiPromptPresetData): void {
         const prev = this.draftPreset.peek();
         if (!prev) return;
-        this.draftPreset.value = mutator(prev);
+        this.draftPreset.value = {
+            ...prev,
+            data: mutator(prev.data),
+        };
         this.presetDirty.value = true;
     }
 
     public updateDraftParams(patch: Partial<AiPromptRequestParams>): void {
-        this.updateDraft((prev) => ({
+        this.updateDraftData((prev) => ({
             ...prev,
             params: sanitizePromptRequestParams({
                 ...prev.params,
@@ -740,14 +797,14 @@ export class AiAssistantState implements Disposable {
     }
 
     public toggleEntry(entryId: string, nextEnabled?: boolean): void {
-        this.updateDraft((prev) => ({
+        this.updateDraftData((prev) => ({
             ...prev,
             entries: toggleEntryEnabled(prev.entries, entryId, nextEnabled),
         }));
     }
 
     public moveEntry(fromIndex: number, toIndex: number): void {
-        this.updateDraft((prev) => ({
+        this.updateDraftData((prev) => ({
             ...prev,
             entries: movePromptEntry(prev.entries, fromIndex, toIndex),
         }));
@@ -769,7 +826,7 @@ export class AiAssistantState implements Disposable {
             enabled: true,
             content: '',
         };
-        this.updateDraft((prev) => ({
+        this.updateDraftData((prev) => ({
             ...prev,
             entries: [...prev.entries, newEntry],
         }));
@@ -789,7 +846,7 @@ export class AiAssistantState implements Disposable {
         const descriptor = this.availableMarkerDescriptors
             .peek()
             .find((item) => item.type === marker);
-        const result = insertUniquePromptMarker(prev.entries, {
+        const result = insertUniquePromptMarker(prev.data.entries, {
             marker,
             role: descriptor?.defaultRole ?? 'user',
             wrapper: descriptor?.defaultWrapper,
@@ -797,7 +854,7 @@ export class AiAssistantState implements Disposable {
         });
 
         if (result.duplicate) {
-            const existing = prev.entries.find(
+            const existing = prev.data.entries.find(
                 (entry) => entry.kind === 'marker' && entry.marker === marker
             );
             if (existing) {
@@ -813,7 +870,7 @@ export class AiAssistantState implements Disposable {
         }
 
         const insertedId = result.inserted.id;
-        this.updateDraft((draft) => ({
+        this.updateDraftData((draft) => ({
             ...draft,
             entries: result.entries,
         }));
@@ -829,7 +886,7 @@ export class AiAssistantState implements Disposable {
         const prev = this.draftPreset.peek();
         if (!prev || gaps.length === 0) return 0;
 
-        let nextEntries: AiPromptEntry[] = prev.entries.map((entry) => ({ ...entry }));
+        let nextEntries: AiPromptEntry[] = prev.data.entries.map((entry) => ({ ...entry }));
         const addedIds: string[] = [];
         let changedCount = 0;
 
@@ -862,7 +919,7 @@ export class AiAssistantState implements Disposable {
         }
 
         if (changedCount === 0) return 0;
-        this.updateDraft((draft) => ({
+        this.updateDraftData((draft) => ({
             ...draft,
             entries: nextEntries,
         }));
@@ -878,12 +935,12 @@ export class AiAssistantState implements Disposable {
     public duplicateEntry(entryId: string): boolean {
         const prev = this.draftPreset.peek();
         if (!prev) return false;
-        const res = duplicatePromptTextEntry(prev.entries, entryId);
+        const res = duplicatePromptTextEntry(prev.data.entries, entryId);
         if (!res.copied) {
             return false;
         }
         const copiedId = res.copied.id;
-        this.updateDraft((draft) => ({
+        this.updateDraftData((draft) => ({
             ...draft,
             entries: res.entries,
         }));
@@ -895,7 +952,7 @@ export class AiAssistantState implements Disposable {
     }
 
     public removeEntry(entryId: string): void {
-        this.updateDraft((prev) => ({
+        this.updateDraftData((prev) => ({
             ...prev,
             entries: prev.entries.filter((e) => e.id !== entryId),
         }));
@@ -909,7 +966,7 @@ export class AiAssistantState implements Disposable {
         entryId: string,
         patch: Partial<Pick<AiPromptTextEntry, 'name' | 'role' | 'enabled' | 'content'>>
     ): void {
-        this.updateDraft((prev) => ({
+        this.updateDraftData((prev) => ({
             ...prev,
             entries: prev.entries.map((entry) => {
                 if (entry.id !== entryId || entry.kind !== 'prompt') return entry;
@@ -928,7 +985,7 @@ export class AiAssistantState implements Disposable {
         entryId: string,
         patch: Partial<Pick<AiPromptMarkerEntry, 'role' | 'enabled' | 'wrapper'>>
     ): void {
-        this.updateDraft((prev) => ({
+        this.updateDraftData((prev) => ({
             ...prev,
             entries: prev.entries.map((entry) => {
                 if (entry.id !== entryId || entry.kind !== 'marker') return entry;
@@ -949,7 +1006,7 @@ export class AiAssistantState implements Disposable {
     public insertMarkerTokenInEntry(entryId: string): void {
         const draft = this.draftPreset.peek();
         if (!draft) return;
-        const entry = draft.entries.find((e) => e.id === entryId);
+        const entry = draft.data.entries.find((e) => e.id === entryId);
         if (!entry || entry.kind !== 'marker') return;
         const curWrapper = entry.wrapper || '';
         if (curWrapper.includes('{{marker_content}}')) return;
@@ -970,7 +1027,7 @@ export class AiAssistantState implements Disposable {
     public expandAllEntries(): void {
         const draft = this.draftPreset.peek();
         if (!draft) return;
-        const all = draft.entries.map((e) => e.id);
+        const all = draft.data.entries.map((e) => e.id);
         this.expandedEntryIds.value = new Set(all);
     }
 

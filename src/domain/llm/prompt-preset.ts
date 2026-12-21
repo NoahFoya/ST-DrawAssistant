@@ -1,20 +1,21 @@
 /**
- * AI 助手模块化提示词预设结构规范、参数清洗与集合序列化工具。
+ * AI 助手模块化提示词预设数据规范、参数清洗与校验工具。
  *
  * @remarks
  * 纯领域模块（无 DOM / 存储 / 网络依赖）：
  * - 提供提示词条目启停切换与不可变重排；
- * - 规范化 `AiPromptRequestParams`、`AiPromptPreset` 及 `AiAssistantSettings`，自然剔除遗留旧字段；
- * - 校验并解析单个及批量 AI 助手提示词预设 JSON 导入文本。
+ * - 规范化 `AiPromptRequestParams`、`AiPromptPresetData` 及 `AiAssistantSettings`；
+ * - 提供面向 `PresetCatalogRegistry` 的数据校验器 (`validateAiPromptPresetPayload`)。
  */
 
+import { AppValidationError } from '../errors';
 import type {
     AiAssistantSettings,
     AiMessageRole,
     AiPromptEntry,
     AiPromptMarkerEntry,
     AiPromptMarkerType,
-    AiPromptPreset,
+    AiPromptPresetData,
     AiPromptRequestParams,
     AiPromptTextEntry,
     LlmCapability,
@@ -49,9 +50,12 @@ export const AI_CORE_PROMPT_MARKERS: readonly AiPromptMarkerType[] = Object.free
 /** 提示词预设默认请求参数 */
 export const DEFAULT_AI_PROMPT_PARAMS: AiPromptRequestParams = Object.freeze({
     temperature: 0.2,
-    maxTokens: 2048,
-    reasoningEffort: 'default',
+    maxTokens: 8192,
+    reasoningEffort: 'high',
 });
+
+/** 默认 `schema_spec` 动态占位外层包装模板 */
+export const DEFAULT_SCHEMA_SPEC_WRAPPER = '<schema_spec>\n{{marker_content}}\n</schema_spec>';
 
 const AI_MESSAGE_ROLE_SET = new Set<string>(AI_MESSAGE_ROLES);
 const LLM_PROTOCOL_SET = new Set<string>(['openai_compatible', 'gemini_native']);
@@ -200,24 +204,17 @@ export function duplicatePromptTextEntry(
     return { entries: next, copied };
 }
 
-/** 构建与具体任务解耦的空白预设（仅含基础系统提示条目，不预设强制占位槽） */
-export function createBlankPromptPreset(options: {
-    readonly id?: string;
-    readonly name: string;
+/** 构建与具体任务解耦的空白预设数据（仅含基础系统提示条目，不预设强制占位槽） */
+export function createBlankAiPromptPresetData(options?: {
     readonly starterEntryName?: string;
-}): AiPromptPreset {
-    const trimmedName = options.name.trim() || '未命名预设';
-    const rawId = (options.id || '').trim();
-    const id = rawId && !FORBIDDEN_KEYS.has(rawId) ? rawId : generatePromptPresetId();
+}): AiPromptPresetData {
     return {
-        id,
-        name: trimmedName,
         params: { ...DEFAULT_AI_PROMPT_PARAMS },
         entries: [
             {
                 id: generatePromptEntryId('entry'),
                 kind: 'prompt',
-                name: options.starterEntryName?.trim() || '系统角色定位',
+                name: options?.starterEntryName?.trim() || '系统角色定位',
                 role: 'system',
                 enabled: true,
                 content: '',
@@ -307,11 +304,11 @@ function normalizePromptEntry(
     return null;
 }
 
-/** 规范化并清洗完整 AI 助手提示词预设对象（按 `marker` 在预设内去重以保证唯一性） */
-export function normalizeAiPromptPreset(
+/** 规范化并清洗 AI 助手提示词预设数据（按 `marker` 在预设内去重以保证唯一性） */
+export function normalizeAiPromptPresetData(
     raw: unknown,
     options?: AiPresetNormalizeOptions
-): AiPromptPreset | null {
+): AiPromptPresetData | null {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return null;
     }
@@ -320,10 +317,6 @@ export function normalizeAiPromptPreset(
         return null;
     }
 
-    const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
-    const id = rawId && !FORBIDDEN_KEYS.has(rawId) ? rawId : generatePromptPresetId();
-    const name =
-        typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '未命名预设';
     const seenEntryIds = new Set<string>();
     const seenMarkers = new Set<string>();
     const entries: AiPromptEntry[] = [];
@@ -346,18 +339,40 @@ export function normalizeAiPromptPreset(
     }
 
     const params = sanitizePromptRequestParams(obj.params);
-    const description =
-        typeof obj.description === 'string' && obj.description.trim()
-            ? obj.description.trim()
-            : undefined;
-
     return {
-        id,
-        name,
-        ...(description ? { description } : {}),
         params,
         entries,
     };
+}
+
+/** 校验 `ai_prompts` 分类导入/保存数据结构（拒绝其他分类误导入及缺失 `entries` 的非法对象） */
+export function validateAiPromptPresetPayload(
+    data: Record<string, unknown>
+): AppValidationError | null {
+    if (
+        'workflow' in data ||
+        'parts' in data ||
+        'positivePrefix' in data ||
+        'positiveSuffix' in data ||
+        'characterTemplate' in data ||
+        'charStartTag' in data ||
+        ('accent' in data && 'bgPrimary' in data) ||
+        'samplerName' in data ||
+        'baseModel' in data
+    ) {
+        return new AppValidationError('导入文件属于其他类别预设，与「AI 助手提示词」不兼容');
+    }
+    if (!Array.isArray(data.entries)) {
+        return new AppValidationError('AI 助手提示词预设格式错误：缺少有效的 entries 条目数组');
+    }
+    const normalized = normalizeAiPromptPresetData(data);
+    if (!normalized) {
+        return new AppValidationError('AI 助手提示词预设格式错误：无法解析 entries 条目列表');
+    }
+    if (data.entries.length > 0 && normalized.entries.length === 0) {
+        return new AppValidationError('AI 助手提示词预设格式错误：未包含任何合法的 prompt 或 marker 条目');
+    }
+    return null;
 }
 
 /** 按现行结构规范化单能力模型连接配置，仅保留现行字段 */
@@ -397,7 +412,7 @@ function normalizeLlmChannelConfig(
     };
 }
 
-/** 严格按现行结构规范化 `settings.aiAssistant`，仅保留现行字段并剔除悬空绑定 */
+/** 严格按现行结构规范化 `settings.aiAssistant`，仅保留连接通道、任务绑定与任务开关 */
 export function normalizeAiAssistantSettings(
     raw: unknown,
     defaults: AiAssistantSettings
@@ -416,20 +431,6 @@ export function normalizeAiAssistantSettings(
         vision: normalizeLlmChannelConfig(rawChannels.vision, defaults.channels.vision),
     };
 
-    const promptPresets: Record<string, AiPromptPreset> = {};
-    if (obj.promptPresets && typeof obj.promptPresets === 'object' && !Array.isArray(obj.promptPresets)) {
-        for (const [key, item] of Object.entries(obj.promptPresets)) {
-            if (FORBIDDEN_KEYS.has(key) || !item || typeof item !== 'object') continue;
-            const normalized = normalizeAiPromptPreset({
-                ...(item as Record<string, unknown>),
-                id: (item as Record<string, unknown>).id ?? key,
-            });
-            if (normalized) {
-                promptPresets[normalized.id] = normalized;
-            }
-        }
-    }
-
     const activePromptPresetIds: Record<string, string> = {};
     if (
         obj.activePromptPresetIds &&
@@ -440,7 +441,7 @@ export function normalizeAiAssistantSettings(
             if (FORBIDDEN_KEYS.has(taskId) || typeof presetId !== 'string') continue;
             const cleanTaskId = taskId.trim();
             const cleanPresetId = presetId.trim();
-            if (cleanTaskId && cleanPresetId && promptPresets[cleanPresetId]) {
+            if (cleanTaskId && cleanPresetId) {
                 activePromptPresetIds[cleanTaskId] = cleanPresetId;
             }
         }
@@ -461,84 +462,9 @@ export function normalizeAiAssistantSettings(
         }
     }
 
-    const seededTaskIds: string[] = [];
-    if (Array.isArray(obj.seededTaskIds)) {
-        const seen = new Set<string>();
-        for (const item of obj.seededTaskIds) {
-            if (typeof item !== 'string') continue;
-            const clean = item.trim();
-            if (clean && !FORBIDDEN_KEYS.has(clean) && !seen.has(clean)) {
-                seen.add(clean);
-                seededTaskIds.push(clean);
-            }
-        }
-    }
-
     return {
         channels,
         activePromptPresetIds,
         taskEnabled,
-        promptPresets,
-        seededTaskIds,
     };
-}
-
-export interface AiPresetCollectionPayload {
-    readonly format: 'st-drawassistant-ai-presets';
-    readonly version: 1;
-    readonly exportedAt: string;
-    readonly presets: readonly AiPromptPreset[];
-}
-
-/** 序列化单个或多个提示词预设为导出 JSON 文本 */
-export function serializeAiPromptPresets(presets: readonly AiPromptPreset[]): string {
-    const payload: AiPresetCollectionPayload = {
-        format: 'st-drawassistant-ai-presets',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        presets: presets.map((p) => ({
-            ...p,
-            params: { ...p.params },
-            entries: p.entries.map((e) => ({ ...e })),
-        })),
-    };
-    return JSON.stringify(payload, null, 2);
-}
-
-/** 解析单个预设对象或合集 JSON 导入文本 */
-export function parseAiPromptPresetJson(
-    rawText: string,
-    options?: AiPresetNormalizeOptions
-): AiPromptPreset[] {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(rawText);
-    } catch {
-        throw new Error('提示词预设文件不是合法的 JSON 格式');
-    }
-
-    const candidates: unknown[] = [];
-    if (Array.isArray(parsed)) {
-        candidates.push(...parsed);
-    } else if (parsed && typeof parsed === 'object') {
-        const obj = parsed as Record<string, unknown>;
-        if (Array.isArray(obj.presets)) {
-            candidates.push(...obj.presets);
-        } else {
-            candidates.push(obj);
-        }
-    }
-
-    const results: AiPromptPreset[] = [];
-    for (const item of candidates) {
-        const preset = normalizeAiPromptPreset(item, options);
-        if (preset) {
-            results.push(preset);
-        }
-    }
-
-    if (results.length === 0) {
-        throw new Error('未在文件中识别到有效的 AI 助手提示词预设（请确认包含 entries 字段）');
-    }
-    return results;
 }

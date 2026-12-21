@@ -26,7 +26,6 @@ function buildArchiveSchemaSpec(): string {
     const outfitStates = OUTFIT_PART_STATES.join(' / ');
 
     return [
-        '<schema_spec>',
         '### 输出 JSON 结构（必须严格遵守字段名与分层格式）',
         '```json',
         '{',
@@ -65,9 +64,7 @@ function buildArchiveSchemaSpec(): string {
         `- 合法服装部位键 (${OUTFIT_PART_DEFS.length} 项)：${outfitParts}`,
         `  - 每个服装部位优先将常规款式填入 \`common\`（基础层）；完整穿戴额外特征填 \`intact\`，凌乱/敞开/半褪细节填 \`disheveled\` (${outfitStates})。`,
         '- 所有 `parts`、`trigger` 字段值均使用简洁、标准的英文 Danbooru 标签，以英文半角逗号加空格 `, ` 分隔；`description` 必须使用清晰具体、细节丰富的纯自然语言中文详述各部位视觉信息，禁止混入带下划线的英文标签码或属性键值对前缀。',
-        '- **已有名称严禁改写**：若传入 `<existing_archive>` 且其中已含有非空 `name`，输出 JSON 中的 `name` 必须原样保留该名称，严禁重新起名或润色改名；同时尽量保留图中未冲突或被遮挡的原有设定并重点补全缺失项。',
         '- 若仅识别角色或仅识别服装，省略不需要的一侧对象即可；严禁虚构不存在的部位键名。',
-        '</schema_spec>',
     ].join('\n');
 }
 
@@ -78,14 +75,13 @@ function buildDnaTrackSchemaSpec(): string {
     const outfitStates = ['common', ...OUTFIT_PART_STATES].join(' | ');
 
     return [
-        '<schema_spec>',
         '### 输出 JSON 结构（楼层角色与服装标签级增量操作）',
         '```json',
         '{',
         '  "summary": "对本轮剧情中角色外观/服装变化的简短中文总结",',
         '  "ops": [',
         '    {',
-        '      "op": "add_tags | remove_tags | set_layer_tags | update_meta | create_character | create_outfit | bind_outfit | unbind_outfit",',
+        '      "op": "add_tags | remove_tags | set_layer_tags | update_meta | create_outfit | bind_outfit | unbind_outfit",',
         '      "reason": "必须用简短中文说明触发依据与改动原因",',
         '      "...其他参数按下方操作类型填写": "..."',
         '    }',
@@ -94,28 +90,25 @@ function buildDnaTrackSchemaSpec(): string {
         '```',
         '#### 各操作类型所需字段：',
         '1. `add_tags` / `remove_tags` / `set_layer_tags`：',
-        '   - `targetType`: `"character" | "outfit"`；`targetId`: 已有预设 ID 或本批次新建名称',
+        '   - `targetType`: `"character" | "outfit"`；`targetId`: 已有预设 ID 或本批次新建服装名称',
         '   - `partKey`: 合法部位键；`layer`: 角色为 `' +
             charStates +
-            '`（`common` 为固有基线或常驻特征），服装为 `' +
+            '`（`common` 为固有基线或常驻特征，`covered` 仅限穿衣遮挡后的身体特征、禁混衣物标签），服装为 `' +
             outfitStates +
             '`（`common` 为服装常规固有样式）',
-        '   - `tags`: 字符串或字符串数组（英文 Danbooru 标签）',
+        '   - `tags`: 字符串或字符串数组（简洁、标准的英文 Danbooru 标签）',
         '2. `update_meta`：',
-        '   - 角色与服装仅允许更新 `aliases | description` 辅助说明字段；若需更新服装整体画风标签请使用 `partKey: "style"`',
-        '   - 必填字段：`targetType`、`targetId`、`field`、`value`（严禁修改 `name` / `trigger` / `avatarId`）',
-        '   - 当 `field` 为 `"description"` 时，仅在剧情发生永久外貌变动或原 `description` 为空缺失时更新（使用清晰具体、细节丰富的纯自然语言中文，不混入下划线标签码）；临时穿脱、湿透、凌乱仅更新 `parts` 状态层',
-        '3. `create_character`：',
-        '   - 仅在角色未建档且符合建立条件时使用；含 `name`（必填）、`description`（必填：用清晰具体、细节丰富的纯自然语言中文详述角色外貌气质与各部位特征，不混入下划线标签码）、可选 `aliases` 与 `parts`',
-        '4. `create_outfit`：',
-        '   - 当剧情出现明确新服装且允许新建服装时使用；含 `name`（必填）、`description`（必填：用清晰具体、细节丰富的纯自然语言中文详述服装款式、面料、配色与穿戴细节，不混入下划线标签码）、可选 `aliases`、`bindToCharacterId` 与 `parts`',
-        '5. `bind_outfit` / `unbind_outfit`：',
-        '   - `characterId`: 角色 ID（或新建名），`outfitId`: 服装 ID（或新建名）；换穿其他已有服装时依次输出 `unbind_outfit` 与 `bind_outfit`',
+        '   - 角色与服装仅允许更新 `aliases | description` 辅助说明字段；若需更新服装整体画风标签，请使用 `add_tags` / `remove_tags` / `set_layer_tags` 并指定 `partKey: "style"`、`layer: "common"`',
+        '   - 必填字段：`targetType`、`targetId`、`field`、`value`（严禁修改 `id` / `name` / `trigger` / `avatarId` / `boundOutfitIds` / `parts`）',
+        '   - 当 `field` 为 `"description"` 时，仅在剧情发生永久外貌变动或原 `description` 为空缺失时更新（纯自然语言中文，不混入下划线标签码）；临时穿脱、湿透、凌乱仅更新 `parts` 状态层',
+        '3. `create_outfit`：',
+        '   - 当已有角色换穿全新款式服装且任务允许新建服装时使用；含 `name`（必填）、`description`（必填：用清晰具体、细节丰富的纯自然语言中文详述服装款式、面料、配色与穿戴细节，不混入下划线标签码）、可选 `aliases`、`bindToCharacterId` 与 `parts`',
+        '4. `bind_outfit` / `unbind_outfit`：',
+        '   - `characterId`: 已有角色 ID，`outfitId`: 已有服装 ID（或本批次新建服装名）；换穿其他已有服装时依次输出 `unbind_outfit` 与 `bind_outfit`',
         '',
         `- 合法角色部位键 (${CHARACTER_PART_DEFS.length} 项)：${charParts}`,
         `- 合法服装部位键 (${OUTFIT_PART_DEFS.length} 项)：${outfitParts}`,
         '- 若近期楼层没有任何角色外观、状态或穿戴变化，请直接返回 `{ "summary": "近期剧情无外观或服装变化", "ops": [] }`。',
-        '</schema_spec>',
     ].join('\n');
 }
 

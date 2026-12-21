@@ -98,7 +98,8 @@ const THINKING_UNSUPPORTED_KEYWORDS = [
 
 function resolveInitialGeminiThinkingConfig(
     modelId: string,
-    effort: LlmReasoningEffort | undefined
+    effort: LlmReasoningEffort | undefined,
+    maxOutputTokens?: number
 ): GeminiThinkingConfig | undefined {
     if (!effort || effort === 'default') {
         return undefined;
@@ -124,18 +125,31 @@ function resolveInitialGeminiThinkingConfig(
         }
     }
 
+    let budget: number;
     switch (effort) {
         case 'none':
-            return { thinkingBudget: 0 };
+            budget = 0;
+            break;
         case 'low':
-            return { thinkingBudget: 1024 };
+            budget = 1024;
+            break;
         case 'medium':
-            return { thinkingBudget: 4096 };
+            budget = 4096;
+            break;
         case 'high':
-            return { thinkingBudget: 8192 };
+            budget = 8192;
+            break;
         case 'max':
-            return { thinkingBudget: 24576 };
+            budget = 24576;
+            break;
     }
+
+    if (budget > 0 && typeof maxOutputTokens === 'number' && Number.isFinite(maxOutputTokens) && maxOutputTokens > 0) {
+        const safeCap = Math.max(0, Math.floor(Math.round(maxOutputTokens) * 0.5));
+        budget = Math.min(budget, safeCap);
+    }
+
+    return { thinkingBudget: budget };
 }
 
 function buildGeminiRequestParts(messages: readonly LlmMessage[]): {
@@ -230,7 +244,15 @@ export class GeminiNativeLlmClient implements LlmClient {
             });
         }
 
-        let thinkingConfig = resolveInitialGeminiThinkingConfig(rawModel, request.reasoningEffort);
+        const effectiveMaxTokens =
+            typeof request.maxTokens === 'number' && Number.isFinite(request.maxTokens) && request.maxTokens > 0
+                ? Math.round(request.maxTokens)
+                : undefined;
+        let thinkingConfig = resolveInitialGeminiThinkingConfig(
+            rawModel,
+            request.reasoningEffort,
+            effectiveMaxTokens
+        );
 
         const buildPayload = (
             activeThinking: GeminiThinkingConfig | undefined

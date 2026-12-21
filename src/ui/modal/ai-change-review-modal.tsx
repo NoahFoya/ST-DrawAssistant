@@ -8,11 +8,11 @@
 import type { VNode } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import type { ValidatedDnaTrackingOp } from '../../domain';
-import { sanitizeDrawingText } from '../../domain';
 import { getHostActiveChatId, getHostChatMessages } from '../../host/host-context';
+import { resolveActiveMaterialExtractionConfig } from '../../pipeline/material-definitions';
 import {
     applyValidatedDnaOps,
-    computeFloorTextFingerprint,
+    hasStaleFloorFingerprints,
     type PlannedDnaOpPreview,
 } from '../../pipeline/material-ai';
 import { settingsStore, type AiChangeFloorFingerprint } from '../../store';
@@ -88,36 +88,29 @@ function AiChangeReviewView(props: {
             options.floorFingerprints.length > 0
         ) {
             const hostMsgs = getHostChatMessages(0);
-            if (hostMsgs.length > 0) {
-                const promptStartTag = settingsStore.get('promptStartTag');
-                const currentFingerprints = new Map<number, string>();
-                for (const item of hostMsgs) {
-                    if (!item.message || item.message.is_system) continue;
-                    const cleaned = sanitizeDrawingText(item.message.mes || '', {
-                        promptStartTag,
-                    });
-                    if (cleaned) {
-                        currentFingerprints.set(
-                            item.index,
-                            computeFloorTextFingerprint(cleaned)
-                        );
-                    }
-                }
-                const hasStaleFloor = options.floorFingerprints.some(
-                    (fp) => currentFingerprints.get(fp.index) !== fp.fingerprint
-                );
-                if (hasStaleFloor) {
-                    const proceed = await ConfirmDialog.confirm({
-                        title: '楼层内容已变化',
-                        message:
-                            '检测到所审阅的剧情楼层在弹窗打开后发生过编辑、分支切换或删除，继续应用可能与当前剧情不一致，确定仍要写入吗？',
-                        confirmText: '仍要应用',
-                        cancelText: '取消',
-                        isDanger: true,
-                    });
-                    if (!proceed) {
-                        return;
-                    }
+            const settingsSnap = settingsStore.getSettings();
+            const extraction = resolveActiveMaterialExtractionConfig(settingsSnap);
+            const hasStaleFloor = hasStaleFloorFingerprints({
+                expectedFingerprints: options.floorFingerprints,
+                hostMessages: hostMsgs,
+                promptStartTag: settingsSnap.promptStartTag,
+                promptEndTag: settingsSnap.promptEndTag,
+                archiveTagPairs: [
+                    { startTag: extraction.charStartTag, endTag: extraction.charEndTag },
+                    { startTag: extraction.outfitStartTag, endTag: extraction.outfitEndTag },
+                ].filter((pair) => Boolean(pair.startTag && pair.endTag)),
+            });
+            if (hasStaleFloor) {
+                const proceed = await ConfirmDialog.confirm({
+                    title: '楼层内容已变化',
+                    message:
+                        '检测到所审阅的剧情楼层在弹窗打开后发生过编辑、分支切换或删除（或当前聊天已清空），继续应用可能与当前剧情不一致，确定仍要写入吗？',
+                    confirmText: '仍要应用',
+                    cancelText: '取消',
+                    isDanger: true,
+                });
+                if (!proceed) {
+                    return;
                 }
             }
         }

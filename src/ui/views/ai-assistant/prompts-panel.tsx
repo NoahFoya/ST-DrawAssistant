@@ -11,12 +11,13 @@
 
 import type { VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { PresetItem } from '@types';
 import { formatUiText, uiCatalog } from '../../../config/ui-catalog';
 import {
     isAiPromptMarkerEntry,
     type AiMessageRole,
     type AiPromptEntry,
-    type AiPromptPreset,
+    type AiPromptPresetData,
     type AiTaskId,
     type LlmReasoningEffort,
 } from '../../../domain';
@@ -53,14 +54,10 @@ const ROLE_LABELS: Readonly<Record<AiMessageRole, string>> = {
     assistant: PROMPTS_UI.entryFields.role.options.assistant,
 };
 
-const EFFORT_SHORT_LABELS: Readonly<Record<LlmReasoningEffort, string>> = {
-    default: '默认',
-    none: '关',
-    low: '低',
-    medium: '中',
-    high: '高',
-    max: '最高',
-};
+const EFFORT_SHORT_LABELS: Readonly<Record<LlmReasoningEffort, string>> =
+    PROMPTS_UI.paramsFields.reasoningEffort.shortLabels;
+const DIALOGS_UI = PROMPTS_UI.dialogs;
+const BINDINGS_UI = uiCatalog.aiAssistant.bindingsPanel;
 
 function formatEntryDisplayName(
     entry: AiPromptEntry,
@@ -74,7 +71,7 @@ function formatEntryDisplayName(
 
 function DraftCompilePreviewModalContent(props: {
     readonly state: AiAssistantState;
-    readonly preset: AiPromptPreset;
+    readonly preset: PresetItem<AiPromptPresetData>;
     readonly tasks: readonly AiTaskDefinition[];
     readonly initialTaskId: AiTaskId;
     readonly descriptorMap: ReadonlyMap<string, AiTaskMarkerDescriptor>;
@@ -97,7 +94,7 @@ function DraftCompilePreviewModalContent(props: {
         compiled && compiled.omittedEmptyEntryIds.length > 0
             ? compiled.omittedEmptyEntryIds
                   .map((id) => {
-                      const found = preset.entries.find((e) => e.id === id);
+                      const found = preset.data.entries.find((e) => e.id === id);
                       return found ? formatEntryDisplayName(found, descriptorMap) : id;
                   })
                   .join('、')
@@ -160,7 +157,10 @@ function DraftCompilePreviewModalContent(props: {
                                             {item.entryName}
                                         </span>
                                         {item.hasImage && (
-                                            <BadgeView text="含图片" variant="success" />
+                                            <BadgeView
+                                                text={BINDINGS_UI.previewCard.hasImageBadge}
+                                                variant="success"
+                                            />
                                         )}
                                     </div>
                                     <pre className="da-ai-preview-text">{item.textPreview}</pre>
@@ -189,8 +189,7 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 
     const handleImportAiPresetFiles = async (files: File[]) => {
         try {
-            const texts = await Promise.all(files.map((f) => f.text()));
-            state.importAiPresetTexts(texts);
+            await state.importPresetFiles(files);
         } catch (err: unknown) {
             Toast.error(`导入提示词预设失败: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -198,11 +197,9 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 
     const handleCreatePresetPrompt = async (copyCurrent: boolean) => {
         const name = await ConfirmDialog.prompt({
-            title: copyCurrent ? '另存为新提示词预设（副本）' : '新建空白提示词预设',
-            message: copyCurrent
-                ? '将复制当前预设的参数与条目为新预设，请输入新名称：'
-                : '将创建与具体任务解耦的空白预设（仅含 1 条基础提示词，可按需添加占位槽），请输入名称：',
-            placeholder: '例如：识图精简版 / 剧情细节追踪',
+            title: copyCurrent ? DIALOGS_UI.copySaveAsTitle : DIALOGS_UI.createNewTitle,
+            message: copyCurrent ? DIALOGS_UI.copySaveAsMessage : DIALOGS_UI.createNewMessage,
+            placeholder: DIALOGS_UI.createPlaceholder,
             defaultValue:
                 copyCurrent && draft ? `${draft.name} (副本)` : `AI 预设 #${presetsList.length + 1}`,
         });
@@ -216,10 +213,10 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
                 if (!targetId || targetId === state.selectedPresetId.peek()) return;
                 if (state.presetDirty.peek()) {
                     const ok = await ConfirmDialog.confirm({
-                        message: '当前编辑的提示词预设尚有未保存修改，切换将丢失未保存编辑，确定继续吗？',
-                        title: '未保存提示',
-                        confirmText: '放弃并切换',
-                        cancelText: '取消',
+                        message: DIALOGS_UI.switchDirtyMessage,
+                        title: DIALOGS_UI.switchDirtyTitle,
+                        confirmText: DIALOGS_UI.switchDirtyConfirm,
+                        cancelText: DIALOGS_UI.switchDirtyCancel,
                         isDanger: true,
                     });
                     if (!ok) return;
@@ -242,8 +239,8 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
             case 'rename': {
                 if (!draft) return;
                 const nextName = await ConfirmDialog.prompt({
-                    title: '重命名提示词预设',
-                    message: '请输入新的预设名称：',
+                    title: DIALOGS_UI.renameTitle,
+                    message: DIALOGS_UI.renameMessage,
                     defaultValue: draft.name,
                 });
                 if (!nextName || !nextName.trim()) return;
@@ -267,10 +264,10 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
             case 'delete': {
                 if (!draft) return;
                 const ok = await ConfirmDialog.confirm({
-                    message: `确定永久删除提示词预设「${draft.name}」吗？（删除后关联此预设的任务将恢复为未绑定状态，直到您重新指定）`,
-                    title: '删除提示词预设',
-                    confirmText: '确认删除',
-                    cancelText: '取消',
+                    message: formatUiText(DIALOGS_UI.deleteMessageTemplate, { name: draft.name }),
+                    title: DIALOGS_UI.deleteTitle,
+                    confirmText: DIALOGS_UI.deleteConfirm,
+                    cancelText: DIALOGS_UI.deleteCancel,
                     isDanger: true,
                 });
                 if (ok) {
@@ -283,21 +280,23 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 
     return (
         <div className="da-ai-prompts-panel">
-            {/* 1. 顶部独立预设操作栏（支持明确新建空白 / 另存为副本） */}
-            <div className="da-prompts-preset-bar">
-                <PresetToolbar
-                    presets={presetsList.map((p) => ({
-                        id: p.id,
-                        name: p.name,
-                    }))}
-                    activePresetId={draft?.id ?? ''}
-                    dirty={dirty}
-                    showNewButton={true}
-                    newButtonTooltip={TOOLBAR_UI.actions.new}
-                    onAction={(act, id) => handleToolbarAction(act, id)}
-                    onImportFiles={(files) => void handleImportAiPresetFiles(files)}
-                />
-            </div>
+            {/* 1. 顶部独立预设操作栏（仅在预设池非空时显示，避免空态与卡片按钮重复） */}
+            {draft && (
+                <div className="da-prompts-preset-bar">
+                    <PresetToolbar
+                        presets={presetsList.map((p) => ({
+                            id: p.id,
+                            name: p.name,
+                        }))}
+                        activePresetId={draft.id}
+                        dirty={dirty}
+                        showNewButton={true}
+                        newButtonTooltip={TOOLBAR_UI.actions.new}
+                        onAction={(act, id) => handleToolbarAction(act, id)}
+                        onImportFiles={(files) => void handleImportAiPresetFiles(files)}
+                    />
+                </div>
+            )}
 
             {!draft ? (
                 <CardView
@@ -353,7 +352,7 @@ export function PromptsPanel(props: { readonly state: AiAssistantState }): VNode
 
 function PromptsWorkbenchBody(props: {
     readonly state: AiAssistantState;
-    readonly draft: AiPromptPreset;
+    readonly draft: PresetItem<AiPromptPresetData>;
     readonly descriptorList: readonly AiTaskMarkerDescriptor[];
     readonly registeredTasks: readonly AiTaskDefinition[];
     readonly boundTasks: readonly AiTaskDefinition[];
@@ -377,7 +376,7 @@ function PromptsWorkbenchBody(props: {
 
     const expandedIds = state.expandedEntryIds.value;
     const draftMarkerSet = state.draftMarkerSet.value;
-    const hasAnyExpanded = draft.entries.some((entry) => expandedIds.has(entry.id));
+    const hasAnyExpanded = draft.data.entries.some((entry) => expandedIds.has(entry.id));
 
     const roleOptions: SelectOption[] = [
         { value: 'system', label: PROMPTS_UI.entryFields.role.options.system },
@@ -415,7 +414,9 @@ function PromptsWorkbenchBody(props: {
                     existing.items.push(spec);
                 } else {
                     exclusiveGroups.set(owner.taskId, {
-                        label: `${owner.shortLabel} · 专属占位`,
+                        label: formatUiText(PROMPTS_UI.exclusiveGroupSuffixTemplate, {
+                            group: owner.shortLabel,
+                        }).replace(/^\s*·\s*/, ''),
                         items: [spec],
                     });
                 }
@@ -504,8 +505,12 @@ function PromptsWorkbenchBody(props: {
     };
 
     const effortSummary =
-        EFFORT_SHORT_LABELS[draft.params.reasoningEffort] ?? draft.params.reasoningEffort;
-    const paramsSummaryText = `Temp ${draft.params.temperature} · Max ${draft.params.maxTokens} · 思考 ${effortSummary}`;
+        EFFORT_SHORT_LABELS[draft.data.params.reasoningEffort] ?? draft.data.params.reasoningEffort;
+    const paramsSummaryText = formatUiText(PROMPTS_UI.paramsSummaryTemplate, {
+        temperature: draft.data.params.temperature,
+        maxTokens: draft.data.params.maxTokens,
+        effort: effortSummary,
+    });
     const allMarkersAdded =
         descriptorList.length > 0 &&
         descriptorList.every((spec) => draftMarkerSet.has(spec.type));
@@ -584,7 +589,7 @@ function PromptsWorkbenchBody(props: {
                             width="w-120"
                         >
                             <NumberInputControl
-                                value={draft.params.temperature}
+                                value={draft.data.params.temperature}
                                 min={0}
                                 max={2}
                                 step={0.1}
@@ -599,7 +604,7 @@ function PromptsWorkbenchBody(props: {
                             width="w-120"
                         >
                             <NumberInputControl
-                                value={draft.params.maxTokens}
+                                value={draft.data.params.maxTokens}
                                 min={128}
                                 max={65536}
                                 step={128}
@@ -614,7 +619,7 @@ function PromptsWorkbenchBody(props: {
                             width="w-240"
                         >
                             <SelectControl
-                                value={draft.params.reasoningEffort}
+                                value={draft.data.params.reasoningEffort}
                                 options={effortOptions}
                                 onChange={(val) =>
                                     state.updateDraftParams({
@@ -632,7 +637,7 @@ function PromptsWorkbenchBody(props: {
                 className="da-ai-workbench-card"
                 title={PROMPTS_UI.orchestratorCard.title}
                 subtitle={PROMPTS_UI.orchestratorCard.subtitle}
-                titleBadges={<BadgeView text={`${draft.entries.length} 条`} variant="neutral" />}
+                titleBadges={<BadgeView text={`${draft.data.entries.length} 条`} variant="neutral" />}
             >
                 <div className="da-ai-entries-body">
                     <div className="da-ai-entries-toolbar">
@@ -687,11 +692,11 @@ function PromptsWorkbenchBody(props: {
                         </div>
                     </div>
 
-                    {draft.entries.length === 0 ? (
+                    {draft.data.entries.length === 0 ? (
                         <div className="da-empty-hint">{PROMPTS_UI.entryFields.emptyHint}</div>
                     ) : (
                         <div className="da-ai-entries-list">
-                            {draft.entries.map((entry: AiPromptEntry, idx: number) => {
+                            {draft.data.entries.map((entry: AiPromptEntry, idx: number) => {
                                 const isMarker = isAiPromptMarkerEntry(entry);
                                 const isExpanded = expandedIds.has(entry.id);
                                 const isDraggingTarget = dragOverIdx === idx && dragFromIdx !== idx;
@@ -799,7 +804,7 @@ function PromptsWorkbenchBody(props: {
                                                     <ButtonControl
                                                         variant="icon"
                                                         tooltip={PROMPTS_UI.actions.moveDown}
-                                                        disabled={idx === draft.entries.length - 1}
+                                                        disabled={idx === draft.data.entries.length - 1}
                                                         icon="chevronDown"
                                                         onClick={() => state.moveEntry(idx, idx + 1)}
                                                     />
@@ -879,13 +884,15 @@ function PromptsWorkbenchBody(props: {
                                                                 }
                                                             />
                                                         </div>
-                                                        <div className="da-ai-marker-role-hint">
-                                                            {entry.marker === 'reference_image'
-                                                                ? PROMPTS_UI.entryFields.content
-                                                                      .imageMarkerHint
-                                                                : PROMPTS_UI.entryFields.content
-                                                                      .textMarkerHint}
-                                                        </div>
+                                                        {descriptor?.description && (
+                                                            <div className="da-ai-marker-role-hint">
+                                                                {entry.marker === 'reference_image'
+                                                                    ? PROMPTS_UI.entryFields.content
+                                                                          .imageMarkerHint
+                                                                    : PROMPTS_UI.entryFields.content
+                                                                          .textMarkerHint}
+                                                            </div>
+                                                        )}
                                                     </div>
 
                                                     <div className="da-ai-entry-field">

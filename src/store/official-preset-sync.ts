@@ -55,6 +55,7 @@ export const ALL_OFFICIAL_SYNC_CATEGORIES: readonly OfficialPresetSyncCategory[]
     'drawing',
     'materialsAndThemes',
     'injectionAndRules',
+    'aiPrompts',
 ] as const;
 
 const OFFICIAL_SYNC_CATEGORY_LABELS: Readonly<Record<OfficialPresetSyncCategory, string>> = {
@@ -63,6 +64,7 @@ const OFFICIAL_SYNC_CATEGORY_LABELS: Readonly<Record<OfficialPresetSyncCategory,
     drawing: '生图参数预设',
     materialsAndThemes: '角色 / 服装 / 主题外观',
     injectionAndRules: '提示词通道与素材规则',
+    aiPrompts: 'AI 助手提示词预设',
 };
 
 const INJECTION_RULE_CATEGORIES = PRESET_CATALOG_REGISTRY.filter(
@@ -556,6 +558,31 @@ function planOfficialPresetSync(
         });
     }
 
+    // 6. AI 助手提示词预设
+    if (selectedSet.has('aiPrompts')) {
+        const merged = mergePresetListByName(
+            nextPresets.ai_prompts || [],
+            official.ai_prompts || [],
+            {
+                now,
+                category: 'aiPrompts',
+                bucketKey: 'ai_prompts',
+                bucketLabel: getPresetCategoryLabel('ai_prompts'),
+                mode,
+                selectedKeys,
+            }
+        );
+        nextPresets.ai_prompts = merged.nextList;
+        diffs.push({
+            category: 'aiPrompts',
+            label: OFFICIAL_SYNC_CATEGORY_LABELS.aiPrompts,
+            overwriteCount: merged.overwriteCount,
+            addCount: merged.addCount,
+            customPreservedCount: merged.customPreservedCount,
+            items: merged.diffItems,
+        });
+    }
+
     const totalOverwriteCount = diffs.reduce((sum, d) => sum + d.overwriteCount, 0);
     const totalAddCount = diffs.reduce((sum, d) => sum + d.addCount, 0);
     const totalCustomPreservedCount = diffs.reduce(
@@ -609,6 +636,7 @@ export async function executeOfficialPresetSync(
                 'promptInjection',
                 'materialConfig',
                 'providers',
+                'aiAssistant',
             ],
         });
     }
@@ -673,6 +701,15 @@ export async function fetchStaticPresetCatalog(
                         localList: (local[cat] || []) as PresetItem<unknown>[],
                     };
                 });
+            case 'aiPrompts':
+                return [
+                    {
+                        bucketKey: 'ai_prompts',
+                        bucketLabel: getPresetCategoryLabel('ai_prompts'),
+                        officialList: (official.ai_prompts || []) as PresetItem<unknown>[],
+                        localList: (local.ai_prompts || []) as PresetItem<unknown>[],
+                    },
+                ];
         }
     };
 
@@ -823,6 +860,7 @@ export async function unloadStaticPresetEntries(
                 'promptInjection',
                 'materialConfig',
                 'providers',
+                'aiAssistant',
             ],
         });
     }

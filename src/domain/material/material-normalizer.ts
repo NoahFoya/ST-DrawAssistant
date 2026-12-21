@@ -17,11 +17,19 @@ import type {
     OutfitPresetData,
 } from '@types';
 import { splitKeywordTokens } from '../prompt/keyword-matcher';
-import { CHARACTER_PART_STATES, OUTFIT_PART_STATES } from './part-specs';
+import {
+    CHARACTER_PART_STATES,
+    OUTFIT_PART_STATES,
+    isCharacterPartKey,
+    isOutfitPartKey,
+} from './part-specs';
 import {
     dedupeCommaTags,
     estimateTagTokens,
     resolvePartTagsForState,
+    setLayeredPartLayerRaw,
+    type MaterialLayerKind,
+    type MaterialPartSingleLayerKey,
 } from './material-tag-parser';
 
 /** 部位字段定义项 */
@@ -404,6 +412,64 @@ export function createEmptyOutfitData(name = '新服装'): OutfitPresetData {
         avatarId: '',
         parts,
     };
+}
+
+/** 严格按白名单部位键与层级键清洗模型输出的 `parts` 对象，剔除一切非法部位键 */
+export function normalizeVisionPartsMap(
+    kind: MaterialLayerKind,
+    rawParts: unknown
+): Record<string, string> {
+    if (!rawParts || typeof rawParts !== 'object' || Array.isArray(rawParts)) {
+        return {};
+    }
+
+    const cleanTagField = (raw: unknown): string => {
+        if (Array.isArray(raw)) {
+            return raw
+                .map((item) => (typeof item === 'string' ? item.trim() : ''))
+                .filter(Boolean)
+                .join(', ');
+        }
+        return typeof raw === 'string' ? raw.trim() : '';
+    };
+
+    const validStates: readonly string[] =
+        kind === 'character' ? CHARACTER_PART_STATES : OUTFIT_PART_STATES;
+    const isValidPart = kind === 'character' ? isCharacterPartKey : isOutfitPartKey;
+    const result: Record<string, string> = {};
+
+    for (const [partKey, rawVal] of Object.entries(rawParts as Record<string, unknown>)) {
+        if (!isValidPart(partKey)) {
+            continue;
+        }
+
+        if (typeof rawVal === 'string' || Array.isArray(rawVal)) {
+            const flat = cleanTagField(rawVal);
+            if (flat) {
+                result[partKey] = setLayeredPartLayerRaw(kind, '', 'common', flat);
+            }
+            continue;
+        }
+
+        if (rawVal && typeof rawVal === 'object') {
+            const layerObj = rawVal as Record<string, unknown>;
+            let encoded = '';
+            const allowedLayerKeys: MaterialPartSingleLayerKey[] = [
+                'common',
+                ...(validStates as MaterialPartSingleLayerKey[]),
+            ];
+            for (const layerKey of allowedLayerKeys) {
+                const layerText = cleanTagField(layerObj[layerKey]);
+                if (!layerText) continue;
+                encoded = setLayeredPartLayerRaw(kind, encoded, layerKey, layerText);
+            }
+            if (encoded.trim()) {
+                result[partKey] = encoded.trim();
+            }
+        }
+    }
+
+    return result;
 }
 
 /** 规范化角色预设数据，补齐缺省字段并确保各部位键始终为字符串 */

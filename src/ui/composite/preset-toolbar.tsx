@@ -91,6 +91,7 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
 
     const activeId = props.activePresetId || '';
     const isDirty = Boolean(props.dirty);
+    const showNewButton = props.showNewButton !== false;
     const hasActive = Boolean(activeId && props.presets.some((p) => p.id === activeId));
     const isInvalid = Boolean(activeId && !props.presets.some((p) => p.id === activeId));
     const selectTooltip = isInvalid
@@ -128,10 +129,10 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
                     tooltip={toolbarCopy.actions.save}
                     className={`da-preset-btn--save${isDirty ? ' is-dirty' : ''}`}
                     icon="save"
-                    disabled={!hasActive && props.presets.length > 0 && !isDirty}
+                    disabled={!hasActive}
                     onClick={() => void emitAction('save')}
                 />
-                {props.showNewButton && (
+                {showNewButton && (
                     <ButtonControl
                         variant="icon"
                         tooltip={props.newButtonTooltip || toolbarCopy.actions.new}
@@ -142,10 +143,10 @@ export function PresetToolbar(props: PresetToolbarProps): VNode {
                 )}
                 <ButtonControl
                     variant="icon"
-                    tooltip={props.showNewButton ? toolbarCopy.actions.copySaveAs : toolbarCopy.actions.saveAs}
+                    tooltip={showNewButton ? toolbarCopy.actions.copySaveAs : toolbarCopy.actions.saveAs}
                     className="da-preset-btn--save-as"
-                    icon={props.showNewButton ? 'copy' : 'plus'}
-                    disabled={props.showNewButton ? !hasActive : false}
+                    icon={showNewButton ? 'copy' : 'plus'}
+                    disabled={showNewButton ? !hasActive : false}
                     onClick={() => void emitAction('saveAs')}
                 />
                 <ButtonControl

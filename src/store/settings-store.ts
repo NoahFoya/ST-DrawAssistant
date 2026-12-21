@@ -54,7 +54,8 @@ export type OfficialPresetSyncCategory =
     | 'drawing'
     | 'workflows'
     | 'materialsAndThemes'
-    | 'injectionAndRules';
+    | 'injectionAndRules'
+    | 'aiPrompts';
 
 /** 官方预设差异条目类型 */
 export type OfficialPresetDiffKind = 'add' | 'update';
@@ -150,6 +151,7 @@ export interface ResetPartialOptions {
     readonly promptCharacterPresets?: boolean;
     readonly promptVocabPresets?: boolean;
     readonly promptMaterialPresets?: boolean;
+    readonly aiPrompts?: boolean;
     readonly aiAssistant?: boolean;
     readonly resetLocalLexicon?: boolean;
     /** 清空本地生成图库记录与 Blob 缓存（可选） */
@@ -418,6 +420,7 @@ export class SettingsStore {
             promptCharacterPresets: true,
             promptVocabPresets: true,
             promptMaterialPresets: true,
+            aiPrompts: true,
             aiAssistant: true,
             resetLocalLexicon: false,
             loaderOptions,

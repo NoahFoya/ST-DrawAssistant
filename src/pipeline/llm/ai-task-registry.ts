@@ -9,7 +9,6 @@
 import type {
     AiMessageRole,
     AiPromptMarkerType,
-    AiPromptPreset,
     AiTaskId,
     LlmCapability,
     PromptRuntimeContext,
@@ -42,8 +41,6 @@ export interface AiTaskDefinition {
     readonly label: string;
     readonly shortLabel: string;
     readonly description: string;
-    /** 首次注册或重置 AI 助手时自动补入统一预设池的初始模板 */
-    readonly defaultPreset: AiPromptPreset;
     readonly supportedMarkers: readonly AiTaskMarkerSpec[];
     readonly buildSampleContext?: () => PromptRuntimeContext;
     readonly getSchemaSpec?: () => string;
@@ -55,6 +52,7 @@ const CORE_MARKER_SPECS: readonly AiTaskMarkerSpec[] = [
         label: '数据结构规范',
         description: '运行期自动注入目标任务要求的 JSON 字段结构与输出约束。',
         defaultRole: 'system',
+        defaultWrapper: '<schema_spec>\n{{marker_content}}\n</schema_spec>',
         recommended: true,
     },
     {
@@ -108,7 +106,6 @@ export class AiTaskRegistry {
         this.definitions.set(key, {
             ...definition,
             taskId: key,
-            defaultPreset: structuredClone(definition.defaultPreset),
             supportedMarkers: definition.supportedMarkers.map((m) => ({ ...m })),
         });
         if (!options?.silent) {

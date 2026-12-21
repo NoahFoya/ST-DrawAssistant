@@ -107,6 +107,8 @@ export interface ExportSessionToGlobalResult {
     readonly globalId: string;
     readonly name: string;
     readonly mode: 'created' | 'updated';
+    /** 导出角色至全局时被剔除的仅会话本地服装绑定数量 */
+    readonly droppedLocalOutfitCount?: number;
 }
 
 const DEFAULT_FALLBACK_CHAT_KEY = '__default_session__';
@@ -1002,6 +1004,7 @@ export class SessionMaterialStore {
         const clonedData = structuredClone(sourceItem.data);
         clonedData.name = finalName;
 
+        let droppedLocalOutfitCount = 0;
         if (kind === 'character') {
             const charData = clonedData as CharacterPresetData;
             if (Array.isArray(charData.boundOutfitIds) && charData.boundOutfitIds.length > 0) {
@@ -1014,7 +1017,13 @@ export class SessionMaterialStore {
                     const resolved =
                         linkedGlobalOutfitId && validGlobalOutfitIds.has(linkedGlobalOutfitId)
                             ? linkedGlobalOutfitId
-                            : bid;
+                            : validGlobalOutfitIds.has(bid)
+                              ? bid
+                              : '';
+                    if (!resolved) {
+                        droppedLocalOutfitCount += 1;
+                        continue;
+                    }
                     if (!mappedOutfits.includes(resolved)) {
                         mappedOutfits.push(resolved);
                     }
@@ -1056,6 +1065,7 @@ export class SessionMaterialStore {
             globalId: targetGlobalId,
             name: finalName,
             mode: resultMode,
+            ...(droppedLocalOutfitCount > 0 ? { droppedLocalOutfitCount } : {}),
         };
     }
 

@@ -11,9 +11,9 @@ import type {
     PresetItem,
 } from '@types';
 import {
-    normalizeCharacterData,
     normalizeOutfitData,
     normalizeTagKey,
+    normalizeVisionPartsMap,
     readLayeredPartLayerRaw,
     setLayeredPartLayerRaw,
     splitTopLevelTags,
@@ -33,7 +33,7 @@ import {
 } from '../../store';
 import { promptInjector } from '../prompt-injector';
 import { createScopedId } from '../../util/format';
-import { normalizeVisionPartsMap } from './archive-vision-task';
+import { logger } from '../../util/logger';
 import {
     withChatTrackingMutex,
     type DnaTrackDeps,
@@ -303,58 +303,6 @@ function runOpsAgainstState(
             continue;
         }
 
-        if (op.op === 'create_character') {
-            const lowerName = op.name.toLowerCase();
-            if (charNameToId.has(lowerName)) continue;
-
-            const cleanParts = normalizeVisionPartsMap('character', op.parts);
-            const charData = normalizeCharacterData({
-                name: op.name,
-                aliases: op.aliases ?? '',
-                description: op.description ?? '',
-                trigger: '',
-                avatarId: '',
-                boundOutfitIds: [],
-                parts: cleanParts,
-            });
-            const tempId = options.dryRun ? `char_preview_${seq}` : '';
-            const created = persistMaterial(
-                'character',
-                {
-                    id: tempId,
-                    name: charData.name,
-                    description: charData.description,
-                    data: charData,
-                    updatedAt: Date.now(),
-                },
-                true
-            ) as PresetItem<CharacterPresetData>;
-
-            charById.set(created.id, created);
-            charNameToId.set(lowerName, created.id);
-
-            opRecords.push({
-                opId,
-                op: 'create_character',
-                targetType: 'character',
-                targetId: created.id,
-                targetName: created.data.name,
-                reason: op.reason,
-                before: null,
-                after: { id: created.id, name: created.data.name },
-                status: 'active',
-            });
-            previews.push({
-                op,
-                targetName: created.data.name,
-                targetId: created.id,
-                fieldLabel: '新建会话角色',
-                beforeSummary: '（无）',
-                afterSummary: created.data.name,
-            });
-            continue;
-        }
-
         if (op.op === 'create_outfit') {
             const lowerName = op.name.toLowerCase();
             if (outfitNameToId.has(lowerName)) continue;
@@ -407,7 +355,9 @@ function runOpsAgainstState(
             // 若指明了所属角色且存在于会话中，同步建立绑定记录以便独立回退
             if (op.bindToCharacterId) {
                 const targetChar = resolveTargetInMaps(op.bindToCharacterId, charById, charNameToId);
-                if (targetChar && !targetChar.data.boundOutfitIds.includes(created.id)) {
+                if (!targetChar) {
+                    logger.debug('[DnaTrackPlanner] create_outfit 指定的绑定角色不存在，已跳过绑定:', op.bindToCharacterId);
+                } else if (!targetChar.data.boundOutfitIds.includes(created.id)) {
                     const nextBound = [...targetChar.data.boundOutfitIds, created.id];
                     const updatedChar: PresetItem<CharacterPresetData> = {
                         ...targetChar,
@@ -449,7 +399,10 @@ function runOpsAgainstState(
         if (op.op === 'bind_outfit' || op.op === 'unbind_outfit') {
             const targetChar = resolveTargetInMaps(op.characterId, charById, charNameToId);
             const targetOutfit = resolveTargetInMaps(op.outfitId, outfitById, outfitNameToId);
-            if (!targetChar || !targetOutfit) continue;
+            if (!targetChar || !targetOutfit) {
+                logger.debug('[DnaTrackPlanner] bind/unbind_outfit 目标角色或服装不存在，已跳过:', op);
+                continue;
+            }
             const resolvedOutfitId = targetOutfit.id;
 
             const currentlyBound = targetChar.data.boundOutfitIds.includes(resolvedOutfitId);

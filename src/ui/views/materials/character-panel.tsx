@@ -89,7 +89,7 @@ export function CharacterPanel(props: CharacterPanelProps): VNode {
             onUploadAvatar,
             onOpenArchiveConfirm: (payload) => openArchiveConfirmModal(payload),
             onArchiveConfirmed: (savedCount, meta) => {
-                if (savedCount > 0 && meta?.savedToGlobal !== false) {
+                if (savedCount > 0 && meta?.savedToGlobal !== false && !charController.isDirty.peek()) {
                     charController.reloadFromStore();
                 }
             },

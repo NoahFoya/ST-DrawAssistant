@@ -503,7 +503,13 @@ export class PresetRepository {
                 keys: [
                     'presets',
                     ...(pointerReconciled
-                        ? ['activeThemePresetId', 'promptInjection', 'materialConfig', 'providers']
+                        ? [
+                              'activeThemePresetId',
+                              'promptInjection',
+                              'materialConfig',
+                              'providers',
+                              'aiAssistant',
+                          ]
                         : []),
                 ],
             });
@@ -644,12 +650,36 @@ export class PresetRepository {
             }
         }
 
+        let nextAiAssistant = current.aiAssistant;
+        if (nextAiAssistant?.activePromptPresetIds) {
+            const validAiPromptIds = new Set((presets.ai_prompts || []).map((p) => p.id));
+            let aiBindingsChanged = false;
+            const nextBindings: Record<string, string> = {};
+            for (const [taskId, presetId] of Object.entries(
+                nextAiAssistant.activePromptPresetIds
+            )) {
+                if (presetId && validAiPromptIds.has(presetId)) {
+                    nextBindings[taskId] = presetId;
+                } else {
+                    aiBindingsChanged = true;
+                }
+            }
+            if (aiBindingsChanged) {
+                nextAiAssistant = {
+                    ...nextAiAssistant,
+                    activePromptPresetIds: nextBindings,
+                };
+                changed = true;
+            }
+        }
+
         if (changed) {
             if (targetSettings) {
                 targetSettings.activeThemePresetId = nextThemePresetId;
                 targetSettings.providers = nextProviders;
                 targetSettings.promptInjection = nextPromptInjection;
                 targetSettings.materialConfig = nextMaterialConfig;
+                targetSettings.aiAssistant = nextAiAssistant;
             } else {
                 this.repo.replaceRaw({
                     ...current,
@@ -657,6 +687,7 @@ export class PresetRepository {
                     providers: nextProviders,
                     promptInjection: nextPromptInjection,
                     materialConfig: nextMaterialConfig,
+                    aiAssistant: nextAiAssistant,
                 });
             }
         }

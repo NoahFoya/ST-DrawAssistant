@@ -201,11 +201,15 @@ export class SessionMaterialController {
         });
         if (!res) return false;
         this.deps.reloadGlobalControllers();
+        const droppedNote =
+            res.droppedLocalOutfitCount && res.droppedLocalOutfitCount > 0
+                ? `（已忽略 ${res.droppedLocalOutfitCount} 套仅会话服装绑定，如需同步请先单独导出对应服装）`
+                : '';
         Toast.show(
-            res.mode === 'updated'
+            (res.mode === 'updated'
                 ? `已覆盖全局预设「${res.name}」`
-                : `已另存为全局预设「${res.name}」`,
-            { level: 'success' }
+                : `已另存为全局预设「${res.name}」`) + droppedNote,
+            { level: droppedNote ? 'warning' : 'success' }
         );
         return true;
     }
@@ -241,11 +245,15 @@ export class SessionMaterialController {
         const res = sessionMaterialStore.exportSessionToGlobal(kind, sessionId, { mode });
         if (!res || this.deps.isDisposed()) return;
         this.deps.reloadGlobalControllers();
+        const droppedNote =
+            res.droppedLocalOutfitCount && res.droppedLocalOutfitCount > 0
+                ? `（已忽略 ${res.droppedLocalOutfitCount} 套仅会话服装绑定，如需同步请先单独导出对应服装）`
+                : '';
         Toast.show(
-            res.mode === 'updated'
+            (res.mode === 'updated'
                 ? `已覆盖全局预设「${res.name}」`
-                : `已导出至全局预设库「${res.name}」`,
-            { level: 'success' }
+                : `已导出至全局预设库「${res.name}」`) + droppedNote,
+            { level: droppedNote ? 'warning' : 'success' }
         );
     }
 

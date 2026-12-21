@@ -460,10 +460,6 @@
             "unit": "毫秒",
             "tooltip": "AI 回复完成后的延迟等待时间（300–10000 毫秒）。"
           },
-          "onlyMatchedCharacters": {
-            "label": "仅追踪出场/已激活角色",
-            "tooltip": "仅当近期楼层涉及当前会话已激活或出场角色时才发起请求。"
-          },
           "allowNewOutfits": {
             "label": "允许自动新建服装档案",
             "tooltip": "检测到角色换穿新款式服装时，自动在当前会话新建服装并绑定。"
@@ -614,7 +610,19 @@
     },
     "overviewCard": {
       "title": "本地预设总览",
-      "subtitle": "集中查看、搜索、切换、复制、删除与批量导入导出插件全部 12 类预设",
+      "subtitle": "集中查看、搜索、切换、复制、删除与批量导入导出插件全部 {count} 类预设",
+      "filterAllCategoriesTemplate": "全部分类 ({count} 类)",
+      "filterAllProviders": "全部生图服务",
+      "activeHints": {
+        "drawingInUse": "当前使用中",
+        "promptBound": "当前绑定",
+        "themeActive": "当前主题",
+        "workflowTxt2Img": "当前文生图",
+        "workflowInpaint": "当前局部重绘",
+        "workflowBoth": "当前文生图 / 局部重绘",
+        "selected": "当前选用",
+        "aiBoundTemplate": "已绑定: {tasks}"
+      },
       "totalBadgeTemplate": "总计: {count} 项",
       "filteredBadgeTemplate": "当前筛选: {count} 项",
       "searchPlaceholder": "搜索预设名称、ID 或说明...",
@@ -650,6 +658,10 @@
       "subtitle": "按分类载入或卸载内置预设；卸载仅移除对应条目，不影响你自建的预设。",
       "loadAllBtn": "全部载入",
       "unloadAllBtn": "全部卸载",
+      "loadCategoryBtn": "载入本类",
+      "unloadCategoryBtn": "卸载本类",
+      "loadItemBtn": "载入",
+      "unloadItemBtn": "卸载",
       "refreshBtn": "刷新"
     }
   }

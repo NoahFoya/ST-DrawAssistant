@@ -25,8 +25,12 @@ import {
     isProviderMapPresetCategory,
     type PresetCategoryMeta,
 } from '../../domain';
+import { formatUiText, uiCatalog } from '../../config/ui-catalog';
 import type { DrawAssistantSettings } from '../../store/settings-store';
 import type { SelectOption } from '../types';
+
+const OVERVIEW_UI = uiCatalog.promptsAndMaterials.presetsTab.overviewCard;
+const ACTIVE_HINTS = OVERVIEW_UI.activeHints;
 
 export type PresetsManagerSubTab = 'overview' | 'static';
 
@@ -78,12 +82,17 @@ export function buildUnifiedPresetKey(
 }
 
 export const PRESET_CATEGORY_FILTER_OPTIONS: readonly SelectOption[] = [
-    { value: 'all', label: '全部分类 (12 类)' },
+    {
+        value: 'all',
+        label: formatUiText(OVERVIEW_UI.filterAllCategoriesTemplate, {
+            count: PRESET_CATEGORY_DESCRIPTORS.length,
+        }),
+    },
     ...PRESET_CATEGORY_DESCRIPTORS.map((d) => ({ value: d.category, label: d.label })),
 ];
 
 export const PRESET_PROVIDER_FILTER_OPTIONS: readonly SelectOption[] = [
-    { value: 'all', label: '全部生图服务' },
+    { value: 'all', label: OVERVIEW_UI.filterAllProviders },
     ...PROVIDER_SELECT_OPTIONS.map((p) => ({ value: p.value, label: p.label })),
 ];
 
@@ -132,10 +141,10 @@ export function collectUnifiedEntries(settings: DrawAssistantSettings): UnifiedP
 
                     if (desc.category === 'drawing') {
                         isActive = item.id === activeDrawingId;
-                        activeHint = isActive ? '当前使用中' : undefined;
+                        activeHint = isActive ? ACTIVE_HINTS.drawingInUse : undefined;
                     } else if (desc.category === 'prompts') {
                         isActive = Boolean(activeDrawing?.data?.promptPresetId === item.id);
-                        activeHint = isActive ? '当前绑定' : undefined;
+                        activeHint = isActive ? ACTIVE_HINTS.promptBound : undefined;
                         canActivate = Boolean(activeDrawing);
                     }
 
@@ -175,21 +184,39 @@ export function collectUnifiedEntries(settings: DrawAssistantSettings): UnifiedP
 
             if (desc.category === 'themes') {
                 isActive = item.id === settings.activeThemePresetId;
-                activeHint = isActive ? '当前主题' : undefined;
+                activeHint = isActive ? ACTIVE_HINTS.themeActive : undefined;
             } else if (desc.category === 'workflows') {
                 const isTxt = comfyActiveDrawing?.data?.txt2imgWorkflowId === item.id;
                 const isInp = comfyActiveDrawing?.data?.inpaintPresetId === item.id;
                 isActive = Boolean(isTxt || isInp);
-                activeHint = isTxt ? '当前文生图' : isInp ? '当前局部重绘' : undefined;
+                activeHint =
+                    isTxt && isInp
+                        ? ACTIVE_HINTS.workflowBoth
+                        : isTxt
+                          ? ACTIVE_HINTS.workflowTxt2Img
+                          : isInp
+                            ? ACTIVE_HINTS.workflowInpaint
+                            : undefined;
                 canActivate = Boolean(comfyActiveDrawing);
+            } else if (desc.category === 'ai_prompts') {
+                const boundTaskIds = Object.entries(settings.aiAssistant?.activePromptPresetIds || {})
+                    .filter(([, pid]) => pid === item.id)
+                    .map(([taskId]) => taskId);
+                isActive = boundTaskIds.length > 0;
+                activeHint = isActive
+                    ? formatUiText(ACTIVE_HINTS.aiBoundTemplate, {
+                          tasks: boundTaskIds.join(', '),
+                      })
+                    : undefined;
+                canActivate = false;
             } else if (desc.category in PROMPT_CHANNEL_KEY_MAP) {
                 const channel = PROMPT_CHANNEL_KEY_MAP[desc.category]!;
                 isActive = settings.promptInjection?.[channel]?.activePresetId === item.id;
-                activeHint = isActive ? '当前选用' : undefined;
+                activeHint = isActive ? ACTIVE_HINTS.selected : undefined;
             } else if (desc.category in MATERIAL_CONFIG_ACTIVE_FIELD_MAP) {
                 const field = MATERIAL_CONFIG_ACTIVE_FIELD_MAP[desc.category]!;
                 isActive = settings.materialConfig?.[field] === item.id;
-                activeHint = isActive ? '当前选用' : undefined;
+                activeHint = isActive ? ACTIVE_HINTS.selected : undefined;
             }
 
             entries.push({

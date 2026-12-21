@@ -12,6 +12,7 @@ import type {
     ProviderType,
 } from '@types';
 import type { AppValidationError } from '../errors';
+import { validateAiPromptPresetPayload } from '../llm/prompt-preset';
 import {
     validateCharacterPayload,
     validateDrawingPayload,
@@ -33,7 +34,8 @@ export type OfficialSyncGroupKey =
     | 'workflows'
     | 'drawing'
     | 'materialsAndThemes'
-    | 'injectionAndRules';
+    | 'injectionAndRules'
+    | 'aiPrompts';
 
 /** 持久化在 `materialConfig` 中的当前激活指针键名 */
 export type MaterialActiveConfigField =
@@ -272,6 +274,22 @@ export const PRESET_CATALOG_REGISTRY: readonly PresetCategoryMeta[] = [
         requiresUniqueName: false,
         minRemainingOnDelete: 1,
         validatePayload: validateThemePayload,
+    },
+    {
+        category: 'ai_prompts',
+        storageBucketKey: 'ai_prompts',
+        storageKind: 'flat-list',
+        supportsProvider: false,
+        label: 'AI 助手提示词',
+        idPrefix: 'ai_prompt_',
+        defaultNewName: '新建 AI 提示词预设',
+        defaultFallbackName: '导入 AI 提示词预设',
+        officialSyncGroup: 'aiPrompts',
+        targetTabId: () => 'ai-assistant',
+        targetSubTab: 'prompts',
+        requiresUniqueName: true,
+        minRemainingOnDelete: 1,
+        validatePayload: validateAiPromptPresetPayload,
     },
 ] as const;
 

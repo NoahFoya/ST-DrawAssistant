@@ -426,7 +426,18 @@ export async function initOnce(): Promise<void> {
                         messageDecorator.clearCurrentButtons({ preserveFloorSlots: true });
                     }
                 }
-                if (!nowEnabled || !trackingCfg?.enabled || trackingCfg.mode === 'manual') {
+                const touchesTrackerConfig =
+                    !payload?.key && !Array.isArray(payload?.keys)
+                        ? true
+                        : payload?.key === 'enabled' ||
+                          payload?.key === 'materialConfig' ||
+                          (Array.isArray(payload?.keys) &&
+                              (payload.keys.includes('enabled') ||
+                                  payload.keys.includes('materialConfig')));
+                if (
+                    touchesTrackerConfig &&
+                    (!nowEnabled || !trackingCfg?.enabled || trackingCfg.mode === 'manual')
+                ) {
                     floorTrackerController.dispose();
                 }
                 if (shouldSyncHostRegexOnSettingsUpdate(payload)) {

@@ -14,23 +14,16 @@ import type {
     OutfitPresetData,
 } from '@types';
 import {
-    CHARACTER_PART_STATES,
-    OUTFIT_PART_STATES,
     extractJsonFromLlmOutput,
-    isCharacterPartKey,
-    isOutfitPartKey,
     normalizeCharacterData,
     normalizeOutfitData,
+    normalizeVisionPartsMap,
     serializeParts,
-    setLayeredPartLayerRaw,
-    type AiTaskId,
-    type MaterialLayerKind,
-    type MaterialPartSingleLayerKey,
 } from '../../domain';
 import { prepareImageForVisionApi } from '../../util/image-compress';
 import type { ExtractedArchiveItem } from '../archive-extractor';
 import { aiAssistantApi, type AiAssistantPluginApi } from '../llm';
-import { ensureMaterialTasksOnApi } from './register-material-tasks';
+import { ARCHIVE_FROM_IMAGE_TASK_ID, ensureMaterialTasksOnApi } from './register-material-tasks';
 
 export type ArchiveVisionScope = 'character' | 'both' | 'outfit';
 
@@ -93,54 +86,6 @@ function hasAnyExistingDraftField(existing?: ExistingArchiveDraftInput): boolean
         return Object.values(draft.parts || {}).some((val) => typeof val === 'string' && val.trim());
     };
     return checkDraft(existing.character) || checkDraft(existing.outfit);
-}
-
-/** 严格按白名单部位键与层级键清洗模型输出的 `parts` 对象，剔除一切非法部位键 */
-export function normalizeVisionPartsMap(
-    kind: MaterialLayerKind,
-    rawParts: unknown
-): Record<string, string> {
-    if (!rawParts || typeof rawParts !== 'object' || Array.isArray(rawParts)) {
-        return {};
-    }
-
-    const validStates: readonly string[] =
-        kind === 'character' ? CHARACTER_PART_STATES : OUTFIT_PART_STATES;
-    const isValidPart = kind === 'character' ? isCharacterPartKey : isOutfitPartKey;
-    const result: Record<string, string> = {};
-
-    for (const [partKey, rawVal] of Object.entries(rawParts as Record<string, unknown>)) {
-        if (!isValidPart(partKey)) {
-            continue;
-        }
-
-        if (typeof rawVal === 'string' || Array.isArray(rawVal)) {
-            const flat = cleanTagField(rawVal);
-            if (flat) {
-                result[partKey] = setLayeredPartLayerRaw(kind, '', 'common', flat);
-            }
-            continue;
-        }
-
-        if (rawVal && typeof rawVal === 'object') {
-            const layerObj = rawVal as Record<string, unknown>;
-            let encoded = '';
-            const allowedLayerKeys: MaterialPartSingleLayerKey[] = [
-                'common',
-                ...(validStates as MaterialPartSingleLayerKey[]),
-            ];
-            for (const layerKey of allowedLayerKeys) {
-                const layerText = cleanTagField(layerObj[layerKey]);
-                if (!layerText) continue;
-                encoded = setLayeredPartLayerRaw(kind, encoded, layerKey, layerText);
-            }
-            if (encoded.trim()) {
-                result[partKey] = encoded.trim();
-            }
-        }
-    }
-
-    return result;
 }
 
 function buildExistingArchiveJsonText(
@@ -263,15 +208,13 @@ export interface ExistingArchiveDraftInput {
     readonly outfit?: Partial<OutfitPresetData>;
 }
 
-const ARCHIVE_VISION_TASK_ID: AiTaskId = 'archive_from_image';
-
 /** 执行 AI 识图生成档案任务（有既有档案草稿时自动附带对照，并锁定已有名称） */
 export async function runArchiveVisionTask(
     options: RunArchiveVisionTaskOptions
 ): Promise<ArchiveVisionTaskResult> {
     const aiApi = options.aiApi ?? aiAssistantApi;
     ensureMaterialTasksOnApi(aiApi);
-    aiApi.assertTaskReady(ARCHIVE_VISION_TASK_ID);
+    aiApi.assertTaskReady(ARCHIVE_FROM_IMAGE_TASK_ID);
 
     if (options.signal?.aborted) {
         throw new DOMException('请求已取消', 'AbortError');
@@ -312,7 +255,7 @@ export async function runArchiveVisionTask(
     }
 
     const response = await aiApi.executeTask(
-        ARCHIVE_VISION_TASK_ID,
+        ARCHIVE_FROM_IMAGE_TASK_ID,
         {
             taskInstruction: instructionLines.join('\n'),
             markers: {

@@ -19,5 +19,9 @@ export {
     type RunDnaTrackResult,
 } from './dna-track-types';
 export { applyValidatedDnaOps } from './dna-track-planner';
-export { computeFloorTextFingerprint, runDnaTrackRecentFloorsTask } from './dna-track-executor';
+export {
+    computeFloorTextFingerprint,
+    hasStaleFloorFingerprints,
+    runDnaTrackRecentFloorsTask,
+} from './dna-track-executor';
 export { revertChangeLogEntry, revertChangeLogOp } from './dna-track-revert';

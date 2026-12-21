@@ -27,7 +27,6 @@ import {
     type DrawAssistantSettings,
 } from '../../store/settings-store';
 import { AssetSyncCoordinator } from '../../pipeline/asset-sync-coordinator';
-import { hostRegexService } from '../../pipeline/host-regex-service';
 import { eventBus } from '../../util/event-bus';
 import type { GeneralFormModel } from '../composite/general-schemas';
 import { GeneralSettingsActions } from './general-settings-actions';
@@ -268,7 +267,6 @@ export class QuickPanelState implements Disposable {
             },
             updatedAt: Date.now(),
         });
-        hostRegexService.syncToHost();
     }
 
     public dispose(): void {

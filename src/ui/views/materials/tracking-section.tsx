@@ -49,7 +49,6 @@ function formatSnapshotValue(val: unknown): string {
 }
 
 function getOpLocationLabel(op: AiChangeOpRecord): string {
-    if (op.op === 'create_character') return '新建角色';
     if (op.op === 'create_outfit') return '新建服装';
     if (op.op === 'bind_outfit') return '绑定服装';
     if (op.op === 'unbind_outfit') return '解绑服装';
@@ -217,19 +216,6 @@ export function MaterialTrackingSection(props: MaterialTrackingSectionProps): VN
                             trackingController.updateTracking({
                                 debounceMs: Math.min(10000, Math.max(300, Math.round(val))),
                             })
-                        }
-                    />
-                </FormFieldView>
-
-                <FormFieldView
-                    label={TRACKING_UI.fields.onlyMatchedCharacters.label}
-                    tooltip={TRACKING_UI.fields.onlyMatchedCharacters.tooltip}
-                    width="w-toggle"
-                >
-                    <SwitchControl
-                        value={tracking.onlyMatchedCharacters}
-                        onChange={(checked) =>
-                            trackingController.updateTracking({ onlyMatchedCharacters: checked })
                         }
                     />
                 </FormFieldView>

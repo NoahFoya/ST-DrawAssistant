@@ -18,6 +18,7 @@ import {
     type AiTaskReadiness,
 } from '../../pipeline/llm';
 import {
+    DNA_TRACK_TASK_ID,
     ensureMaterialAiTasksRegistered,
     floorTrackerController,
     revertChangeLogEntry,
@@ -34,8 +35,6 @@ export interface MaterialTrackingFeedback {
     readonly tone: 'idle' | 'ok' | 'warn' | 'error';
     readonly message: string;
 }
-
-const DNA_TRACK_TASK_ID = 'dna_track_recent_floors';
 
 function readTrackingTaskReadiness(): AiTaskReadiness {
     ensureMaterialAiTasksRegistered();
