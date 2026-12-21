@@ -360,7 +360,7 @@ export function normalizeAiPromptPreset(
     };
 }
 
-/** 按现行 Schema 规范化单能力模型连接配置，自然剔除代理及采样等遗留字段 */
+/** 按现行结构规范化单能力模型连接配置，仅保留现行字段 */
 function normalizeLlmChannelConfig(
     raw: unknown,
     fallback: LlmChannelConfig
@@ -397,7 +397,7 @@ function normalizeLlmChannelConfig(
     };
 }
 
-/** 严格按现行 Schema 规范化 `settings.aiAssistant`，剔除所有历史废弃字段与悬空绑定 */
+/** 严格按现行结构规范化 `settings.aiAssistant`，仅保留现行字段并剔除悬空绑定 */
 export function normalizeAiAssistantSettings(
     raw: unknown,
     defaults: AiAssistantSettings

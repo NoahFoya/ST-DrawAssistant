@@ -103,7 +103,7 @@
     },
     "workflowCard": {
       "title": "ComfyUI 工作流设置",
-      "subtitle": "编辑并校验 API 格式工作流 JSON，支持变量自动替换与可视化蓝图编排",
+      "subtitle": "编辑并校验 API 格式工作流 JSON，支持变量自动替换与可视化节点图编辑",
       "jsonSectionTitle": "工作流 JSON 定义",
       "formatButtonLabel": "格式化变量",
       "formatButtonTooltip": "自动识别工作流节点并替换为标准占位符（模型、提示词、尺寸、步数、CFG 与种子等）",

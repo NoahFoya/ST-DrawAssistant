@@ -6,7 +6,7 @@
  * 1. 分表存储：
  *    - metadata 表：存储轻量索引记录（imageId、taskId、chatId、status、byteSize、prompt 等）；
  *    - blobs 表：存储图像二进制数据（按 imageQuality 配置存储原图、无损 PNG、WebP 或 JPEG，并保留或补写绘图参数元数据）；
- *    - 列表查询与统计通过单飞行水合的进程内内存索引 `_indexMap` 执行筛选排序，避免重复全表反序列化遍历；
+ *    - 列表查询与统计通过并发复用异步加载的进程内内存索引 `_indexMap` 执行筛选排序，避免重复全表反序列化遍历；
  * 2. 状态写入：
  *    - 任务生图成功后调用 saveImage 分表顺序写入图像 Blob 与元数据索引（任一步失败时尝试回滚清理），并同步更新 `_indexMap`；
  *    - 支持局部状态更新（updateImageRecord）与标星收藏切换（toggleFavorite）；
@@ -80,7 +80,7 @@ export class ImageStorage implements ImageStorageService {
         return run;
     }
 
-    /** 单飞行水合进程内元数据索引，并发冷启动共享同一次全表遍历 */
+    /** 并发复用异步加载进程内元数据索引，冷启动共享同一次全表遍历 */
     private async _ensureHydrated(): Promise<Map<string, StoredImageRecord>> {
         if (this._indexMap !== null) {
             return this._indexMap;

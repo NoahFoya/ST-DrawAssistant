@@ -60,7 +60,7 @@ export interface AiAssistantExecuteTaskOptions {
 export interface AiAssistantPluginApi {
     /** 注册外部任务（含任务名称、所需模型类型、初始模板、支持占位标记与示例上下文） */
     registerTask(definition: AiTaskDefinition): void;
-    /** 批量注册外部任务并一次性完成初始预设补种与变更广播 */
+    /** 批量注册外部任务并一次性补充默认预设与变更广播 */
     registerTasks?(definitions: readonly AiTaskDefinition[]): void;
     /** 注销已注册任务 */
     unregisterTask(taskId: AiTaskId): boolean;

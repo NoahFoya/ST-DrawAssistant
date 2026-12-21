@@ -143,7 +143,7 @@ export class AiAssistantService {
         }
     }
 
-    /** 注册外部业务模块的 AI 任务，并在完成首次预设补种后再通知订阅方 */
+    /** 注册外部业务模块的 AI 任务，并在完成首次补充默认预设后再通知订阅方 */
     public registerTask(definition: AiTaskDefinition): void {
         this.registerTasks([definition]);
     }
@@ -165,7 +165,7 @@ export class AiAssistantService {
         return this.taskRegistry.unregister(taskId);
     }
 
-    /** 获取指定已注册任务的元信息 */
+    /** 获取指定已注册任务的基础信息 */
     public getTaskDefinition(taskId: AiTaskId): AiTaskDefinition | undefined {
         return this.taskRegistry.get(taskId);
     }
@@ -190,7 +190,7 @@ export class AiAssistantService {
         return this.taskRegistry.subscribe(listener);
     }
 
-    /** 为尚未执行过初始化的全部已注册任务补入默认预设模板与初始绑定（仅补种缺项） */
+    /** 为尚未执行过初始化的全部已注册任务补入默认预设模板与初始绑定（仅补充缺项） */
     public seedRegisteredTaskDefaults(): void {
         this.seedTaskDefaultsForDefinitions(this.taskRegistry.list());
     }

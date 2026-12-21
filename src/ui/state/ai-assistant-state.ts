@@ -805,7 +805,7 @@ export class AiAssistantState implements Disposable {
                 nextSet.add(existing.id);
                 this.expandedEntryIds.value = nextSet;
             }
-            Toast.info('当前预设已包含该占位槽（每套预设限用 1 个）');
+            Toast.info('当前预设已包含该占位（每套预设限用 1 个）');
             return false;
         }
         if (!result.inserted) {
@@ -823,7 +823,7 @@ export class AiAssistantState implements Disposable {
         return true;
     }
 
-    /** 一键补齐并启用当前所绑功能声明的推荐占位槽（保持每项唯一） */
+    /** 一键补齐并启用当前所绑功能声明的推荐占位（保持每项唯一） */
     public fixMissingRecommendedMarkers(): number {
         const gaps = this.recommendedMarkerGaps.peek();
         const prev = this.draftPreset.peek();
@@ -871,7 +871,7 @@ export class AiAssistantState implements Disposable {
             for (const id of addedIds) nextSet.add(id);
             this.expandedEntryIds.value = nextSet;
         }
-        Toast.success(`已补齐并启用 ${changedCount} 项推荐占位槽`);
+        Toast.success(`已补齐并启用 ${changedCount} 项推荐占位`);
         return changedCount;
     }
 

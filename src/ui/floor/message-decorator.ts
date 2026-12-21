@@ -359,7 +359,7 @@ export class MessageDecorator implements Disposable {
         return promise;
     }
 
-    /** 扫描并处理指定 ID 的消息楼层（单飞合并重入） */
+    /** 扫描并处理指定 ID 的消息楼层（并发合并执行） */
     public decorateMessage(messageId: number): Promise<void> {
         const inFlight = this.inFlightDecorations.get(messageId);
         if (inFlight) {

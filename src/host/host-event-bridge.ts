@@ -69,7 +69,7 @@ export class HostEventBridge implements Disposable {
 
     /**
      * 绑定 SillyTavern 宿主事件总线监听器。
-     * 重复绑定会先清理既有监听器，保证幂等安全。
+     * 重复绑定会先清理既有监听器，可重复调用。
      */
     public bind(callbacks: HostEventCallbacks): boolean {
         this.dispose();

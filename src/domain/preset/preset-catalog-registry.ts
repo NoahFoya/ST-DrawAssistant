@@ -2,7 +2,7 @@
  * 12 类预设目录统一领域注册表 (`preset-catalog-registry.ts`)。
  *
  * @remarks
- * 作为全仓唯一且零上层/宿主依赖的 `PresetCategory` 元数据真相源，集中维护存储桶键、分组方式、
+ * 作为全仓唯一且零上层/宿主依赖的 `PresetCategory` 元数据统一定义，集中维护存储桶键、分组方式、
  * 默认名称与前缀、跳转目标、指针关联字段及校验器映射，供 `store/` 与 `ui/state/` 共同消费。
  */
 
@@ -44,7 +44,7 @@ export type MaterialActiveConfigField =
 
 export type PresetPayloadValidator = (data: Record<string, unknown>) => AppValidationError | null;
 
-/** 单类预设在领域层的完整注册元信息 */
+/** 单类预设在领域层的完整分类信息 */
 export interface PresetCategoryMeta {
     readonly category: PresetCategory;
     /** 对应 `PresetSettings` 中的存储桶字段名 */

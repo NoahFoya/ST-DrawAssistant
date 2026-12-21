@@ -38,7 +38,7 @@ export const MESSAGE_SCAN_DEBOUNCE_DELAY_MS = 250;
  * 插件安全回退主题常数（与默认阅读预设 Catppuccin Mocha 保持一致）。
  *
  * @remarks
- * 仅用于配置异常或未初始化预设时的容错回退，不作为预设注入预设列表。
+ * 仅用于配置异常或未初始化预设时的默认回退，不作为预设注入预设列表。
  */
 export const SAFE_FALLBACK_THEME: Readonly<ThemePresetData> = Object.freeze({
     // 1. 背景与表面色值

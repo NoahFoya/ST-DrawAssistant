@@ -71,14 +71,14 @@
   "promptsPanel": {
     "emptyCard": {
       "title": "当前尚无提示词预设",
-      "subtitle": "新建空白预设（按需添加占位槽）或导入本地 JSON 文件开始编排",
+      "subtitle": "新建空白预设（按需添加占位）或导入本地 JSON 文件开始整理",
       "newBtn": "新建空白预设",
       "importBtn": "导入 JSON 预设"
     },
     "bindingStatus": {
       "boundPrefix": "当前预设正用于：",
       "unboundText": "当前预设尚未绑定到任何功能（编辑保存后可前往「启用设置」指定使用）",
-      "missingHintPrefix": "已绑定功能建议添加或启用以下占位槽：",
+      "missingHintPrefix": "已绑定功能建议添加或启用以下占位：",
       "fixMissingBtn": "一键补齐并启用"
     },
     "paramsCard": {
@@ -86,14 +86,14 @@
       "subtitle": "随当前预设传递采样与推理配置，接口不支持的字段将自动降级"
     },
     "orchestratorCard": {
-      "title": "提示词编排",
-      "subtitle": "自由编排静态提示词与唯一动态上下文占位槽，预设本身与具体任务解耦"
+      "title": "提示词整理",
+      "subtitle": "自由整理静态提示词与唯一动态上下文占位，预设本身与具体任务独立"
     },
     "actions": {
       "addEntry": "新增提示词",
       "addMarker": "添加占位",
       "allMarkersAdded": "已添加全部可用占位",
-      "markerMenuTitle": "添加上下文占位槽（每套预设各限 1 个）",
+      "markerMenuTitle": "添加上下文占位（每套预设各限 1 个）",
       "previewDraft": "试编译预览",
       "expandAll": "展开全部",
       "collapseAll": "收起全部",
@@ -132,7 +132,7 @@
       "name": {
         "label": "条目名称",
         "placeholder": "例如：核心定位 / 输出格式约束",
-        "tooltip": "用于在编排列表中识别该提示词条目的名称。"
+        "tooltip": "用于在提示词列表中识别该条目的名称。"
       },
       "role": {
         "label": "消息角色",
@@ -143,11 +143,11 @@
           "assistant": "Assistant"
         }
       },
-      "markerBadgePrefix": "唯一占位槽",
+      "markerBadgePrefix": "唯一占位",
       "markerScopeUniversal": "通用核心",
       "markerUnusedByBound": "当前绑定不使用",
       "markerAlreadyAdded": "已添加",
-      "markerAlreadyAddedDesc": "当前预设已包含该占位槽（每套预设至多 1 个）",
+      "markerAlreadyAddedDesc": "当前预设已包含该占位（每套预设至多 1 个）",
       "content": {
         "label": "提示词正文",
         "wrapperLabel": "外层包装模板（高级可选）",
@@ -160,7 +160,7 @@
         "textMarkerHint": "运行期按需由触发功能注入上下文；若当前任务未提供或上下文为空，将自动省略整条且不残留包装标签。",
         "imageMarkerHint": "仅在提供参考图的多模态任务（如 AI 识图）生效，建议保持 User 角色；非图像任务运行期自动省略整条。"
       },
-      "emptyHint": "暂无条目，点击上方「新增提示词」或「添加占位」开始编排。"
+      "emptyHint": "暂无条目，点击上方「新增提示词」或「添加占位」开始整理。"
     },
     "draftPreviewModal": {
       "title": "草稿试编译预览",

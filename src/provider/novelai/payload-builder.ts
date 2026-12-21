@@ -2,7 +2,7 @@
  * NovelAI 请求协议构造与响应识别纯逻辑模块 (payload-builder.ts)。
  *
  * @remarks
- * 仅依赖 `@domain` 与 `@types`，无网络、配置存储或宿主上下文依赖。
+ * 仅依赖 `@domain`、`@types` 与 `@util`（`image-metadata` / `http-client`），无配置存储或宿主上下文依赖。
  */
 
 import type { NovelAIUcPreset } from '@types';
@@ -287,7 +287,7 @@ export function buildNovelAIRequestPayload(input: NovelAIRequestPayloadInput): B
         }
         attachNovelAIV4PromptBlocks(generationParams, input);
     } else {
-        // V5 独立协议：使用 params_version=4、V5 tag_hint_* 与可选 noise_schedule；剔除 V3/V4 遗留字段
+        // V5 独立协议：使用 params_version=4、V5 tag_hint_* 与可选 noise_schedule；省略 V3/V4 专属字段
         if (rawScheduler && rawScheduler !== 'none') {
             generationParams['noise_schedule'] = rawScheduler;
         }

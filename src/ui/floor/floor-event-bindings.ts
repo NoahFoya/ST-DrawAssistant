@@ -2,7 +2,7 @@
  * 楼层装饰器内部 EventBus 订阅接线器 (`floor-event-bindings.ts`)。
  *
  * @remarks
- * 统一绑定 `image:ready`、`task:status`、`image:favorite-changed`、`image:deleted` 与 `settings:updated` 监听，
+ * 统一绑定 `image:ready`、`task:status`、`image:favorite-changed`、`image:deleted`、`images:cleared` 与 `settings:updated` 监听，
  * 将按钮状态刷新、视觉重渲染与图像展示设置增量同步集中统一处理，并返回幂等解绑句柄。
  */
 

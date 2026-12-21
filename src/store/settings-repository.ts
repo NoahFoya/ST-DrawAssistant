@@ -3,7 +3,7 @@
  *
  * @remarks
  * 负责扩展核心运行配置的读取、合并更新、细粒度 Preact Signal 分发、
- * 宿主持久化同步以及敏感凭据脱敏隔离，取代原有全量 `structuredClone` 桥接器。
+ * 宿主持久化同步以及敏感凭据隔离脱敏。
  */
 
 import { batch, signal, type ReadonlySignal, type Signal } from '@preact/signals';

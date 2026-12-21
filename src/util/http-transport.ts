@@ -105,7 +105,7 @@ function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T>
     });
 }
 
-/** 主动触发与指定 Response 绑定的中止清理句柄（幂等） */
+/** 主动触发与指定 Response 绑定的中止清理句柄（可重复调用） */
 export function releaseResponseAbortCleanup(response: Response): void {
     RESPONSE_CLEANUPS.get(response)?.();
 }

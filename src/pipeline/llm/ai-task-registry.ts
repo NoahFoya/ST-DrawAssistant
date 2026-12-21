@@ -3,7 +3,7 @@
  *
  * @remarks
  * 本模块保持完全领域无关，不内置、不感知任何外部业务任务语义或数据结构；
- * 外部消费模块通过 `aiAssistantApi.registerTask` / `AiTaskRegistry` 声明任务元信息、初始模板、支持的占位标记与示例上下文。
+ * 外部消费模块通过 `aiAssistantApi.registerTask` / `AiTaskRegistry` 声明任务信息、初始模板、支持的占位标记与示例上下文。
  */
 
 import type {
@@ -196,8 +196,7 @@ export class AiTaskRegistry {
                     continue;
                 }
 
-                // 若当前仅由核心基础默认提供且任务显式补全元数据，则在单一声明下优先采用任务元信息；
-                // 多任务共享核心占位时保留中性核心标题并合并补充字段。
+                // 首个声明任务可覆盖核心默认标题；后续任务共享时保留当前标题并合并补充字段。
                 const isFirstTaskOverCore = existing.fromCore && existing.sourceTasks.length === 0;
                 const isMultiTaskShared = existing.sourceTasks.length >= 1 && existing.fromCore;
                 existing.spec = {

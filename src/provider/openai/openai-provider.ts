@@ -385,7 +385,7 @@ export class OpenAIProvider extends BaseGenerationProvider {
                     body: JSON.stringify(requestBody),
                     timeoutMs: maxTimeoutMs,
                     signal,
-                    retries: 0, // 生图为非幂等计费操作，禁止底层网络重试以防重复扣费
+                    retries: 0, // 生图操作禁止底层网络重试，避免重复计费
                 },
                 transport
             );
